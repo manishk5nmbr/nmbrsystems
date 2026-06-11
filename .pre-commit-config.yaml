@@ -1,0 +1,36 @@
+default_language_version:
+  # default language version for each language
+  python: python3.13
+
+files: ^backend
+exclude: ^pybackend/venv*/
+#exclude: ^(venv*/|tests/data/)
+
+repos:
+  - repo: https://github.com/ambv/black
+    rev: 23.7.0
+    hooks:
+      - id: black
+
+  - repo: https://github.com/pycqa/isort
+    rev: 5.12.0
+    hooks:
+      - id: isort
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v3.4.0
+    hooks:
+      # See https://pre-commit.com/hooks.html for more hooks
+      - id: check-added-large-files
+      - id: check-case-conflict
+      # - id: check-executables-have-shebangs
+      - id: check-merge-conflict
+      - id: debug-statements
+      # - id: detect-aws-credentials
+      - id: detect-private-key
+      - id: no-commit-to-branch
+        args: ['--branch', 'main', '--branch', 'main_prod']
+      - id: end-of-file-fixer
+      # - id: requirements-txt-fixer
+      - id: trailing-whitespace
+      # - id: sort-simple-yaml

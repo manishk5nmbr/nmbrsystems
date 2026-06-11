@@ -1,0 +1,147 @@
+
+/tmp/*
+!/tmp/.keep
+dump.rdb
+
+##############################
+## Project
+##############################
+logs/
+logs_profiling/
+log/
+*.log
+private-folder/
+google-application-credentials.json
+*.zip
+
+
+##############################
+## Java
+##############################
+.mtj.tmp/
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+hs_err_pid*
+
+##############################
+## Maven
+##############################
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+pom.xml.bak
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+# .mvn/timing.properties
+# .mvn/wrapper/maven-wrapper.jar
+.mvn/*
+
+##############################
+## Gradle
+##############################
+bin/
+build/
+.gradle
+.gradletasknamecache
+gradle-app.setting
+!gradle-wrapper.jar
+
+##############################
+## IntelliJ
+##############################
+out/
+.idea/
+.idea_modules/
+*.iml
+*.ipr
+*.iws
+
+##############################
+## Eclipse
+##############################
+.settings/
+bin/
+tmp/
+.metadata
+.classpath
+.project
+*.tmp
+*.bak
+*.swp
+*~.nib
+local.properties
+.loadpath
+.factorypath
+
+##############################
+## NetBeans
+##############################
+nbproject/private/
+build/
+nbbuild/
+dist/
+nbdist/
+nbactions.xml
+nb-configuration.xml
+
+##############################
+## Visual Studio Code | Frontend | Angular
+##############################
+.vscode/
+.code-workspace
+node_modules/
+.angular/
+
+##############################
+## OS X
+##############################
+.DS_Store
+
+##############################
+## Elastic Search
+##############################
+nodes/
+
+##############################
+## ML-AI
+##############################
+.ipynb_checkpoints
+datasets/
+#*.csv
+reports/
+
+##############################
+## Python & Django
+##############################
+*.pyc
+venv_*/
+.venv/*
+.venv
+venv/
+venv_*/
+venv_wp/
+venv*/
+staticfiles/
+temp_media/
+
+##############################
+## Firebase
+##############################
+.firebase/
+
+##############################
+## Node Npm
+##############################
+package-lock.json
+
+##############################
+## Azure fn
+##############################
+local.settings.json
+.funcignore
