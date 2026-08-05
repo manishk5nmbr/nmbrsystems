@@ -1,0 +1,34 @@
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--gpms-space-md);
+  margin-bottom: var(--gpms-space-lg);
+}
+
+.page-header__title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--gpms-text);
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+
+.page-header__subtitle {
+  margin-top: var(--gpms-space-xs);
+  font-size: 0.875rem;
+  color: var(--gpms-text-muted);
+}
+
+.page-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gpms-space-sm);
+}
+
+@media (max-width: 639px) {
+  .page-header__actions {
+    width: 100%;
+  }
+}

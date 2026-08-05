@@ -1,0 +1,52 @@
+<div class="table-wrap gpms-card">
+  <div class="table-scroll">
+    <table class="data-table">
+      <thead>
+        <tr>
+          @for (col of columns(); track col.key) {
+            <th [class.mobile-hidden]="col.mobileHidden">{{ col.label }}</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @if (rows().length === 0) {
+          <tr>
+            <td [attr.colspan]="columns().length" class="data-table__empty">
+              {{ emptyMessage() }}
+            </td>
+          </tr>
+        } @else {
+          @for (row of rows(); track row[rowKey()]) {
+            <tr>
+              @for (col of columns(); track col.key) {
+                <td [class.mobile-hidden]="col.mobileHidden">
+                  @switch (col.type ?? 'text') {
+                    @case ('currency') {
+                      {{ $any(cellValue(row, col)) | currency: 'INR':'symbol':'1.0-0' }}
+                    }
+                    @case ('date') {
+                      {{ $any(cellValue(row, col)) | date: 'dd MMM yyyy, hh:mm a' }}
+                    }
+                    @case ('status') {
+                      <app-status-badge [status]="asStatus(cellValue(row, col))" />
+                    }
+                    @case ('link') {
+                      @if (linkFor(row, col); as route) {
+                        <a [routerLink]="route" class="data-table__link">{{ cellValue(row, col) }}</a>
+                      } @else {
+                        {{ cellValue(row, col) }}
+                      }
+                    }
+                    @default {
+                      {{ cellValue(row, col) }}
+                    }
+                  }
+                </td>
+              }
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+</div>

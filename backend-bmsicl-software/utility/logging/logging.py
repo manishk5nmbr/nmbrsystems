@@ -20,7 +20,8 @@ class LogProject:
     def get_log_filepath():
         if not os.path.exists(str(BASE_DIR) + "/logs"):
             os.makedirs(str(BASE_DIR) + "/logs")
-        return str(BASE_DIR) + "/logs/logs.log"
+        #return str(BASE_DIR) + "/logs/logs.log"
+        return os.path.join(str(BASE_DIR), "logs", "logs.log").replace("\\", "/")
 
     def init_logger(log_class=__name__):
         config_file = str(BASE_DIR) + "/utility/logging/log_config.conf"

@@ -1,0 +1,271 @@
+.gpms-sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--gpms-z-sidebar);
+  display: flex;
+  flex-direction: column;
+  width: var(--gpms-sidebar-width);
+  height: 100dvh;
+  background: linear-gradient(180deg, var(--gpms-sidebar-bg) 0%, var(--gpms-sidebar-bg-deep) 100%);
+  color: var(--gpms-sidebar-text);
+  box-shadow: 4px 0 28px rgb(0 0 180 / 0.35);
+  transform: translateX(-100%);
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), width 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  overflow: hidden;
+}
+
+.gpms-sidebar__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1.125rem;
+  border-bottom: 1px solid var(--gpms-sidebar-border);
+  flex-shrink: 0;
+  min-height: var(--gpms-header-height);
+}
+
+.gpms-sidebar__logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.375rem;
+  height: 2.375rem;
+  border-radius: 0.625rem;
+  background: var(--gpms-surface);
+  color: var(--gpms-primary);
+  flex-shrink: 0;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.2);
+}
+
+.gpms-sidebar__brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  transition: opacity 0.2s ease;
+}
+
+.gpms-sidebar__brand-title {
+  font-weight: 700;
+  font-size: 0.9375rem;
+  letter-spacing: -0.01em;
+}
+
+.gpms-sidebar__brand-sub {
+  font-size: 0.6875rem;
+  color: var(--gpms-sidebar-text-muted);
+  margin-top: 0.125rem;
+}
+
+.gpms-sidebar__nav-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.gpms-sidebar__nav {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0.5rem 0 1rem;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+
+  &::-webkit-scrollbar {
+    width: 0 !important;
+    height: 0 !important;
+    display: none !important;
+  }
+}
+
+.gpms-sidebar__nav--rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.75rem 0.5rem;
+}
+
+.gpms-sidebar__rail-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.625rem;
+  height: 2.625rem;
+  border-radius: 0.625rem;
+  color: var(--gpms-sidebar-text-muted);
+  text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+
+  &:hover {
+    background: var(--gpms-sidebar-hover);
+    color: var(--gpms-sidebar-text);
+    text-decoration: none;
+  }
+
+  &--active {
+    background: var(--gpms-sidebar-active);
+    color: var(--gpms-sidebar-text);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
+  }
+}
+
+.gpms-sidebar__group {
+  margin-bottom: 0.125rem;
+}
+
+.gpms-sidebar__group-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: calc(100% - 1rem);
+  margin: 0 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--gpms-sidebar-text-muted);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition: background 0.15s, color 0.15s;
+
+  &:hover {
+    background: var(--gpms-sidebar-hover);
+    color: var(--gpms-sidebar-text);
+  }
+}
+
+.gpms-sidebar__group--open .gpms-sidebar__group-btn {
+  color: var(--gpms-sidebar-text);
+  background: rgb(255 255 255 / 0.1);
+}
+
+.gpms-sidebar__group-label {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.gpms-sidebar__group-chevron {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.22s ease;
+  opacity: 0.7;
+}
+
+.gpms-sidebar__group--open .gpms-sidebar__group-chevron {
+  transform: rotate(45deg);
+}
+
+.gpms-sidebar__submenu {
+  list-style: none;
+  margin: 0.125rem 0 0.375rem;
+  padding: 0 0.5rem 0 0.75rem;
+}
+
+.gpms-sidebar__link {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.125rem;
+  border-radius: 0.5rem;
+  color: var(--gpms-sidebar-text-muted);
+  text-decoration: none;
+  font-size: 0.8125rem;
+  transition: background 0.15s, color 0.15s;
+
+  &:hover {
+    background: var(--gpms-sidebar-hover);
+    color: var(--gpms-sidebar-text);
+    text-decoration: none;
+  }
+
+  &--active {
+    background: var(--gpms-sidebar-active);
+    color: var(--gpms-sidebar-text);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--gpms-surface);
+  }
+}
+
+.gpms-sidebar__icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+  background: currentColor;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
+
+  &[data-icon='dashboard'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='list'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='info'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='play'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M8 5v14l11-7z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='tracker'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='receipt'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M19 3H5c-1.1 0-2 .9-2 2v14l3-2 3 2 3-2 3 2 3-2 3 2V5c0-1.1-.9-2-2-2z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='report'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='warning'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='image'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='folder'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='flag'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6h-5.6z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='chart'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M3 13h2v8H3v-8zm4-4h2v12H7V9zm4-3h2v15h-2V6zm4 5h2v10h-2V11zm4-7h2v17h-2V4z'/%3E%3C/svg%3E");
+  }
+}
+
+@media (min-width: 768px) {
+  .gpms-sidebar {
+    transform: translateX(0);
+    width: var(--gpms-sidebar-collapsed);
+  }
+
+  :host-context(.internal-admin:not(.internal-admin--collapsed)) .gpms-sidebar {
+    width: var(--gpms-sidebar-width);
+  }
+
+  :host-context(.internal-admin--collapsed) .gpms-sidebar__brand-text {
+    opacity: 0;
+    width: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  :host-context(.internal-admin--collapsed) .gpms-sidebar__brand {
+    justify-content: center;
+    padding-inline: 0.625rem;
+    min-height: auto;
+    padding-block: 0.75rem;
+  }
+}
+
+:host-context(.internal-admin--mobile-open) .gpms-sidebar {
+  transform: translateX(0);
+}

@@ -1,0 +1,46 @@
+.internal-admin {
+  min-height: 100dvh;
+  background: var(--gpms-bg);
+}
+
+.internal-admin__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--gpms-z-overlay);
+  border: 0;
+  background: rgb(15 23 42 / 0.5);
+  cursor: pointer;
+  backdrop-filter: blur(2px);
+}
+
+.internal-admin__main {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  min-width: 0;
+  transition: margin-left 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.internal-admin__content {
+  flex: 1;
+  padding: 1.25rem;
+  max-width: var(--gpms-content-max);
+  width: 100%;
+  margin: 0 auto;
+}
+
+@media (min-width: 768px) {
+  .internal-admin__main {
+    margin-left: var(--gpms-sidebar-collapsed);
+  }
+
+  .internal-admin:not(.internal-admin--collapsed) .internal-admin__main {
+    margin-left: var(--gpms-sidebar-width);
+  }
+}
+
+@media (min-width: 1024px) {
+  .internal-admin__content {
+    padding: 1.5rem 1.75rem;
+  }
+}

@@ -1,0 +1,25 @@
+<app-page-header
+  title="Project Details List"
+  subtitle="All registered government projects with TA amounts and current status"
+>
+  <div actions>
+    <a routerLink="/projects/create">
+      <app-btn variant="accent" size="md">CREATE</app-btn>
+    </a>
+  </div>
+</app-page-header>
+
+<div class="toolbar gpms-card">
+  <label class="toolbar__search">
+    <span class="gpms-sr-only">Search projects</span>
+    <input
+      type="search"
+      class="toolbar__input"
+      placeholder="Search by Project ID or Name…"
+      [value]="searchQuery()"
+      (input)="searchQuery.set($any($event.target).value)"
+    />
+  </label>
+</div>
+
+<app-data-table [columns]="columns" [rows]="rows" rowKey="id" />

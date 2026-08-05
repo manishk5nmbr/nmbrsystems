@@ -1,0 +1,63 @@
+.table-wrap {
+  overflow: hidden;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+
+  th,
+  td {
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--gpms-border);
+    vertical-align: middle;
+  }
+
+  th {
+    background: linear-gradient(180deg, var(--gpms-primary-muted) 0%, #f8fafc 100%);
+    font-weight: 600;
+    color: var(--gpms-primary-dark);
+    text-transform: uppercase;
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  tbody tr:hover {
+    background: rgb(26 54 93 / 0.03);
+  }
+
+  &__empty {
+    text-align: center;
+    color: var(--gpms-text-muted);
+    padding: var(--gpms-space-xl) !important;
+  }
+
+  &__link {
+    color: var(--gpms-primary);
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+@media (max-width: 767px) {
+  .mobile-hidden {
+    display: none;
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 0.625rem 0.75rem;
+  }
+}
