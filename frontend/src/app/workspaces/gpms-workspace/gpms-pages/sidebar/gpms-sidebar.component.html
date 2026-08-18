@@ -1,0 +1,67 @@
+<aside class="gpms-sidebar" aria-label="Main navigation">
+  <div class="gpms-sidebar__brand">
+    <div class="gpms-sidebar__logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+        <path d="M4 4h7v7H4V4zm9 0h7v7h-7V4zM4 13h7v7H4v-7zm9 0h7v7h-7v-7z" />
+      </svg>
+    </div>
+    <div class="gpms-sidebar__brand-text">
+      <span class="gpms-sidebar__brand-title">BMSICL GPMS</span>
+      <span class="gpms-sidebar__brand-sub">Project Management</span>
+    </div>
+  </div>
+
+  <div class="gpms-sidebar__nav-scroll">
+    @if (layout.desktopCollapsed()) {
+      <nav class="gpms-sidebar__nav gpms-sidebar__nav--rail">
+        @for (item of layout.navItems; track item.route) {
+          <a
+            class="gpms-sidebar__rail-link"
+            [routerLink]="item.route"
+            routerLinkActive="gpms-sidebar__rail-link--active"
+            [routerLinkActiveOptions]="{ exact: item.route === '/dashboard' }"
+            [title]="item.label"
+            (click)="closeOnNavigate()"
+          >
+            <span class="gpms-sidebar__icon" [attr.data-icon]="item.icon"></span>
+          </a>
+        }
+      </nav>
+    } @else {
+      <nav class="gpms-sidebar__nav">
+        @for (section of navGroups; track section.group) {
+          <div class="gpms-sidebar__group" [class.gpms-sidebar__group--open]="layout.expandedGroups()[section.group]">
+            <button
+              type="button"
+              class="gpms-sidebar__group-btn"
+              [attr.aria-expanded]="layout.expandedGroups()[section.group] ? true : false"
+              (click)="onGroupClick(section.group, $event)"
+            >
+              <span class="gpms-sidebar__group-label">{{ section.group }}</span>
+              <span class="gpms-sidebar__group-chevron" aria-hidden="true"></span>
+            </button>
+
+            @if (layout.expandedGroups()[section.group]) {
+              <ul class="gpms-sidebar__submenu">
+                @for (item of section.items; track item.route) {
+                  <li>
+                    <a
+                      class="gpms-sidebar__link"
+                      [routerLink]="item.route"
+                      routerLinkActive="gpms-sidebar__link--active"
+                      [routerLinkActiveOptions]="{ exact: item.route === '/dashboard' }"
+                      (click)="closeOnNavigate()"
+                    >
+                      <span class="gpms-sidebar__icon" [attr.data-icon]="item.icon"></span>
+                      <span class="gpms-sidebar__link-label">{{ item.label }}</span>
+                    </a>
+                  </li>
+                }
+              </ul>
+            }
+          </div>
+        }
+      </nav>
+    }
+  </div>
+</aside>

@@ -1,0 +1,31 @@
+.toolbar {
+  padding: var(--gpms-space-md);
+  margin-bottom: var(--gpms-space-md);
+
+  &__search {
+    display: block;
+    width: 100%;
+  }
+
+  &__input {
+    width: 100%;
+    max-width: 24rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: var(--gpms-radius);
+    font: inherit;
+    background: var(--gpms-surface);
+
+    &:focus {
+      outline: 2px solid var(--gpms-primary-muted);
+      border-color: var(--gpms-primary);
+    }
+  }
+}
+
+@media (min-width: 768px) {
+  .toolbar {
+    display: flex;
+    justify-content: flex-end;
+  }
+}

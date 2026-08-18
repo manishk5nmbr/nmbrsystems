@@ -1,0 +1,58 @@
+:root {
+  /* Brand blue — sidebar & primary UI */
+  --gpms-blue: #0000ff;
+  --gpms-primary: #0000ff;
+  --gpms-primary-dark: #0000cc;
+  --gpms-primary-darker: #000099;
+  --gpms-primary-light: #3333ff;
+  --gpms-primary-soft: #6666ff;
+  --gpms-primary-muted: #e8e8ff;
+  --gpms-accent: #0000ff;
+  --gpms-accent-light: #ccccff;
+
+  /* Sidebar (#0000FF base) */
+  --gpms-sidebar-bg: #0000ff;
+  --gpms-sidebar-bg-deep: #0000cc;
+  --gpms-sidebar-hover: rgb(255 255 255 / 0.14);
+  --gpms-sidebar-active: rgb(255 255 255 / 0.22);
+  --gpms-sidebar-border: rgb(255 255 255 / 0.18);
+  --gpms-sidebar-text: #ffffff;
+  --gpms-sidebar-text-muted: rgb(255 255 255 / 0.72);
+
+  /* Content area — high contrast on white / light blue-gray */
+  --gpms-success: #15803d;
+  --gpms-warning: #b45309;
+  --gpms-danger: #b91c1c;
+  --gpms-info: #0000cc;
+
+  --gpms-bg: #f4f4ff;
+  --gpms-surface: #ffffff;
+  --gpms-border: #d8d8f0;
+  --gpms-border-strong: #b0b0e0;
+  --gpms-text: #12122b;
+  --gpms-text-muted: #5a5a78;
+  --gpms-text-inverse: #ffffff;
+
+  --gpms-header-height: 3.75rem;
+  --gpms-sidebar-width: 17rem;
+  --gpms-sidebar-collapsed: 4.25rem;
+  --gpms-content-max: 92rem;
+  --gpms-radius: 0.5rem;
+  --gpms-radius-lg: 0.875rem;
+  --gpms-shadow: 0 1px 3px rgb(0 0 80 / 0.08);
+  --gpms-shadow-md: 0 4px 16px rgb(0 0 120 / 0.1);
+  --gpms-shadow-lg: 0 8px 28px rgb(0 0 180 / 0.12);
+
+  --gpms-font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --gpms-font-mono: ui-monospace, 'Cascadia Code', monospace;
+
+  --gpms-space-xs: 0.25rem;
+  --gpms-space-sm: 0.5rem;
+  --gpms-space-md: 1rem;
+  --gpms-space-lg: 1.5rem;
+  --gpms-space-xl: 2rem;
+
+  --gpms-z-header: 100;
+  --gpms-z-overlay: 250;
+  --gpms-z-sidebar: 300;
+}

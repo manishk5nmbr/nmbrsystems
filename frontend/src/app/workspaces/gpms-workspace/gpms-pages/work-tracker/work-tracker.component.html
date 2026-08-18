@@ -1,0 +1,64 @@
+<app-page-header
+  title="Work Tracker"
+  subtitle="Execution progress — physical and financial gauges per active project"
+/>
+
+<div class="tracker-cards">
+  @for (row of rows; track row.id) {
+    <article class="tracker-card gpms-card">
+      <div class="tracker-card__top">
+        <div>
+          <a [routerLink]="['/projects', row.id]" class="tracker-card__code">{{ row.projectCode }}</a>
+          <h3 class="tracker-card__name">{{ row.projectName }}</h3>
+          <p class="tracker-card__areas">{{ row.areas }}</p>
+        </div>
+      </div>
+
+      <div class="tracker-card__gauges">
+        <div class="gauge">
+          <div class="gauge__head">
+            <span>Physical Progress</span>
+            <strong>{{ row.physicalProgressPercent }}%</strong>
+          </div>
+          <div class="gauge__bar">
+            <div class="gauge__fill gauge__fill--physical" [style.width.%]="row.physicalProgressPercent"></div>
+          </div>
+        </div>
+        <div class="gauge">
+          <div class="gauge__head">
+            <span>Financial Progress</span>
+            <strong>{{ row.financialProgressPercent }}%</strong>
+          </div>
+          <div class="gauge__bar">
+            <div class="gauge__fill gauge__fill--financial" [style.width.%]="row.financialProgressPercent"></div>
+          </div>
+        </div>
+      </div>
+
+      <dl class="tracker-card__meta">
+        <div>
+          <dt>Agreement Amount</dt>
+          <dd>
+            @if (row.agreementAmount) {
+              {{ row.agreementAmount | currency: 'INR':'symbol':'1.0-0' }}
+            } @else {
+              —
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>Employer</dt>
+          <dd>{{ row.employer ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt>Department</dt>
+          <dd>{{ row.departmentName ?? '—' }}</dd>
+        </div>
+      </dl>
+    </article>
+  }
+</div>
+
+<div class="tracker-table">
+  <app-data-table [columns]="columns" [rows]="rows" rowKey="id" />
+</div>

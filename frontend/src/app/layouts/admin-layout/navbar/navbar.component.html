@@ -1,0 +1,29 @@
+<header class="navbar">
+  <div class="navbar__left">
+    <button
+      type="button"
+      class="navbar__menu-btn"
+      [class.navbar__menu-btn--active]="layout.desktopCollapsed()"
+      aria-label="Toggle sidebar"
+      (click)="onMenuClick()"
+    >
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path fill="currentColor" d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z" />
+      </svg>
+    </button>
+    <div class="navbar__brand">
+      <span class="navbar__title">BMSICL GPMS</span>
+      <span class="navbar__sub">Government Project Management System</span>
+    </div>
+  </div>
+
+  <div class="navbar__right">
+    <div class="navbar__user">
+      <div class="navbar__user-meta">
+        <span class="navbar__user-name">Data Entry User</span>
+        <span class="navbar__user-role">Patna · Employer</span>
+      </div>
+      <div class="navbar__avatar" aria-hidden="true">DE</div>
+    </div>
+  </div>
+</header>

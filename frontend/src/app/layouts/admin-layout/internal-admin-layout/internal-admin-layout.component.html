@@ -1,0 +1,23 @@
+<div
+  class="internal-admin"
+  [class.internal-admin--mobile-open]="layout.mobileOpen()"
+  [class.internal-admin--collapsed]="layout.desktopCollapsed()"
+>
+  @if (layout.mobileOpen()) {
+    <button
+      type="button"
+      class="internal-admin__backdrop"
+      aria-label="Close navigation"
+      (click)="layout.closeMobile()"
+    ></button>
+  }
+
+  <app-gpms-sidebar />
+
+  <div class="internal-admin__main">
+    <app-navbar />
+    <div class="internal-admin__content">
+      <router-outlet />
+    </div>
+  </div>
+</div>
