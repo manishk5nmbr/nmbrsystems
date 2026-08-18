@@ -13,6 +13,7 @@ export const GPMS_NAV_ITEMS: NavItem[] = [
   { label: 'Documents', route: '/documents', icon: 'folder', group: 'Documents' },
   { label: 'Milestone', route: '/milestones', icon: 'flag', group: 'Documents' },
   { label: 'FIT', route: '/fit', icon: 'chart', group: 'Documents' },
+  { label: 'Logout', route: '/logout', icon: 'logout', group: 'Logout' },
 ];
 
 export const WORKFLOW_ACTIONS: Record<string, string> = {

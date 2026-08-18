@@ -239,6 +239,9 @@
   &[data-icon='chart'] {
     mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M3 13h2v8H3v-8zm4-4h2v12H7V9zm4-3h2v15h-2V6zm4 5h2v10h-2V11zm4-7h2v17h-2V4z'/%3E%3C/svg%3E");
   }
+   &[data-icon='logout'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M3 13h2v8H3v-8zm4-4h2v12H7V9zm4-3h2v15h-2V6zm4 5h2v10h-2V11zm4-7h2v17h-2V4z'/%3E%3C/svg%3E");
+  }
 }
 
 @media (min-width: 768px) {

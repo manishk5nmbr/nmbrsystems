@@ -1,4 +1,10 @@
 from django.urls import path
+from django.contrib import admin
+from django.urls import path, include
+from django.contrib.auth.views import LoginView
+from django.contrib.auth.views import LogoutView
+from django.contrib.auth import views as auth_views
+
 
 from core_app.features.gpms.masters.views import (
     assembly_segment_create_api,
@@ -48,6 +54,43 @@ from core_app.features.gpms.workflow.views import (
 )
 
 urlpatterns = [
+    path("admin/", admin.site.urls),
+
+    path('login/', LoginView.as_view(), name='login'),
+    path('logout/', LogoutView.as_view(), name='logout'),
+
+    path(
+        "forgot-password/",
+        auth_views.PasswordResetView.as_view(
+            template_name="forgot_password.html"
+        ),
+        name="password_reset"
+    ),
+
+    path(
+        "forgot-password/done/",
+        auth_views.PasswordResetDoneView.as_view(
+            template_name="password_reset_done.html"
+        ),
+        name="password_reset_done"
+    ),
+
+    path(
+        "reset/<uidb64>/<token>/",
+        auth_views.PasswordResetConfirmView.as_view(
+            template_name="password_reset_confirm.html"
+        ),
+        name="password_reset_confirm"
+    ),
+
+    path(
+        "reset/done/",
+        auth_views.PasswordResetCompleteView.as_view(
+            template_name="password_reset_complete.html"
+        ),
+        name="password_reset_complete"
+    ),
+
     # Master data
     path("gpms/district-works/", district_work_list, name="district_work_list"),
     path("gpms/district-works/create/", district_work_create_api, name="district_work_create_api"),

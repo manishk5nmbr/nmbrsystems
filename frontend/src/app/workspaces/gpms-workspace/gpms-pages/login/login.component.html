@@ -1,0 +1,43 @@
+<div class="login-container">
+  <div class="login-card">
+
+    <h2>
+      <p>Login To BMSICL GRMS</p>
+    </h2>
+
+    <form (ngSubmit)="login()">
+
+      <label> Email</label>
+      <input
+        type="email"
+        [(ngModel)]="email"
+        name="email"
+        placeholder="Enter your email"
+        required
+      />
+
+      <label>Password</label>
+      <input
+        type="password"
+        [(ngModel)]="password"
+        name="password"
+        placeholder="Enter your password"
+        required
+      />
+
+      <div class="forgetPassword">
+        <a routerLink="/forgot-password">Forgot Password</a>
+      </div>
+
+      <br>
+      <div class="container">
+         <button type="submit">Login</button>
+      </div>
+
+      <p *ngIf="errorMessage" class="error">
+        {{ errorMessage }}
+      </p>
+    </form>
+  </div>
+
+</div>
