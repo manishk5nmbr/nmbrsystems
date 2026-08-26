@@ -17,8 +17,8 @@
         <label for="districtWork">District Works *</label>
         <select id="districtWork" formControlName="districtWork">
           <option value="">Select district works…</option>
-          @for (opt of districtWorks; track opt) {
-            <option [value]="opt">{{ opt }}</option>
+          @for (opt of districtWorks(); track opt.id) {
+            <option [ngValue]="opt.id">{{ opt.name }}</option>
           }
         </select>
       </div>
@@ -26,8 +26,8 @@
         <label for="mainCategory">Main Category *</label>
         <select id="mainCategory" formControlName="mainCategory">
           <option value="">Select category…</option>
-          @for (opt of mainCategories; track opt) {
-            <option [value]="opt">{{ opt }}</option>
+          @for (opt of mainCategories(); track opt.id) {
+            <option [ngValue]="opt.id">{{ opt.name }}</option>
           }
         </select>
       </div>
@@ -35,8 +35,8 @@
         <label for="workName">Work Name</label>
         <select id="workName" formControlName="workName">
           <option value="">Select work name…</option>
-          @for (opt of workNames; track opt) {
-            <option [value]="opt">{{ opt }}</option>
+          @for (opt of workNames(); track opt.id) {
+            <option [ngValue]="opt.id">{{ opt.name }}</option>
           }
         </select>
       </div>
@@ -58,8 +58,8 @@
         <label for="district">District *</label>
         <select id="district" formControlName="district">
           <option value="">Select district…</option>
-          @for (opt of districts; track opt) {
-            <option [value]="opt">{{ opt }}</option>
+          @for (opt of districts(); track opt.id) {
+            <option [ngValue]="opt.id">{{ opt.name }}</option>
           }
         </select>
       </div>
@@ -67,8 +67,8 @@
         <label for="assemblySegment">Assembly Segment</label>
         <select id="assemblySegment" formControlName="assemblySegment">
           <option value="">Select segment…</option>
-          @for (opt of assemblySegments; track opt) {
-            <option [value]="opt">{{ opt }}</option>
+          @for (opt of assemblySegments(); track opt.id) {
+            <option [ngValue]="opt.id">{{ opt.name }}</option>
           }
         </select>
       </div>
@@ -76,8 +76,8 @@
         <label for="block">Block</label>
         <select id="block" formControlName="block">
           <option value="">Select block…</option>
-          @for (opt of blocks; track opt) {
-            <option [value]="opt">{{ opt }}</option>
+          @for (opt of blocks(); track opt.id) {
+            <option [ngValue]="opt.id">{{ opt.name }}</option>
           }
         </select>
       </div>
@@ -123,6 +123,11 @@
   </section>
 
   <footer class="form__footer">
-    <app-btn type="submit" variant="accent" size="lg">CREATE</app-btn>
+    @if (errorMessage()) {
+      <p class="form__error">{{ errorMessage() }}</p>
+    }
+    <app-btn type="submit" variant="accent" size="lg" [disabled]="submitting()">
+      {{ submitting() ? 'Creating…' : 'CREATE' }}
+    </app-btn>
   </footer>
 </form>

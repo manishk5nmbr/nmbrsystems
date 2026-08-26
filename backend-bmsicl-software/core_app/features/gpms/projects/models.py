@@ -5,6 +5,7 @@ from django.db import models
 from BMSICL.constants import DocumentType, ProjectStatus
 from core_app.features.gpms.utils.mixins import UserAuditModel
 from utility.models import BaseAdmin, BaseModel
+from authentication.models import User
 
 
 class Project(UserAuditModel):
@@ -66,6 +67,11 @@ class Project(UserAuditModel):
         blank=True,
         related_name="projects",
     )
+    users = models.ManyToManyField(
+        User,
+        related_name="projects",
+        blank=True
+    )
     current_status = models.CharField(
         max_length=50,
         choices=ProjectStatus.CHOICES,
@@ -85,7 +91,6 @@ class Project(UserAuditModel):
 
     def __str__(self):
         return f"{self.project_code} - {self.project_name}"
-
 
 class ProjectImage(BaseModel):
     project = models.ForeignKey(

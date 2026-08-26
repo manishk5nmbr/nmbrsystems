@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { LayoutService } from '../../../workspaces/gpms-workspace/gpms-services/layout.service';
+import { AuthService } from '../../../workspaces/gpms-workspace/gpms-services/authService.service';
 
 @Component({
   selector: 'app-navbar',
@@ -9,8 +10,13 @@ import { LayoutService } from '../../../workspaces/gpms-workspace/gpms-services/
 })
 export class NavbarComponent {
   protected readonly layout = inject(LayoutService);
+  private readonly authService = inject(AuthService);
 
   protected onMenuClick(): void {
     this.layout.toggleMenu();
+  }
+
+   logout(): void {
+    this.authService.logout();
   }
 }

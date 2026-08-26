@@ -1,0 +1,104 @@
+<app-page-header title="Manage Team" subtitle="Team members and their role access">
+  <div actions>
+    <app-btn variant="accent" size="md" (click)="toggleForm()">
+      {{ showForm() ? 'CANCEL' : 'ADD MEMBER' }}
+    </app-btn>
+  </div>
+</app-page-header>
+
+@if (errorMessage()) {
+  <p class="team-error">{{ errorMessage() }}</p>
+}
+
+@if (showForm()) {
+  <form class="form gpms-card" [formGroup]="form" (ngSubmit)="onSubmit()">
+    <div class="form__grid">
+      <div class="form__field">
+        <label for="fullName">Full Name *</label>
+        <input id="fullName" type="text" formControlName="fullName" placeholder="Jane Doe" />
+      </div>
+      <div class="form__field">
+        <label for="username">Username *</label>
+        <input id="username" type="text" formControlName="username" placeholder="jane.doe" />
+      </div>
+      <div class="form__field">
+        <label for="email">Email *</label>
+        <input id="email" type="email" formControlName="email" placeholder="jane@bmsicl.in" />
+      </div>
+      <div class="form__field">
+        <label for="password">Password *</label>
+        <input id="password" type="password" formControlName="password" placeholder="Min. 6 characters" />
+      </div>
+      <div class="form__field">
+        <label for="role">Role *</label>
+        <select id="role" formControlName="role">
+          @for (r of roles; track r) {
+            <option [value]="r">{{ r }}</option>
+          }
+        </select>
+      </div>
+    </div>
+
+    <footer class="form__footer">
+      <app-btn type="submit" variant="accent" size="md">SAVE MEMBER</app-btn>
+    </footer>
+  </form>
+}
+
+<div class="table-wrap gpms-card">
+  <div class="table-scroll">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>S No.</th>
+          <th>Full Name</th>
+          <th>Username</th>
+          <th>Email</th>
+          <th>Role</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        @if (loading()) {
+          <tr>
+            <td colspan="6" class="data-table__empty">Loading…</td>
+          </tr>
+        } @else if (members().length === 0) {
+          <tr>
+            <td colspan="6" class="data-table__empty">No team members found.</td>
+          </tr>
+        } @else {
+          @for (member of members(); track member.id; let i = $index) {
+            <tr>
+              <td>{{ i + 1 }}</td>
+              <td>{{ member.full_name || '—' }}</td>
+              <td>{{ member.username }}</td>
+              <td>{{ member.email }}</td>
+              <td>
+                <select
+                  [value]="member.role"
+                  [disabled]="savingRoleFor() === member.id"
+                  (change)="onRoleChange(member, $any($event.target).value)"
+                >
+                  @for (r of roles; track r) {
+                    <option [value]="r">{{ r }}</option>
+                  }
+                </select>
+              </td>
+              <td>
+                <button
+                  type="button"
+                  class="status-toggle"
+                  [class.status-toggle--active]="member.is_active"
+                  (click)="toggleActive(member)"
+                >
+                  {{ member.is_active ? 'Active' : 'Inactive' }}
+                </button>
+              </td>
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+</div>

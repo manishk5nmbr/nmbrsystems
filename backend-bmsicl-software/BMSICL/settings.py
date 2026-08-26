@@ -69,6 +69,7 @@ CSRF_TRUSTED_ORIGINS = [
 
 # After introducing subdomains/domains
 CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_CREDENTIALS = True
 
 # Application definition
 INSTALLED_APPS = [
@@ -290,8 +291,8 @@ EMAIL_FROM = config(f"email.{EMAIL_SERVICE}.from", cast=str)
 DEFAULT_FROM_EMAIL = config(f"email.{EMAIL_SERVICE}.from", cast=str)
 
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-EMAIL_USE_TLS = False
-EMAIL_USE_SSL = True
+EMAIL_USE_TLS = True
+EMAIL_USE_SSL = False
 EMAIL_ADMINS = config("email.admins", cast=Csv())
 Csv
 # --------- Slack

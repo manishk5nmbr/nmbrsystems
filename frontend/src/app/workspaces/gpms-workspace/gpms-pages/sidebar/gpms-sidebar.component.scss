@@ -19,10 +19,22 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  width: 100%;
   padding: 1rem 1.125rem;
+  border: 0;
   border-bottom: 1px solid var(--gpms-sidebar-border);
   flex-shrink: 0;
   min-height: var(--gpms-header-height);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s;
+
+  &:hover {
+    background: var(--gpms-sidebar-hover);
+  }
 }
 
 .gpms-sidebar__logo {
@@ -53,7 +65,7 @@
 
 .gpms-sidebar__brand-sub {
   font-size: 0.6875rem;
-  color: var(--gpms-sidebar-text-muted);
+  color: var(--gpms-sidebar-text);
   margin-top: 0.125rem;
 }
 
@@ -93,7 +105,7 @@
   width: 2.625rem;
   height: 2.625rem;
   border-radius: 0.625rem;
-  color: var(--gpms-sidebar-text-muted);
+  color: var(--gpms-sidebar-text);
   text-decoration: none;
   transition: background 0.15s, color 0.15s;
 
@@ -124,7 +136,7 @@
   border: 0;
   border-radius: 0.5rem;
   background: transparent;
-  color: var(--gpms-sidebar-text-muted);
+  color: var(--gpms-sidebar-text);
   cursor: pointer;
   font: inherit;
   text-align: left;
@@ -175,7 +187,7 @@
   padding: 0.5rem 0.75rem;
   margin-bottom: 0.125rem;
   border-radius: 0.5rem;
-  color: var(--gpms-sidebar-text-muted);
+  color: var(--gpms-sidebar-text);
   text-decoration: none;
   font-size: 0.8125rem;
   transition: background 0.15s, color 0.15s;
@@ -238,6 +250,12 @@
   }
   &[data-icon='chart'] {
     mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M3 13h2v8H3v-8zm4-4h2v12H7V9zm4-3h2v15h-2V6zm4 5h2v10h-2V11zm4-7h2v17h-2V4z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='team'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z'/%3E%3C/svg%3E");
+  }
+  &[data-icon='logout'] {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M10 17l5-5-5-5v3H3v4h7v3zm9-14h-7v2h7v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z'/%3E%3C/svg%3E");
   }
 }
 

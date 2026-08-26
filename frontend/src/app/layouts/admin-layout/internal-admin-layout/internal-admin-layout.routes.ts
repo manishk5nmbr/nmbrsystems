@@ -5,6 +5,7 @@ import { ProjectCreateComponent } from '../../../workspaces/gpms-workspace/gpms-
 import { ProjectDetailsListComponent } from '../../../workspaces/gpms-workspace/gpms-pages/projects/project-details-list/project-details-list.component';
 import { ProjectInfoListComponent } from '../../../workspaces/gpms-workspace/gpms-pages/projects/project-info-list/project-info-list.component';
 import { WorkTrackerComponent } from '../../../workspaces/gpms-workspace/gpms-pages/work-tracker/work-tracker.component';
+import { ManageTeamComponent } from '../../../workspaces/gpms-workspace/gpms-pages/manage-team/manage-team.component';
 
 export const INTERNAL_ADMIN_ROUTES: Routes = [
   { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
@@ -53,4 +54,5 @@ export const INTERNAL_ADMIN_ROUTES: Routes = [
     component: PlaceholderPageComponent,
     data: { title: 'FIT', subtitle: 'FIT module' },
   },
+  { path: 'manage-team', component: ManageTeamComponent },
 ];

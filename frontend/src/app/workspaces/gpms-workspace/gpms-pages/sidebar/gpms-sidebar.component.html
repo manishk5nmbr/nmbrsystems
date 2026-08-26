@@ -1,5 +1,10 @@
 <aside class="gpms-sidebar" aria-label="Main navigation">
-  <div class="gpms-sidebar__brand">
+  <button
+    type="button"
+    class="gpms-sidebar__brand"
+    aria-label="Toggle sidebar"
+    (click)="layout.toggleMenu()"
+  >
     <div class="gpms-sidebar__logo" aria-hidden="true">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
         <path d="M4 4h7v7H4V4zm9 0h7v7h-7V4zM4 13h7v7H4v-7zm9 0h7v7h-7v-7z" />
@@ -9,7 +14,7 @@
       <span class="gpms-sidebar__brand-title">BMSICL GPMS</span>
       <span class="gpms-sidebar__brand-sub">Project Management</span>
     </div>
-  </div>
+  </button>
 
   <div class="gpms-sidebar__nav-scroll">
     @if (layout.desktopCollapsed()) {

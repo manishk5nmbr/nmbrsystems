@@ -120,4 +120,38 @@
   .navbar__user-meta {
     display: flex;
   }
+
+  // Desktop collapse/expand now lives on the sidebar's own brand button.
+  .navbar__menu-btn {
+    display: none;
+  }
+}
+
+.logout-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  background: #ff3e3e;
+  color: #fff;
+  font-weight: bold;
+  border: none;
+  border-radius: 30px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: all 0.3s ease-in-out;
+}
+
+.logout-btn .icon {
+  width: 20px;
+  height: 20px;
+  margin-right: 5px;
+  background: url('https://img.icons8.com/ios-filled/50/ffffff/logout-rounded-left.png') no-repeat center center / contain;
+  transition: transform 0.4s ease;
+}
+
+.logout-btn:hover {
+  background: #ff1e1e;
+  transform: scale(1.08);
 }

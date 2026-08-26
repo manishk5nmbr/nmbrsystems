@@ -1,0 +1,130 @@
+.team-error {
+  color: red;
+  font-size: 0.8125rem;
+  margin: 0 0 var(--gpms-space-md);
+}
+
+.form {
+  padding: var(--gpms-space-lg);
+  margin-bottom: var(--gpms-space-md);
+
+  &__grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--gpms-space-md);
+  }
+
+  &__field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gpms-space-xs);
+
+    label {
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--gpms-text);
+    }
+
+    input,
+    select {
+      padding: 0.5rem 0.75rem;
+      border: 1px solid var(--gpms-border-strong);
+      border-radius: var(--gpms-radius);
+      font: inherit;
+      background: var(--gpms-surface);
+      width: 100%;
+
+      &:focus {
+        outline: 2px solid var(--gpms-primary-muted);
+        border-color: var(--gpms-primary);
+      }
+    }
+  }
+
+  &__footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-top: var(--gpms-space-lg);
+  }
+}
+
+@media (min-width: 640px) {
+  .form__grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .form__grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.table-wrap {
+  overflow: hidden;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+
+  th,
+  td {
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--gpms-border);
+    vertical-align: middle;
+  }
+
+  th {
+    background: linear-gradient(180deg, var(--gpms-primary-muted) 0%, #f8fafc 100%);
+    font-weight: 600;
+    color: var(--gpms-primary-dark);
+    text-transform: uppercase;
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  tbody tr:hover {
+    background: rgb(26 54 93 / 0.03);
+  }
+
+  &__empty {
+    text-align: center;
+    color: var(--gpms-text-muted);
+    padding: var(--gpms-space-xl) !important;
+  }
+
+  select {
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: var(--gpms-radius);
+    font: inherit;
+    background: var(--gpms-surface);
+  }
+}
+
+.status-toggle {
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--gpms-border-strong);
+  background: var(--gpms-bg);
+  color: var(--gpms-text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &--active {
+    background: var(--gpms-primary-muted);
+    border-color: var(--gpms-primary);
+    color: var(--gpms-primary);
+  }
+}
