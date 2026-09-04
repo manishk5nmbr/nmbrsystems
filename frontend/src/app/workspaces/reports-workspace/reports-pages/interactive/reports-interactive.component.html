@@ -1,0 +1,449 @@
+<section class="about gpms-card">
+  <div class="about__copy">
+    <h1>Interactive Report</h1>
+    @if (step() === 4 && how()) {
+      <details>
+        <summary>How this report is built</summary>
+        <p>{{ how() }}</p>
+        <p>{{ significance() }}</p>
+      </details>
+    } @else {
+      <p>
+        Build any Excel from Project metadata. Choose how sheets are grouped, filter the
+        register (districts, amounts, dates), pick columns, then download.
+      </p>
+    }
+  </div>
+  @if (step() !== 1) {
+    <div class="about__actions">
+      <label>
+        As-on date
+        <input type="date" name="asOn" [(ngModel)]="asOnDate" (ngModelChange)="onAsOnChange()" />
+      </label>
+      @if (step() === 4) {
+        <app-btn (click)="download(false)" [loading]="busy()">
+          {{
+            busy()
+              ? 'Preparing file…'
+              : splitByDistrict()
+                ? 'Download ZIP'
+                : 'Download Excel'
+          }}
+        </app-btn>
+      }
+    </div>
+  }
+</section>
+
+@if (error()) {
+  <p class="rg-error">{{ error() }}</p>
+}
+
+<section class="wizard gpms-card">
+  <ol class="wizard__steps" aria-label="Report setup">
+    <li [class.is-active]="step() === 1" [class.is-done]="step() > 1">1 · Sheets</li>
+    <li [class.is-active]="step() === 2" [class.is-done]="step() > 2">2 · Filters</li>
+    <li [class.is-active]="step() === 3" [class.is-done]="step() > 3">3 · Columns</li>
+    <li [class.is-active]="step() === 4">4 · Preview &amp; download</li>
+  </ol>
+
+  @if (metaLoading()) {
+    <div class="wizard__wait">
+      <app-spinner />
+      Loading column options…
+    </div>
+  } @else if (step() === 1) {
+    <div class="wizard__body">
+      <h2>What should each Excel sheet represent?</h2>
+      <p>
+        Every distinct value in the column you pick becomes one sheet. Blank values go on a
+        <em>(Blank)</em> sheet.
+      </p>
+      <label class="wizard__search">
+        Search columns
+        <input type="search" [(ngModel)]="groupSearch" placeholder="District, fund, agency…" />
+      </label>
+      <div class="choice-grid" role="radiogroup" aria-label="Sheet grouping column">
+        @for (option of visibleSheetBy(); track option.key || 'none') {
+          <button
+            type="button"
+            class="choice"
+            role="radio"
+            [attr.aria-checked]="sheetBy() === option.key"
+            [class.choice--active]="sheetBy() === option.key"
+            (click)="chooseSheetBy(option.key)"
+          >
+            <strong>{{ option.label }}</strong>
+            <span>{{ option.key ? 'One sheet per value' : 'Keep every work on a single sheet' }}</span>
+          </button>
+        }
+      </div>
+      <footer class="wizard__foot">
+        <app-btn (click)="goToFilters()">Next · filter the register</app-btn>
+      </footer>
+    </div>
+  } @else if (step() === 2) {
+    <div class="wizard__body">
+      <h2>Narrow the register before sheets are built</h2>
+      <p>
+        Tick values in Project details (Excel-style). Amounts and dates use operators like
+        <strong>≥</strong> and <strong>≤</strong>. Filtering here controls how many Excel sheets
+        are created.
+      </p>
+      @if (needsDistrictHint()) {
+        <p class="wizard__callout">
+          Grouping by <strong>{{ sheetByLabel() }}</strong> can exceed
+          {{ maxSheets() }} sheets. Pick one or more districts so you only get blocks for those
+          districts. Multiple districts download as one Excel each, packed in a ZIP.
+        </p>
+      }
+      <div class="wizard__meta">
+        <span class="pill" [class.pill--warn]="setup()?.too_many">{{
+          setupLoading() ? 'Counting sheets…' : setupSummary() || 'Choose filters'
+        }}</span>
+        @if (setup()?.split_by_district) {
+          <span class="pill pill--accent">One Excel per district (ZIP)</span>
+        }
+        <button type="button" class="ghost" (click)="clearSetupFilters()">Clear filters</button>
+      </div>
+      @if (setupLoading() && !setup()) {
+        <div class="wizard__wait">
+          <app-spinner />
+          Loading filter values…
+        </div>
+      } @else {
+        @for (group of filterGroups(); track group.id) {
+          <section class="picker-group">
+            <header>
+              <h3>{{ group.label }}</h3>
+            </header>
+            @if (group.id === 'details' || group.id === 'other') {
+              <div class="filter-stack">
+                @for (facet of group.facets; track facet.key) {
+                  <article class="filter-card" [class.filter-card--open]="openTextKey === facet.key">
+                    <button type="button" class="filter-card__head" (click)="toggleTextPanel(facet.key)">
+                      <strong>{{ facet.label }}</strong>
+                      <span>{{ textSelectedCount(facet) }}</span>
+                    </button>
+                    @if (openTextKey === facet.key) {
+                      <div class="filter-card__body">
+                        <div class="filter-card__tools">
+                          <input
+                            type="search"
+                            [(ngModel)]="textSearch"
+                            [placeholder]="'Search ' + facet.label"
+                          />
+                          <button type="button" class="ghost" (click)="selectMatchingText(facet)">
+                            Select matching
+                          </button>
+                          <button type="button" class="ghost" (click)="clearTextFilter(facet.key, $event)">
+                            All
+                          </button>
+                        </div>
+                        <div class="filter-card__list" role="listbox" aria-multiselectable="true">
+                          @for (item of visibleTextValues(facet); track item.value === '' ? '(blank)' : item.value) {
+                            <label class="check-row">
+                              <input
+                                type="checkbox"
+                                [checked]="isTextOn(facet.key, item.value)"
+                                (change)="toggleTextValue(facet, item.value)"
+                              />
+                              <span class="clip" [title]="item.label">{{ item.label }}</span>
+                              <em>{{ item.count }}</em>
+                            </label>
+                          }
+                        </div>
+                      </div>
+                    }
+                  </article>
+                }
+              </div>
+            } @else {
+              <div class="compare-grid">
+                @for (facet of group.facets; track facet.key) {
+                  <label class="compare-row">
+                    <span>{{ facet.label }}</span>
+                    <select
+                      [name]="'op-' + facet.key"
+                      [ngModel]="facet.type === 'number' ? numberRule(facet.key).op : dateRule(facet.key).op"
+                      (ngModelChange)="
+                        facet.type === 'number'
+                          ? setNumberOp(facet.key, $event)
+                          : setDateOp(facet.key, $event)
+                      "
+                    >
+                      @for (op of filterOps(); track op[0]) {
+                        <option [ngValue]="op[0]">{{ op[1] }}</option>
+                      }
+                    </select>
+                    @if (facet.type === 'number') {
+                      <input
+                        type="number"
+                        step="any"
+                        [name]="'num-' + facet.key"
+                        [ngModel]="numberRule(facet.key).value"
+                        (ngModelChange)="setNumberValue(facet.key, $event)"
+                        placeholder="Value"
+                      />
+                    } @else {
+                      <input
+                        type="date"
+                        [name]="'date-' + facet.key"
+                        [ngModel]="dateRule(facet.key).value"
+                        (ngModelChange)="setDateValue(facet.key, $event)"
+                      />
+                    }
+                  </label>
+                }
+              </div>
+            }
+          </section>
+        }
+      }
+      <footer class="wizard__foot">
+        <app-btn variant="ghost" (click)="goToSheets()">Back</app-btn>
+        <app-btn (click)="goToColumns()" [disabled]="!!setup()?.too_many || setupLoading()">
+          Next · choose columns
+        </app-btn>
+      </footer>
+    </div>
+  } @else if (step() === 3) {
+    <div class="wizard__body">
+      <h2>Which columns should appear on each sheet?</h2>
+      <p>
+        Sheets are grouped by <strong>{{ sheetByLabel() || 'one sheet' }}</strong>
+        · {{ setupSummary() }}. Tick every column you want in the Excel.
+      </p>
+      <div class="picker-toolbar">
+        <button type="button" class="ghost" (click)="selectAllColumns(true)">Select all</button>
+        <button type="button" class="ghost" (click)="selectAllColumns(false)">Clear</button>
+        <span class="pill">{{ selectedCount() }} selected</span>
+      </div>
+      @for (group of pickerGroups(); track group.id) {
+        <section class="picker-group">
+          <header>
+            <h3>{{ group.label }}</h3>
+            <div>
+              <button type="button" class="ghost" (click)="selectGroup(group.id, true)">All</button>
+              <button type="button" class="ghost" (click)="selectGroup(group.id, false)">None</button>
+            </div>
+          </header>
+          <div class="picker-grid">
+            @for (col of group.columns; track col.key) {
+              <label class="check-card" [class.check-card--on]="isSelected(col.key)">
+                <input
+                  type="checkbox"
+                  [checked]="isSelected(col.key)"
+                  (change)="toggleColumn(col.key)"
+                />
+                {{ col.label }}
+              </label>
+            }
+          </div>
+        </section>
+      }
+      <footer class="wizard__foot">
+        <app-btn variant="ghost" (click)="goBackToFilters()">Back</app-btn>
+        <app-btn (click)="buildReport()" [disabled]="!selectedCount()">Build preview</app-btn>
+      </footer>
+    </div>
+  } @else {
+    <div class="wizard__summary">
+      <p>
+        Sheets by <strong>{{ sheetByLabel() || 'one sheet' }}</strong>
+        · {{ selectedCount() }} columns
+        · {{ allTotals().sanctioned }} works
+        @if (splitByDistrict()) {
+          · ZIP by district
+        }
+      </p>
+      <button type="button" class="ghost" (click)="changeSetup()">Change setup</button>
+    </div>
+  }
+</section>
+
+@if (step() === 4) {
+  <div class="workbook">
+    <header class="toolbar">
+      <div class="toolbar__title">
+        <h1>{{ activeSheet()?.name || 'Interactive Report' }}</h1>
+        <p>Filter any visible column, then download the Excel</p>
+      </div>
+      <div class="toolbar__meta">
+        <span class="pill">{{ totals().sanctioned }} sanctioned</span>
+        <span class="pill pill--accent">{{ totals().completed }} completed</span>
+        <span class="pill">{{ totals().progress }} in progress</span>
+        <span class="pill">{{ rows().length }} rows</span>
+        @if (sheet()) {
+          <app-btn size="sm" (click)="download(true)" [loading]="busy()">
+            {{ busy() ? 'Preparing Excel…' : 'Download this sheet' }}
+          </app-btn>
+        }
+        @if (filterCount()) {
+          <span class="pill pill--accent"
+            >{{ filterCount() }} filter{{ filterCount() === 1 ? '' : 's' }}</span
+          >
+          <button type="button" class="ghost" (click)="clearAll()">Clear all</button>
+        }
+      </div>
+    </header>
+
+    @if (grouped()) {
+      <div class="chip-row" role="tablist" aria-label="Sheets">
+        <button type="button" class="chip" [class.chip--active]="!sheet()" (click)="selectSheet('')">
+          {{ allChipLabel() }}
+          <span class="chip__count">{{ allTotals().sanctioned }}</span>
+        </button>
+        @for (item of sheets(); track item.code) {
+          <button
+            type="button"
+            class="chip"
+            [class.chip--active]="sheet() === item.code"
+            (click)="selectSheet(item.code)"
+          >
+            {{ item.name }}
+            <span class="chip__count">{{ item.sanctioned }}</span>
+          </button>
+        }
+      </div>
+    }
+
+    <div class="sheet-scroll">
+      @if (loading()) {
+        <div class="sheet-loading">
+          <app-spinner />
+          Building interactive report…
+        </div>
+      }
+      <table class="sheet">
+        <thead>
+          <tr>
+            @for (col of displayColumns(); track col.key) {
+              <th
+                [class.wrap]="wrap(col.key)"
+                [class.center]="center(col.key)"
+                [class.col-filtered]="isFiltered(col.key)"
+                [class.col-sorted]="sort() === col.key"
+              >
+                <div class="sheet-head">
+                  <button
+                    type="button"
+                    class="sheet-head__label"
+                    (click)="
+                      col.key !== 'sl_no' &&
+                        sortBy(col.key, sort() === col.key && dir() === 'asc' ? 'desc' : 'asc')
+                    "
+                  >
+                    {{ col.label }}
+                    @if (sort() === col.key) {
+                      <span class="sort-mark">{{ dir() === 'asc' ? '↑' : '↓' }}</span>
+                    }
+                  </button>
+                  @if (col.key !== 'sl_no') {
+                    <button
+                      type="button"
+                      class="sheet-filter"
+                      [class.sheet-filter--on]="isFiltered(col.key)"
+                      [attr.aria-label]="'Filter ' + col.label"
+                      (click)="toggleFilter(col.key, $event)"
+                    >
+                      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                        <path fill="currentColor" d="M2 3h12L9.5 8.2V13l-3 1.5V8.2L2 3Z" />
+                      </svg>
+                    </button>
+                  }
+                </div>
+              </th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @if (!rows().length) {
+            <tr>
+              <td class="sheet-empty" [attr.colspan]="displayColumns().length">
+                {{ loading() ? 'Building interactive report…' : 'No records match this sheet.' }}
+              </td>
+            </tr>
+          } @else {
+            @for (row of rows(); track row.sheet_code + '-' + row.id) {
+              <tr class="sheet-row">
+                @for (col of displayColumns(); track col.key) {
+                  <td
+                    [class.wrap]="wrap(col.key)"
+                    [class.center]="center(col.key)"
+                    [class.sticky]="col.key === 'sl_no'"
+                    [class.col-filtered]="isFiltered(col.key)"
+                    (click)="wrap(col.key) && toggleExpand(row, col.key)"
+                  >
+                    @if (wrap(col.key)) {
+                      <span
+                        class="clamp"
+                        [class.clamp--open]="isExpanded(row, col.key)"
+                        [title]="cell(row, col.key)"
+                        >{{ cell(row, col.key) }}</span
+                      >
+                    } @else {
+                      {{ cell(row, col.key) }}
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (openFilter; as key) {
+      <div
+        class="filter-menu"
+        [style.top.px]="filterPos.top"
+        [style.left.px]="filterPos.left"
+        (click)="keepFilterOpen($event)"
+      >
+        <div class="filter-menu__section">
+          <button type="button" (click)="sortBy(key, 'asc')">
+            <span>A → Z</span> Sort ascending
+          </button>
+          <button type="button" (click)="sortBy(key, 'desc')">
+            <span>Z → A</span> Sort descending
+          </button>
+        </div>
+        <div class="filter-menu__search">
+          <input type="search" [(ngModel)]="filterSearch" placeholder="Search values…" />
+          @if (matchingCount(key); as matchCount) {
+            <button type="button" class="matching" (click)="selectMatching(key)">
+              Select matching ({{ matchCount }})
+            </button>
+          }
+        </div>
+        <div class="filter-menu__list" role="listbox" aria-multiselectable="true">
+          <button type="button" class="all" (click)="applyColumnFilter(key, null)">Show all</button>
+          @for (value of facetOptions(key); track value === '' ? '(blank)' : value) {
+            <button
+              type="button"
+              class="clip"
+              role="option"
+              [attr.aria-selected]="isFilterValueActive(key, value)"
+              [class.active]="isFilterValueActive(key, value)"
+              [title]="facetLabel(value)"
+              (click)="toggleColumnFilter(key, value)"
+            >
+              <span class="check" [class.check--on]="isFilterValueActive(key, value)"></span>
+              {{ facetLabel(value) }}
+            </button>
+          }
+        </div>
+      </div>
+    }
+
+    <footer class="status-bar">
+      <span>{{ rows().length }} of {{ sourceRows().length }} works on this sheet</span>
+      <span class="status-bar__hint">{{
+        splitByDistrict()
+          ? 'Download writes one Excel file per district, packed as a ZIP'
+          : 'Download Excel writes one worksheet per group'
+      }}</span>
+    </footer>
+  </div>
+}

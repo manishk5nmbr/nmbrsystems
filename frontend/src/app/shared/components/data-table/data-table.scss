@@ -1,5 +1,24 @@
 .table-wrap {
+  position: relative;
   overflow: hidden;
+
+  &--loading .table-scroll {
+    pointer-events: none;
+  }
+}
+
+.table-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  background: rgb(255 255 255 / 0.72);
+  color: var(--gpms-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 .table-scroll {
@@ -34,10 +53,22 @@
     background: rgb(26 54 93 / 0.03);
   }
 
+  &__row--clickable {
+    cursor: pointer;
+  }
+
   &__empty {
     text-align: center;
     color: var(--gpms-text-muted);
     padding: var(--gpms-space-xl) !important;
+  }
+
+  &__wait {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--gpms-primary);
+    font-weight: 600;
   }
 
   &__link {

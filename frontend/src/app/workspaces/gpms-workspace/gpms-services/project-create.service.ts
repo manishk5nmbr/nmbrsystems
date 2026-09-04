@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { API_ORIGIN } from '../../../shared/api-origin';
 
 export interface MasterOption {
   id: number;
@@ -27,7 +28,7 @@ export interface ProjectCreatePayload {
 })
 export class ProjectCreateService {
   private readonly http = inject(HttpClient);
-  private readonly apiUrl = 'http://localhost:3001/api/app/core-app-urls/gpms';
+  private readonly apiUrl = `${API_ORIGIN}/api/app/core-app-urls/gpms`;
 
   getDistrictWorks() {
     return this.http.get<{ district_works: MasterOption[] }>(`${this.apiUrl}/district-works/`);

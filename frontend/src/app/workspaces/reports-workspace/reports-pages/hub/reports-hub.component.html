@@ -1,0 +1,175 @@
+<app-page-header
+  title="Dashboard"
+  subtitle="Data holds the project register, monthly progress, and financial reports. R1–R13 are generated extracts."
+>
+  <app-btn actions variant="secondary" size="sm" (click)="printDashboard()">Print dashboard</app-btn>
+</app-page-header>
+
+@if (error()) {
+  <p class="rg-error">{{ error() }}</p>
+}
+
+<section class="stats-block">
+  <h2 class="stats-block__title">Register</h2>
+  <div class="stats stats--register">
+    @for (card of registerCards(); track card.label) {
+      <article
+        class="stat-card gpms-card"
+        [class.stat-card--open]="openHint() === card.label"
+      >
+        <button
+          type="button"
+          class="stat-card__info"
+          [attr.aria-expanded]="openHint() === card.label"
+          [attr.aria-label]="'About ' + card.label"
+          (click)="toggleHint(card.label, $event)"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.4" />
+            <circle cx="8" cy="5" r="0.85" fill="currentColor" />
+            <path d="M8 7.2v4.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+        </button>
+        <p class="stat-card__tip" (click)="$event.stopPropagation()">{{ card.hint }}</p>
+        <span class="stat-card__value">
+          @if (loading()) {
+            <app-spinner size="sm" />
+          } @else {
+            {{ card.value }}
+          }
+        </span>
+        <span class="stat-card__label">{{ card.label }}</span>
+      </article>
+    }
+  </div>
+</section>
+
+<section class="stats-block">
+  <h2 class="stats-block__title">Physical status</h2>
+  <div class="stats stats--status">
+    @for (card of statusCards(); track card.label) {
+      <article
+        class="stat-card gpms-card stat-card--{{ card.tone }}"
+        [class.stat-card--open]="openHint() === card.label"
+      >
+        <button
+          type="button"
+          class="stat-card__info"
+          [attr.aria-expanded]="openHint() === card.label"
+          [attr.aria-label]="'About ' + card.label"
+          (click)="toggleHint(card.label, $event)"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.4" />
+            <circle cx="8" cy="5" r="0.85" fill="currentColor" />
+            <path d="M8 7.2v4.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+        </button>
+        <p class="stat-card__tip" (click)="$event.stopPropagation()">{{ card.hint }}</p>
+        <span class="stat-card__value">
+          @if (loading()) {
+            <app-spinner size="sm" />
+          } @else {
+            {{ card.value }}
+          }
+        </span>
+        <span class="stat-card__label">{{ card.label }}</span>
+      </article>
+    }
+  </div>
+</section>
+
+<section class="overview">
+  <article class="panel gpms-card">
+    <div class="panel__head">
+      <h2 class="panel__title">Bihar map</h2>
+      <p>Your district map, coloured by the selected count. Hover for the mix, click to open Project metadata.</p>
+    </div>
+    @if (loading()) {
+      <div class="panel__wait">
+        <app-spinner />
+        Loading map…
+      </div>
+    } @else {
+      <app-bihar-map [districts]="districtRows()" (selected)="openDistrict($event)" />
+    }
+  </article>
+
+  <article class="panel gpms-card">
+    <div class="panel__head">
+      <h2 class="panel__title">Types of funds</h2>
+    </div>
+    @if (loading()) {
+      <div class="panel__wait">
+        <app-spinner />
+        Loading funds…
+      </div>
+    } @else if (!funds().length) {
+      <p class="panel__empty">No fund tags yet. Import Project metadata first.</p>
+    } @else {
+      <ul class="fund-list">
+        @for (fund of funds(); track fund.code) {
+          <li>
+            <div class="fund-list__row">
+              <strong>{{ fund.label }}</strong>
+              <span>{{ fund.count }}</span>
+            </div>
+            <span class="fund-list__bar" [style.width]="fundWidth(fund)"></span>
+          </li>
+        }
+      </ul>
+    }
+  </article>
+</section>
+
+<section class="quick-actions print-hide">
+  <h2 class="quick-actions__title">Workflow</h2>
+  <div class="quick-actions__grid">
+    <a routerLink="/reports/ingest" class="quick-action gpms-card">
+      <span class="quick-action__label">Data Management</span>
+      <span class="quick-action__desc">Import, column analysis, cleanup, master lists, and activity</span>
+    </a>
+    <a routerLink="/reports/districts" class="quick-action gpms-card">
+      <span class="quick-action__label">Project</span>
+      <span class="quick-action__desc">Excel-style project register</span>
+    </a>
+    <a routerLink="/reports/progress" class="quick-action gpms-card">
+      <span class="quick-action__label">Progress</span>
+      <span class="quick-action__desc">Monthly updates: how many works were reported</span>
+    </a>
+    <a routerLink="/reports/financial" class="quick-action gpms-card">
+      <span class="quick-action__label">Financial</span>
+      <span class="quick-action__desc">HQ bills per work; forecasts hold expenditure and fund requirement</span>
+    </a>
+    <a routerLink="/reports/interactive" class="quick-action gpms-card">
+      <span class="quick-action__label">Interactive Report</span>
+      <span class="quick-action__desc">Build a custom Excel: sheets, filters, columns</span>
+    </a>
+    <a routerLink="/reports/generate/R1" class="quick-action gpms-card">
+      <span class="quick-action__label">Report Templates</span>
+      <span class="quick-action__desc">Generate R1–R13 from Project metadata</span>
+    </a>
+  </div>
+</section>
+
+<section class="panel gpms-card print-hide">
+  <div class="panel__head">
+    <h2 class="panel__title">Report Templates</h2>
+  </div>
+  <ul class="report-list">
+    <li>
+      <a routerLink="/reports/interactive">
+        <strong>Interactive</strong> — Build your own Excel
+        <span>Choose sheets, filter the register, pick columns, then download</span>
+      </a>
+    </li>
+    @for (report of reports(); track report.code) {
+      <li>
+        <a [routerLink]="['/reports/generate', report.code]">
+          <strong>{{ report.code }}</strong> — {{ report.name }}
+          <span>{{ report.source }}</span>
+        </a>
+      </li>
+    }
+  </ul>
+</section>

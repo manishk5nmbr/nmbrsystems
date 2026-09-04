@@ -1,0 +1,22 @@
+<h1 class="home__kicker">Choose a workspace</h1>
+
+@if (workspaces().length) {
+  <div class="home__grid">
+    @for (card of workspaces(); track card.id) {
+      <a class="home-card gpms-card" [routerLink]="card.route">
+        <h2>{{ card.title }}</h2>
+        <p>{{ card.description }}</p>
+        <span class="home-card__action">{{ card.action }} →</span>
+      </a>
+    }
+  </div>
+} @else {
+  <p class="home__empty">No workspace is assigned to this account. Ask an admin to grant access.</p>
+}
+
+@if (isAdmin) {
+  <p class="home__team">
+    <a routerLink="/manage-team">Manage team</a>
+    <span> — who can access Reports, and how to add someone.</span>
+  </p>
+}

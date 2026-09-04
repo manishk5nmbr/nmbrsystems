@@ -148,6 +148,20 @@ class ProjectImageInline(admin.TabularInline):
     extra = 0
 
 
+@admin.register(ProjectImage)
+class ProjectImageAdmin(BaseAdmin):
+    list_display = ["id", "project", "file_name", "uploaded_at"]
+    list_filter = ["project"]
+    search_fields = ["file_name", "s3_key"]
+
+
+@admin.register(ProjectDocument)
+class ProjectDocumentAdmin(BaseAdmin):
+    list_display = ["id", "project", "document_type", "title", "uploaded_at"]
+    list_filter = ["document_type"]
+    search_fields = ["title", "file_name", "s3_key"]
+
+
 @admin.register(Project)
 class ProjectAdmin(BaseAdmin):
     list_display = [
@@ -159,6 +173,7 @@ class ProjectAdmin(BaseAdmin):
         "boq_amount",
         "current_status",
         "created_date",
+        "updated_date",
     ]
     list_filter = ["current_status", "district", "district_work", "main_category"]
     search_fields = ["project_code", "project_name", "locality"]

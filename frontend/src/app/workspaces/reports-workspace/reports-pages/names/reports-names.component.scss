@@ -1,0 +1,222 @@
+.fields-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.fields-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.chip-row {
+  display: flex;
+  gap: 0.45rem;
+  overflow-x: auto;
+  margin: 0 0 1rem;
+  padding-bottom: 0.25rem;
+  scrollbar-width: thin;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+  margin-bottom: var(--gpms-space-lg);
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--gpms-text-muted);
+  }
+
+  input,
+  select {
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: var(--gpms-radius);
+    font: inherit;
+    font-weight: 500;
+    color: var(--gpms-text);
+    background: #fff;
+  }
+}
+
+.chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  border: 1px solid var(--gpms-border);
+  background: #fff;
+  color: var(--gpms-text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+
+  &:hover,
+  &--active {
+    border-color: #e2b93d;
+    color: #8a6d12;
+    background: #fffceb;
+  }
+
+  &--active {
+    background: #ffe9a3;
+  }
+}
+
+.panel {
+  padding: 0.5rem 0 0;
+  overflow: auto;
+
+  &__loading,
+  &__empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 2.5rem 1rem;
+    color: var(--gpms-text-muted);
+    font-size: 0.875rem;
+  }
+}
+
+.rg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.55rem 0.75rem;
+    border-bottom: 1px solid var(--gpms-border);
+    vertical-align: middle;
+  }
+
+  th {
+    font-size: 0.7rem;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--gpms-text-muted);
+  }
+}
+
+.rg-error {
+  color: #b42318;
+  margin: 0 0 0.75rem;
+}
+
+.edit-modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--gpms-z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: rgb(15 23 42 / 0.45);
+}
+
+.edit-modal__panel {
+  width: min(32rem, 100%);
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgb(15 23 42 / 0.2);
+}
+
+.edit-modal__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.15rem 0.75rem;
+  border-bottom: 1px solid var(--gpms-border);
+}
+
+.edit-modal__kicker {
+  margin: 0;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--gpms-text-muted);
+}
+
+.edit-modal__head h2 {
+  margin: 0.15rem 0 0;
+  font-size: 1.05rem;
+}
+
+.edit-modal__close {
+  border: 0;
+  background: transparent;
+  color: var(--gpms-text-muted);
+  cursor: pointer;
+}
+
+.edit-modal__error {
+  margin: 0.75rem 1.15rem 0;
+  color: #b42318;
+  font-size: 0.85rem;
+}
+
+.edit-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+}
+
+.rename-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--gpms-text-muted);
+
+  input {
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--gpms-text);
+  }
+
+  select {
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--gpms-text);
+    background: #fff;
+  }
+}
+
+.edit-modal__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  padding: 0.85rem 1.15rem 1rem;
+  border-top: 1px solid var(--gpms-border);
+  background: #f6f7fb;
+}
+
+@media (min-width: 720px) {
+  .filters {
+    grid-template-columns: minmax(16rem, 1fr) minmax(12rem, 14rem);
+  }
+}

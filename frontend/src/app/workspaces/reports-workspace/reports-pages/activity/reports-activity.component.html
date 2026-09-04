@@ -1,0 +1,119 @@
+<form class="filters gpms-card" (ngSubmit)="applyFilters()">
+  <label>
+    Search
+    <input type="search" name="q" [(ngModel)]="q" placeholder="Project, person, value…" />
+  </label>
+  <label>
+    Source
+    <select name="source" [(ngModel)]="source">
+      <option value="">All</option>
+      <option value="cell">Cell</option>
+      <option value="import">Import</option>
+      <option value="undo">Undo</option>
+    </select>
+  </label>
+  <label>
+    Field
+    <select name="field" [(ngModel)]="field">
+      <option value="">All fields</option>
+      @for (item of fields(); track item.key) {
+        <option [value]="item.key">{{ item.label }}</option>
+      }
+    </select>
+  </label>
+  <label>
+    Person
+    <select name="actorId" [(ngModel)]="actorId">
+      <option value="">All people</option>
+      @for (person of actors(); track person.id) {
+        <option [value]="person.id">{{ person.name }}</option>
+      }
+    </select>
+  </label>
+  <label>
+    From
+    <input type="date" name="from" [(ngModel)]="from" />
+  </label>
+  <label>
+    To
+    <input type="date" name="to" [(ngModel)]="to" />
+  </label>
+  <div class="filters__actions">
+    <app-btn type="submit" size="sm">Filter</app-btn>
+    <app-btn type="button" variant="ghost" size="sm" (click)="clearFilters()">Clear</app-btn>
+  </div>
+</form>
+
+@if (error()) {
+  <p class="rg-error">{{ error() }}</p>
+}
+
+<section class="panel gpms-card">
+  @if (loading()) {
+    <div class="panel__loading">
+      <app-spinner />
+      Loading activity…
+    </div>
+  } @else if (!events().length) {
+    <p class="panel__empty">No activity yet. Cell edits on Project metadata and Excel applies will show here.</p>
+  } @else {
+    <table class="rg-table">
+      <thead>
+        <tr>
+          <th>When</th>
+          <th>Who</th>
+          <th>Project</th>
+          <th>Field</th>
+          <th>From</th>
+          <th>To</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (event of events(); track event.id) {
+          <tr>
+            <td>{{ formatWhen(event.created_date) }}</td>
+            <td>{{ event.actor_name || '—' }}</td>
+            <td>
+              @if (event.entity_type === 'project') {
+                <a [routerLink]="['/reports/districts']" [queryParams]="{ id: event.entity_id }">
+                  {{ event.entity_label || 'Project #' + event.entity_id }}
+                </a>
+              } @else {
+                <span class="badge">Import</span>
+                {{ event.entity_label }}
+              }
+            </td>
+            <td>{{ event.field_label }}</td>
+            <td class="clip" [title]="event.old_value">{{ event.old_value || '—' }}</td>
+            <td class="clip" [title]="event.new_value">{{ event.new_value || '—' }}</td>
+            <td>
+              @if (event.undone) {
+                <span class="muted">Undone</span>
+              } @else if (event.source === 'import') {
+                <span class="badge">{{ sourceLabel(event.source) }}</span>
+              } @else if (event.can_undo && isAdmin) {
+                <app-btn
+                  size="sm"
+                  variant="ghost"
+                  (click)="undo(event)"
+                  [loading]="undoingId() === event.id"
+                  [disabled]="undoingId() !== null"
+                >
+                  Undo
+                </app-btn>
+              } @else {
+                <span class="badge">{{ sourceLabel(event.source) }}</span>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+    <footer class="pager">
+      <button type="button" (click)="prevPage()" [disabled]="page <= 1" aria-label="Previous page">‹</button>
+      <span>Page {{ page }} / {{ pageCount }}</span>
+      <button type="button" (click)="nextPage()" [disabled]="page >= pageCount" aria-label="Next page">›</button>
+    </footer>
+  }
+</section>

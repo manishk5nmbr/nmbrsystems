@@ -1,0 +1,132 @@
+.filters {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+  margin-bottom: var(--gpms-space-lg);
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--gpms-text-muted);
+  }
+
+  input,
+  select {
+    padding: 0.4rem 0.3rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: var(--gpms-radius);
+    font: inherit;
+    font-weight: 500;
+    color: var(--gpms-text);
+    background: #fff;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: end;
+    gap: 0.5rem;
+  }
+}
+
+.panel {
+  padding: 0.5rem 0 0;
+  overflow: auto;
+
+  &__loading,
+  &__empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    padding: 2.5rem 1rem;
+    color: var(--gpms-text-muted);
+    font-size: 0.875rem;
+  }
+}
+
+.rg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.55rem 0.75rem;
+    border-bottom: 1px solid var(--gpms-border);
+    vertical-align: top;
+  }
+
+  th {
+    font-size: 0.7rem;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--gpms-text-muted);
+  }
+
+  a {
+    font-weight: 600;
+  }
+}
+
+.clip {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge {
+  display: inline-flex;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--gpms-primary-muted);
+  color: var(--gpms-primary-dark);
+  font-size: 0.7rem;
+  font-weight: 700;
+  margin-right: 0.35rem;
+}
+
+.muted {
+  color: var(--gpms-text-muted);
+  font-size: 0.75rem;
+}
+
+.rg-error {
+  color: #b42318;
+  margin: 0 0 0.75rem;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.75rem 1rem;
+  color: var(--gpms-text-muted);
+  font-size: 0.8rem;
+
+  button {
+    width: 1.85rem;
+    height: 1.85rem;
+    border: 1px solid var(--gpms-border);
+    border-radius: 8px;
+    background: #fff;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+  }
+}
+
+@media (min-width: 900px) {
+  .filters {
+    grid-template-columns: 1.2fr 0.7fr 1fr 1fr 0.75fr 0.75fr auto;
+    align-items: end;
+  }
+}

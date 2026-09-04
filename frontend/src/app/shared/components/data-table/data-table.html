@@ -1,4 +1,10 @@
-<div class="table-wrap gpms-card">
+<div class="table-wrap gpms-card" [class.table-wrap--loading]="loading()">
+  @if (loading()) {
+    <div class="table-loading">
+      <app-spinner />
+      <span>Loading…</span>
+    </div>
+  }
   <div class="table-scroll">
     <table class="data-table">
       <thead>
@@ -12,12 +18,22 @@
         @if (rows().length === 0) {
           <tr>
             <td [attr.colspan]="columns().length" class="data-table__empty">
-              {{ emptyMessage() }}
+              @if (loading()) {
+                <span class="data-table__wait">
+                  <app-spinner size="sm" />
+                  Loading…
+                </span>
+              } @else {
+                {{ emptyMessage() }}
+              }
             </td>
           </tr>
         } @else {
           @for (row of rows(); track row[rowKey()]) {
-            <tr>
+            <tr
+              (click)="onRowClick(row)"
+              [class.data-table__row--clickable]="clickable()"
+            >
               @for (col of columns(); track col.key) {
                 <td [class.mobile-hidden]="col.mobileHidden">
                   @switch (col.type ?? 'text') {

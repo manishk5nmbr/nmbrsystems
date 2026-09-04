@@ -1,0 +1,87 @@
+.user-menu {
+  position: relative;
+}
+
+.user-menu__trigger {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.25rem 0.4rem 0.25rem 0.7rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--gpms-bg);
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.user-menu__meta {
+  display: none;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.2;
+}
+
+.user-menu__name {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.user-menu__role {
+  font-size: 0.68rem;
+  color: var(--gpms-text-muted);
+}
+
+.user-menu__avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 50%;
+  background: var(--gpms-sidebar-accent, #16a34a);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.user-menu__dropdown {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 20;
+  min-width: 11.5rem;
+  padding: 0.35rem;
+  background: #fff;
+  border: 1px solid var(--gpms-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--gpms-shadow-md, 0 8px 24px rgb(15 23 42 / 0.12));
+  display: flex;
+  flex-direction: column;
+
+  a,
+  button {
+    display: block;
+    width: 100%;
+    padding: 0.5rem 0.7rem;
+    border: 0;
+    background: transparent;
+    color: var(--gpms-text);
+    text-align: left;
+    text-decoration: none;
+    font: inherit;
+    font-size: 0.82rem;
+    border-radius: 0.5rem;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--gpms-bg);
+    }
+  }
+}
+
+@media (min-width: 768px) {
+  .user-menu__meta {
+    display: flex;
+  }
+}

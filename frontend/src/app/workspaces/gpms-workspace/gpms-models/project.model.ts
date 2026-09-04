@@ -43,6 +43,7 @@ export interface NavItem {
   route: string;
   icon: string;
   group?: string;
+  children?: NavItem[];
 }
 
 export const STATUS_LABELS: Record<ProjectStatus, string> = {

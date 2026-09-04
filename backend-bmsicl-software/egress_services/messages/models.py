@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.db import models
 
 from egress_services.dispatchers import EgressCodes
-from utility.models import BaseModel
+from utility.models import BaseModel, TimestampAdmin
 
 
 class Messages(BaseModel):
@@ -71,7 +71,7 @@ class NotificationContent(admin.SimpleListFilter):
 
 
 @admin.register(Messages)
-class MessagesAdmin(admin.ModelAdmin):
+class MessagesAdmin(TimestampAdmin):
     list_display = [
         "id",
         "user_id",

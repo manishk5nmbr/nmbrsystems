@@ -10,14 +10,15 @@
   --gpms-accent: #0000ff;
   --gpms-accent-light: #ccccff;
 
-  /* Sidebar (#0000FF base) */
-  --gpms-sidebar-bg: #0000ff;
-  --gpms-sidebar-bg-deep: #0000cc;
-  --gpms-sidebar-hover: rgb(255 255 255 / 0.14);
-  --gpms-sidebar-active: rgb(255 255 255 / 0.22);
-  --gpms-sidebar-border: rgb(255 255 255 / 0.18);
-  --gpms-sidebar-text: #ffffff;
-  --gpms-sidebar-text-muted: rgb(255 255 255 / 0.72);
+  /* Sidebar — light gray */
+  --gpms-sidebar-bg: #eceef1;
+  --gpms-sidebar-bg-deep: #e4e6ea;
+  --gpms-sidebar-hover: rgb(15 23 42 / 0.06);
+  --gpms-sidebar-active: rgb(26 163 95 / 0.14);
+  --gpms-sidebar-border: #d8dce3;
+  --gpms-sidebar-text: #1f2937;
+  --gpms-sidebar-text-muted: #6b7280;
+  --gpms-sidebar-accent: #1aa35f;
 
   /* Content area — high contrast on white / light blue-gray */
   --gpms-success: #15803d;
@@ -55,4 +56,5 @@
   --gpms-z-header: 100;
   --gpms-z-overlay: 250;
   --gpms-z-sidebar: 300;
+  --gpms-z-modal: 400;
 }

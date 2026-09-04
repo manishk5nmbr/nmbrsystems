@@ -1,0 +1,51 @@
+<section class="account">
+  <header class="account__intro">
+    <h1>Your account</h1>
+    <p>Update how your name appears, or choose a new password.</p>
+  </header>
+
+  @if (mustReset) {
+    <p class="account__banner">
+      This is a temporary password. Choose a new one before continuing.
+    </p>
+  }
+
+  <form class="account-card gpms-card" [formGroup]="nameForm" (ngSubmit)="saveName()">
+    <h2>Edit name</h2>
+    <label>
+      Full name
+      <input type="text" formControlName="full_name" autocomplete="name" />
+    </label>
+    @if (nameError()) {
+      <p class="account__error">{{ nameError() }}</p>
+    }
+    @if (nameMessage()) {
+      <p class="account__ok">{{ nameMessage() }}</p>
+    }
+    <app-btn type="submit" [loading]="nameSaving()">Save name</app-btn>
+  </form>
+
+  <form class="account-card gpms-card" [formGroup]="passwordForm" (ngSubmit)="savePassword()">
+    <h2>Update password</h2>
+    <label>
+      New password
+      <input
+        id="account-password"
+        type="password"
+        formControlName="new_password"
+        autocomplete="new-password"
+      />
+    </label>
+    <label>
+      Confirm new password
+      <input type="password" formControlName="confirm_password" autocomplete="new-password" />
+    </label>
+    @if (passwordError()) {
+      <p class="account__error">{{ passwordError() }}</p>
+    }
+    @if (passwordMessage()) {
+      <p class="account__ok">{{ passwordMessage() }}</p>
+    }
+    <app-btn type="submit" [loading]="passwordSaving()">Save password</app-btn>
+  </form>
+</section>

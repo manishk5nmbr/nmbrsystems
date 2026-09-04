@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Your BMSICL Reports account</title>
+</head>
+
+<body style="font-family:Arial, sans-serif;">
+
+    <div style="max-width:600px;
+                padding:2px; border-radius:2px;">
+
+        <p>Hello{% if user.first_name %} {{ user.first_name }}{% endif %},</p>
+
+        <p>
+            An account was created for this email.
+            Sign in with the temporary password given by your administrator.
+            You will be asked to choose a new password after signing in.
+        </p>
+
+        <div style="text-align:center; margin:30px 0;">
+            <a href="{{ login_url }}"
+               style="background:#2563eb; color:white;
+                      padding:12px 25px; text-decoration:none;
+                      border-radius:6px; display:inline-block;">
+                Sign in
+            </a>
+        </div>
+
+        <div style="display: flex;justify-content: flex-start;margin:2px auto;padding: 2px;">
+        <p>
+            Thank you,
+            <br>
+            BMSICL Support Team
+        </p>
+        </div>
+
+        <hr>
+
+        <p style="font-size:12px; color:#999;">
+            © {{ year }} Your Company. All rights reserved.
+        </p>
+
+    </div>
+
+</body>
+</html>

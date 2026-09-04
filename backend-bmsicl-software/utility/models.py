@@ -19,10 +19,7 @@ class BaseModel(models.Model):
         abstract = True
 
 
-class BaseModelWithLinks(models.Model):
-    created_date = models.DateTimeField(auto_now_add=True, help_text="Created timestamp")
-    updated_date = models.DateTimeField(auto_now=True, help_text="Last updated timestamp")
-
+class BaseModelWithLinks(BaseModel):
     publish_date = models.DateTimeField(blank=True, null=True)
     title = models.CharField(max_length=1024)
     description = models.TextField(blank=True, null=True, max_length=4096)
@@ -35,20 +32,44 @@ class BaseModelWithLinks(models.Model):
         return self.title
 
 
-class BaseAdmin(admin.ModelAdmin):
+class TimestampAdmin(admin.ModelAdmin):
+    """Append created_date / updated_date on changelists and keep them read-only."""
+
+    def _timestamp_fields(self):
+        names = {field.name for field in self.model._meta.fields}
+        return [name for name in ("created_date", "updated_date") if name in names]
+
+    def get_list_display(self, request):
+        display = list(super().get_list_display(request))
+        for name in self._timestamp_fields():
+            if name not in display:
+                display.append(name)
+        return display
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = list(super().get_readonly_fields(request, obj))
+        for name in self._timestamp_fields():
+            if name not in fields:
+                fields.append(name)
+        return fields
+
+
+class BaseAdmin(TimestampAdmin):
     """
     Common admin configuration shared by all models.
     """
+
     list_display = []
     search_fields = []
-    list_filter = ['is_archived']
+    list_filter = []
 
     def __init__(self, model, admin_site):
-        # Dynamically populate list_display for all fields
-        self.list_display = [field.name for field in model._meta.fields]
-        # Optional: dynamically include all Char/Text fields for search
-        self.search_fields = [
-            f.name for f in model._meta.fields
-            if f.get_internal_type() in ['CharField', 'TextField']
-        ]
+        if "list_display" not in type(self).__dict__:
+            self.list_display = [field.name for field in model._meta.fields]
+        if "search_fields" not in type(self).__dict__:
+            self.search_fields = [
+                f.name
+                for f in model._meta.fields
+                if f.get_internal_type() in ["CharField", "TextField"]
+            ]
         super().__init__(model, admin_site)

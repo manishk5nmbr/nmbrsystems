@@ -54,6 +54,7 @@ class UserAdmin(BaseUserAdmin):
         "last_name",
         "gender",
         "phone_number",
+        "role",
         "is_active",
         "is_staff",
         "is_superuser",
@@ -77,7 +78,21 @@ class UserAdmin(BaseUserAdmin):
     fieldsets = (
         (None, {"fields": ("username", "email", "password")}),
         ("Personal Info", {"fields": ("first_name", "last_name", "phone_number", "gender")}),
-        ("Permissions", {"fields": ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")}),
+        (
+            "Access",
+            {
+                "fields": (
+                    "role",
+                    "can_access_gpms",
+                    "can_access_reports",
+                    "is_active",
+                    "is_staff",
+                    "is_superuser",
+                    "groups",
+                    "user_permissions",
+                )
+            },
+        ),
         ("Important Dates", {"fields": ("last_login", "date_joined", "updated_date")}),
     )
 

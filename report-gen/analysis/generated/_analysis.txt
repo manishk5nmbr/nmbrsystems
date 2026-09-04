@@ -1,0 +1,287 @@
+======================================================================
+DUPLICATE / NEAR-DUPLICATE FILES
+======================================================================
+  SAME NAME, DIFFERENT CONTENT: Drug ware House -> ['Drug ware House (1).xlsx', 'Drug ware House.xlsx']
+  SAME NAME, DIFFERENT CONTENT: PM-ABHIM Projects-SHS Format -> ['PM-ABHIM Projects-SHS Format (1).xlsx', 'PM-ABHIM Projects-SHS Format.xlsx']
+  SAME NAME, DIFFERENT CONTENT: SHS PROJECTS TILL DATE -> ['SHS PROJECTS TILL DATE. (1).xlsx', 'SHS PROJECTS TILL DATE..xlsx']
+
+======================================================================
+MASTER SHEET: per-sheet record counts + vocabularies
+======================================================================
+sheet                                rows   A/A unit  columns
+GMCH(GoI)                               8         Cr  32
+GMCH(GoB)                              26         Cr  33
+Model Hospital                          4         Cr  33
+MCH(Mother & Child Hospital)            4         Cr  33
+Miscellaneous                          12         Cr  33
+7 Nishchay                             19         Cr  25
+Sub-Divisional Hospital                 5         Cr  33
+Drug ware House                        44         Cr  29
+Drug Control Office                    11          ?  15
+UHWC                                  204       Lakh  27
+Sub Divisional Agriculture             62       Lakh  30
+Ayush                                  10         Cr  30
+UPHC                                   12       Lakh  29
+CHC                                    89         Cr  30
+APHC                                  281         Cr  30
+HWC                                  4103         Cr  30
+PMJVK                                  17       Lakh  30
+CCB                                    38         Cr  30
+HW                                   4103         Cr  28
+Agriculture B. Wall                    46          ?  24
+BPHU-475                              475         Cr  30
+TOTAL                                9573
+
+-- distinct district spellings in master: 56
+     'Araria': 204
+     'Arwal': 99
+     'Aurangabad': 223
+     'Banka': 187
+     'Begusarai': 170
+     'Bhagalpur': 331
+     'Bhojpur': 315
+     'Bhojpur.': 1
+     'Buxar': 152
+     'Darbhanga': 405
+     'East Chamaparan': 5
+     'East Champaran': 295
+     'East champaran': 1
+     'Gaya': 438
+     'Gaya Ji': 36
+     'Gaya ji': 4
+     'Gopalganj': 291
+     'Jahanabad': 3
+     'Jamui': 301
+     'Jehanabad': 120
+     'Kaimur': 76
+     'Kaimur (Bhabua)': 80
+     'Kamiur': 12
+     'Katihar': 247
+     'Khagaria': 181
+     'Kishanganj': 207
+     'Lakhisarai': 125
+     'Madhepura': 134
+     'Madhubani': 360
+     'Munger': 220
+     'Muzaffarpur': 273
+     'Muzzafarpur': 1
+     'Nalanda': 281
+     'Nawada': 228
+     'Patna': 365
+     'Purnea': 144
+     'Purnia': 154
+     'Rohtas': 201
+     'Saharsa': 112
+     'Saharsha': 1
+     'Samastipur': 563
+     'Saran': 184
+     'Sheikhpura': 61
+     'Sheohar': 59
+     'Sitamarhi': 243
+     'Siwan': 345
+     'Supaul': 99
+     'Vaishali': 230
+     'West Champaran': 209
+     'West champaran': 1
+     'ar': 22
+     'jehanabad.': 24
+     'saran': 122
+     'sheikhpura': 34
+     'siwan': 116
+     'vaishali': 112
+
+-- distinct 'Source of Fund' values: 13
+     'PM-ABHIM': 4556
+     '15th-FC': 4308
+     'SHS': 260
+     'NHM': 209
+     'Agriculture Deptt.': 62
+     'Health Deptt.': 31
+     'State Fund': 20
+     'PMJVK': 16
+     'Health Dept.': 15
+     'Health Dept': 12
+     'Ayush': 10
+     'CSS': 8
+     '': 2
+
+-- distinct 'Name of Project' values: 60
+     'HWC': 8217
+     'Block Public Health Unit': 475
+     'APHC': 286
+     'Construction of Sub Divisional Agriculture Office': 51
+     'District Drug Ware House': 38
+     'GMCH (GoB)': 22
+     '100 Bedded CCB (Critical Care Block)': 17
+     '50 Bedded CCB (Critical Care Block)': 16
+     'Construction Of Boundary Wall (Pre-Cast Concrete Pillar': 14
+     'Construction Of Sub Divisional Agriculture Office': 9
+     'GMCH (GoI)': 8
+     'B. Sc, Nursing': 7
+     'Regional Drug Ware House': 6
+     'UPHC': 6
+     'Paramedical': 5
+     'SDH': 5
+     'MCH': 4
+     'GNM': 4
+     'Construction of Boundary wall(Pre cast concrete pillar ': 4
+     'Model Hospital': 3
+     'Trauma Centre': 3
+     'Constructionof UPHC with furniture': 3
+     'CHC': 3
+     'Construction of Boundary Wall (Pre-cast concrete Pillar': 3
+     'ANM': 2
+     'Construction Of Sub Divisional Agricultrue Office': 2
+     'Construction of UPHC with furniture': 2
+     'Redevelopment of PMCH': 1
+     '1200 Bed Hospital at IGIMS, Patna.': 1
+     'Lohia Medical College & Hospital, Supaul': 1
+     'Redevelopment of Darbhanga Medical College & Hospital': 1
+     '150 Bed Sadar Hospital': 1
+     'LNJPN Hospital': 1
+     'Dharmshala At AIIMS': 1
+     'Endocrinology Super Speciality Hospital': 1
+     'Civil Surgeon Office Building': 1
+     'Bihar University of Health Sciences': 1
+     'ANM School with Hostel (180 Capacity) and Staff Quarter': 1
+     'Pharmacy College': 1
+     '150 Capacity Ayurvedic College, 200 Bedded Hospital, Ho': 1
+
+-- distinct agencies (top 25 of 368):
+     'Seema Singh': 166
+     'Comship Infra': 124
+     'Ashco Infra': 112
+     'M/S A B Devcon Pvt. Ltd.': 90
+     'Viranjay Kumar Singh': 84
+     'Santosh Kumar Singh': 83
+     'M/s Bajrang Swami Buildcon Pvt. Ltd.': 74
+     'M/S Progressive Engicon Private Limited': 68
+     'Ashok Kumar': 67
+     'Jai Shiv Construction Company': 64
+     'M/S Manoj Kumar Pandey': 64
+     'M/S Dawn SMR Buildcon Pvt. Ltd.': 62
+     'Shree Ercon Prefabs': 50
+     'M/S Narayani Technos Pvt. Ltd.': 46
+     'M/S Vikash Construction': 46
+     'JDM Construction Pvt. Ltd.': 44
+     'Trans Energy & Construction Co.': 44
+     'SATHI,JEHANABAD': 42
+     'Ganpati Infra. Old name:V S Associates, Laher': 38
+     'Mrigalya Enterprises Pvt. Ltd.': 38
+     'M/s Narayni Technos Pvt. Ltd, SIwan': 38
+     'MAA Sarda construction': 36
+     'Shiv Kumar': 34
+     'Rudra Infracity Pvt. Ltd': 34
+     'Trans Energy & Construction Company': 34
+
+======================================================================
+DISTRICT-WISE REPORT: counts per district sheet
+======================================================================
+  Araria                 180
+  East Champaran         256
+  West Champaran         184
+  Vaishali               262
+  Katihar                206
+  Sitamarhi              236
+  Darbhanga              280
+  Sheohar                 29
+  Muzafffarpur           169
+  Gopalganj              216
+  Siwan                  307
+  Saran                  232
+  Madhubani              316
+  Saharsa                114
+  Supaul                 139
+  Madhepura               69
+  Kishanganj             153
+  Samastipur             110
+  Purnea                 182
+  Arwal                   82
+  Aurangabad             181
+  Banka                  166
+  Begusarai              155
+  Bhagalpur              216
+  Bhojpur                245
+  Buxar                  132
+  Gaya                   364
+  Jamui                  231
+  Jehanabad              144
+  Kaimur                 126
+  Khagaria               121
+  Lakhisarai              90
+  Munger                 164
+  Nalanda                216
+  Nawada                 148
+  Patna                  271
+  Sheet40                  0
+  Rohtas                 186
+  Sheikhpura              77
+  TOTAL                 6955
+
+======================================================================
+STATUS VOCABULARY (free text 'Project Completed' / 'Physical Progress')
+======================================================================
+
+  XV-FC-SHS Format.xlsx :: 317-BPHU :: col13 (23 distinct)
+     'In Tender': 260
+     'Roof Slab Casted 40%': 9
+     'LoA Issued': 9
+     'Plaster work in progress 65%': 8
+     'Brick work 30%': 5
+     'Layout 1%': 2
+     'Agreement done': 2
+     'Plinth level work 20%': 2
+     'finishing work in progress 80%': 2
+     'Work to be started': 2
+     '1st floor roof shuttering (45%)': 2
+     'land not available': 2
+     'Plumbing & Electrical Fitting 90%': 2
+     'plinth work in progress 10%': 1
+     'plaster work upto complete 55%': 1
+     'ground floor slab steel binding in progress 20%': 1
+     'Land Issue': 1
+     'Foundation 10%': 1
+     'Tie beam work in pogress(20%)': 1
+     'Ground floor brick work in progress(25%) work stopped due to': 1
+
+  XV-FC-SHS Format.xlsx :: CHC XV 54 :: col11 (14 distinct)
+     'no': 7
+     'work in progress': 6
+     'No': 5
+     'Completed': 3
+     'yes': 3
+     'Completed & Handover': 2
+     'NO': 1
+     'Not Completed': 1
+     'completed': 1
+     '1st floor roof shuttering in progress': 1
+     'WIP': 1
+     '1st floor brickwork in progress': 1
+     'Finishing work in progress 80%': 1
+     'Plaster work in progress 65%': 1
+
+  PM-ABHIM Projects-SHS Format.xlsx :: 158 BPHU :: col11 (0 distinct)
+
+======================================================================
+PERCENT SCALE INCONSISTENCY CHECK (master sheet physical progress)
+======================================================================
+  GMCH(GoI)                          n=   8  0-1 scale:    0   >1 (0-100) scale:    8
+  GMCH(GoB)                          n=   8  0-1 scale:    7   >1 (0-100) scale:    1
+  Model Hospital                     n=   4  0-1 scale:    4   >1 (0-100) scale:    0
+  MCH(Mother & Child Hospital)       n=   4  0-1 scale:    0   >1 (0-100) scale:    4
+  Miscellaneous                      n=  11  0-1 scale:    9   >1 (0-100) scale:    1
+  7 Nishchay                         n=  19  0-1 scale:   19   >1 (0-100) scale:    0
+  Sub-Divisional Hospital            n=   5  0-1 scale:    0   >1 (0-100) scale:    4
+  Drug ware House                    n=  22  0-1 scale:   19   >1 (0-100) scale:    2
+  Drug Control Office                n=  11  0-1 scale:    0   >1 (0-100) scale:    3
+  Sub Divisional Agriculture         n=  47  0-1 scale:    0   >1 (0-100) scale:   44
+  Ayush                              n=  10  0-1 scale:    0   >1 (0-100) scale:    4
+  UPHC                               n=  12  0-1 scale:    0   >1 (0-100) scale:    7
+  CHC                                n=  83  0-1 scale:    5   >1 (0-100) scale:   77
+  APHC                               n=  49  0-1 scale:    2   >1 (0-100) scale:   44
+  HWC                                n= 787  0-1 scale:  147   >1 (0-100) scale:  591
+  PMJVK                              n=  14  0-1 scale:    0   >1 (0-100) scale:   14
+  CCB                                n=  32  0-1 scale:    0   >1 (0-100) scale:   17
+  HW                                 n= 787  0-1 scale:  147   >1 (0-100) scale:  591
+  Agriculture B. Wall                n=  32  0-1 scale:    7   >1 (0-100) scale:   15
+  BPHU-475                           n=  39  0-1 scale:    0   >1 (0-100) scale:   38

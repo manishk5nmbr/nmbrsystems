@@ -1,33 +1,59 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { PageHeader } from '../../../../shared/components/page-header/page-header';
 import { Btn } from '../../../../shared/components/btn/btn';
+import { AuthService } from '../../gpms-services/authService.service';
 import { TeamService } from '../../gpms-services/team.service';
-import { TEAM_ROLES, TeamMember, TeamRole } from '../../gpms-models/team.model';
+import { ROLE_HELP, ROLE_LABELS, TEAM_ROLES, TeamMember, TeamRole } from '../../gpms-models/team.model';
+
+type MemberFilter = 'all' | 'admins' | 'others';
 
 @Component({
   selector: 'app-manage-team',
-  imports: [ReactiveFormsModule, PageHeader, Btn],
+  imports: [ReactiveFormsModule, Btn],
   templateUrl: './manage-team.component.html',
   styleUrl: './manage-team.component.scss',
 })
 export class ManageTeamComponent implements OnInit {
   private readonly teamService = inject(TeamService);
+  private readonly auth = inject(AuthService);
   private readonly fb = inject(FormBuilder);
 
   protected readonly roles = TEAM_ROLES;
+  protected readonly roleLabels = ROLE_LABELS;
+  protected readonly roleHelp = ROLE_HELP;
   protected readonly members = signal<TeamMember[]>([]);
+  protected readonly filter = signal<MemberFilter>('all');
   protected readonly loading = signal(false);
+  protected readonly saving = signal(false);
   protected readonly errorMessage = signal('');
-  protected readonly showForm = signal(false);
-  protected readonly savingRoleFor = signal<number | null>(null);
+  protected readonly savingId = signal<number | null>(null);
+
+  protected readonly adminCount = computed(
+    () => this.members().filter((member) => member.role === 'ADMIN').length,
+  );
+  protected readonly otherCount = computed(
+    () => this.members().filter((member) => member.role !== 'ADMIN').length,
+  );
+  protected readonly visibleMembers = computed(() => {
+    const filter = this.filter();
+    const list = this.members();
+    if (filter === 'admins') {
+      return list.filter((member) => member.role === 'ADMIN');
+    }
+    if (filter === 'others') {
+      return list.filter((member) => member.role !== 'ADMIN');
+    }
+    return list;
+  });
+  protected readonly selfId = computed(() => this.auth.currentUser()?.id ?? null);
 
   protected readonly form = this.fb.group({
-    fullName: ['', Validators.required],
-    username: ['', Validators.required],
     email: ['', [Validators.required, Validators.email]],
-    password: ['', [Validators.required, Validators.minLength(6)]],
-    role: ['OPERATOR' as TeamRole, Validators.required],
+    full_name: [''],
+    password: [''],
+    role: ['EDITOR' as TeamRole, Validators.required],
+    can_access_gpms: [false],
+    can_access_reports: [true],
   });
 
   ngOnInit(): void {
@@ -48,9 +74,8 @@ export class ManageTeamComponent implements OnInit {
     });
   }
 
-  protected toggleForm(): void {
-    this.showForm.update((v) => !v);
-    this.errorMessage.set('');
+  protected setFilter(filter: MemberFilter): void {
+    this.filter.set(filter);
   }
 
   protected onSubmit(): void {
@@ -58,26 +83,34 @@ export class ManageTeamComponent implements OnInit {
       this.form.markAllAsTouched();
       return;
     }
-
-    const { fullName, username, email, password, role } = this.form.getRawValue();
+    const value = this.form.getRawValue();
     this.errorMessage.set('');
-
+    this.saving.set(true);
     this.teamService
       .create({
-        full_name: fullName ?? '',
-        username: username ?? '',
-        email: email ?? '',
-        password: password ?? '',
-        role: (role ?? 'OPERATOR') as TeamRole,
+        email: value.email ?? '',
+        full_name: value.full_name ?? '',
+        password: value.password || undefined,
+        role: (value.role ?? 'EDITOR') as TeamRole,
+        can_access_gpms: !!value.can_access_gpms,
+        can_access_reports: !!value.can_access_reports,
       })
       .subscribe({
         next: (res) => {
-          this.members.update((list) => [...list, res.user]);
-          this.form.reset({ role: 'OPERATOR' });
-          this.showForm.set(false);
+          this.members.update((list) => {
+            const rest = list.filter((item) => item.id !== res.user.id);
+            return [...rest, res.user];
+          });
+          this.form.reset({
+            role: 'EDITOR',
+            can_access_gpms: false,
+            can_access_reports: true,
+          });
+          this.saving.set(false);
         },
         error: (err) => {
-          this.errorMessage.set(err?.error?.message ?? 'Unable to add team member.');
+          this.errorMessage.set(err?.error?.message ?? 'Unable to add this person.');
+          this.saving.set(false);
         },
       });
   }
@@ -87,26 +120,48 @@ export class ManageTeamComponent implements OnInit {
     if (nextRole === member.role) {
       return;
     }
-    this.savingRoleFor.set(member.id);
-    this.teamService.updateRole(member.id, nextRole).subscribe({
-      next: (res) => {
-        this.members.update((list) => list.map((m) => (m.id === member.id ? res.user : m)));
-        this.savingRoleFor.set(null);
+    this.patchMember(member.id, { role: nextRole });
+  }
+
+  protected onWorkspaceChange(member: TeamMember, checked: boolean): void {
+    this.patchMember(member.id, { can_access_reports: checked });
+  }
+
+  protected removeMember(member: TeamMember): void {
+    if (member.id === this.selfId()) {
+      return;
+    }
+    const name = member.full_name || member.username;
+    if (!window.confirm(`Remove ${name} from the team?`)) {
+      return;
+    }
+    this.errorMessage.set('');
+    this.savingId.set(member.id);
+    this.teamService.remove(member.id).subscribe({
+      next: () => {
+        this.members.update((list) => list.filter((item) => item.id !== member.id));
+        this.savingId.set(null);
       },
-      error: () => {
-        this.errorMessage.set('Unable to update role.');
-        this.savingRoleFor.set(null);
+      error: (err) => {
+        this.errorMessage.set(err?.error?.message ?? 'Unable to remove this person.');
+        this.savingId.set(null);
       },
     });
   }
 
-  protected toggleActive(member: TeamMember): void {
-    this.teamService.setActive(member.id, !member.is_active).subscribe({
+  private patchMember(
+    id: number,
+    payload: Partial<Pick<TeamMember, 'role' | 'can_access_gpms' | 'can_access_reports'>>,
+  ): void {
+    this.savingId.set(id);
+    this.teamService.update(id, payload).subscribe({
       next: (res) => {
-        this.members.update((list) => list.map((m) => (m.id === member.id ? res.user : m)));
+        this.members.update((list) => list.map((item) => (item.id === id ? res.user : item)));
+        this.savingId.set(null);
       },
       error: () => {
-        this.errorMessage.set('Unable to update status.');
+        this.errorMessage.set('Unable to update access.');
+        this.savingId.set(null);
       },
     });
   }

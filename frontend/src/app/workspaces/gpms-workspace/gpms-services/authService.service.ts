@@ -1,29 +1,29 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { tap } from 'rxjs';
+import { API_ORIGIN } from '../../../shared/api-origin';
+import { AuthUser } from '../gpms-models/team.model';
 
 @Injectable({
   providedIn: 'root',
 })
-
 export class AuthService {
-  private apiUrl = 'http://localhost:8000/api/oauth';
+  private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
+  private readonly apiUrl = `${API_ORIGIN}/api/oauth`;
+  private readonly userState = signal<AuthUser | null>(AuthService.readStoredUser());
 
-  constructor(private http: HttpClient, private router: Router) {}
+  readonly user = this.userState.asReadonly();
 
   login(email: string, password: string) {
     return this.http
-      .post<{ user: unknown }>(
+      .post<{ user: AuthUser }>(
         `${this.apiUrl}/login/`,
         { email, password },
-        { withCredentials: true }
+        { withCredentials: true },
       )
-      .pipe(
-        tap((response) => {
-          localStorage.setItem('user', JSON.stringify(response.user));
-        })
-      );
+      .pipe(tap((response) => this.persist(response.user)));
   }
 
   logout(): void {
@@ -45,12 +45,95 @@ export class AuthService {
     });
   }
 
-  private finishLogout(): void {
-    localStorage.removeItem('user');
-    this.router.navigateByUrl('/login');
+  updateProfile(fullName: string) {
+    return this.http
+      .post<{ user: AuthUser }>(
+        `${this.apiUrl}/profile/`,
+        { full_name: fullName },
+        { withCredentials: true },
+      )
+      .pipe(tap((response) => this.persist(response.user)));
+  }
+
+  changePassword(newPassword: string) {
+    return this.http
+      .post<{ message: string; user: AuthUser }>(
+        `${this.apiUrl}/change-password/`,
+        { new_password: newPassword },
+        { withCredentials: true },
+      )
+      .pipe(tap((response) => this.persist(response.user)));
+  }
+
+  currentUser(): AuthUser | null {
+    return this.userState();
   }
 
   isLoggedIn(): boolean {
-    return !!localStorage.getItem('user');
+    return !!this.userState();
+  }
+
+  isAdmin(): boolean {
+    return this.userState()?.role === 'ADMIN';
+  }
+
+  isEngineer(): boolean {
+    return this.userState()?.role === 'EDITOR';
+  }
+
+  canEditProgressions(): boolean {
+    return this.isAdmin() || this.isEngineer();
+  }
+
+  mustResetPassword(): boolean {
+    return !!this.userState()?.must_reset_password;
+  }
+
+  canAccessGpms(): boolean {
+    const user = this.userState();
+    if (!user) {
+      return false;
+    }
+    if (user.role === 'ADMIN') {
+      return true;
+    }
+    return user.can_access_gpms !== false;
+  }
+
+  canAccessReports(): boolean {
+    const user = this.userState();
+    if (!user) {
+      return false;
+    }
+    if (user.role === 'ADMIN') {
+      return true;
+    }
+    return user.can_access_reports !== false;
+  }
+
+  persist(user: AuthUser | null): void {
+    if (user) {
+      localStorage.setItem('user', JSON.stringify(user));
+    } else {
+      localStorage.removeItem('user');
+    }
+    this.userState.set(user);
+  }
+
+  private finishLogout(): void {
+    this.persist(null);
+    this.router.navigateByUrl('/login');
+  }
+
+  private static readStoredUser(): AuthUser | null {
+    const raw = localStorage.getItem('user');
+    if (!raw) {
+      return null;
+    }
+    try {
+      return JSON.parse(raw) as AuthUser;
+    } catch {
+      return null;
+    }
   }
 }

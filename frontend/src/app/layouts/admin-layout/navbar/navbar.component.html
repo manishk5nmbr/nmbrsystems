@@ -12,24 +12,12 @@
       </svg>
     </button>
     <div class="navbar__brand">
-      <span class="navbar__title">BMSICL GPMS</span>
-      <span class="navbar__sub">Government Project Management System</span>
+      <span class="navbar__title">{{ layout.brandTitle() }}</span>
+      <span class="navbar__sub">{{ layout.brandSub() }}</span>
     </div>
   </div>
 
   <div class="navbar__right">
-    <div class="navbar__user">
-      <div class="navbar__user-meta">
-        <span class="navbar__user-name">Data Entry User</span>
-        <span class="navbar__user-role">Patna · Employer</span>
-      </div>
-      <div class="navbar__avatar" aria-hidden="true">DE</div>
-    </div>
-
-    <button class="logout-btn" title="Logout" type="button" (click)="logout()">
-        <div class="icon"></div>
-        <div class="text"></div>
-    </button>
-
+    <app-user-menu />
   </div>
 </header>

@@ -39,6 +39,10 @@ urlpatterns += [
         r"{}/oauth/".format(base_prefix),
         include("authentication.urls", namespace="authentication"),
     ),
+    path(
+        r"{}/app/report-gen/".format(base_prefix),
+        include(("report_gen.urls", "report_gen"), namespace="report_gen"),
+    ),
     # path(r"{}/public/".format(base_prefix), include("public.urls", namespace="public")),
 ]
 
@@ -68,3 +72,8 @@ if settings.DEBUG and settings.ACTIVE_ENVIRONMENT == ENVIRONMENTS.DEV:
             name="schema-swagger-ui",
         ),
     ]
+
+from django.conf.urls.static import static
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

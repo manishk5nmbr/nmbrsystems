@@ -16,7 +16,15 @@ sudo apt-get -y install \
 sudo apt -y install docker.io
 sudo docker --version
 
-# install pgadmin for postgres db
+# install postgres (local, matches BMSICL/.env: db.name=bmsicl, db.user=postgres)
+sudo apt -y install postgresql postgresql-contrib
+sudo systemctl start postgresql
+sudo systemctl enable postgresql
+sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'postgres';"
+sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname = 'bmsicl'" | grep -q 1 \
+  || sudo -u postgres psql -c "CREATE DATABASE bmsicl;"
+sudo -u postgres psql -c '\l'
+
 # configure nginx conf files
 
 # clone repo

@@ -30,6 +30,7 @@ export class ProjectDetailsListComponent {
     { key: 'projectName', label: 'Project Name' },
     { key: 'taAmount', label: 'TA Amount', type: 'currency' },
     { key: 'currentStatus', label: 'Status', type: 'status' },
+    { key: 'createdAt', label: 'Created', type: 'date', mobileHidden: true },
   ];
 
   protected readonly rows = this.projectService.getProjects().map((p, i) => ({ ...p, sno: i + 1 }));

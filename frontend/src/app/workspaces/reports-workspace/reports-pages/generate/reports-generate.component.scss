@@ -1,0 +1,87 @@
+.toolbar {
+  padding: var(--gpms-space-md);
+  margin-bottom: var(--gpms-space-lg);
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    max-width: 16rem;
+  }
+
+  input {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: var(--gpms-radius);
+    font: inherit;
+  }
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--gpms-space-md);
+  margin-bottom: var(--gpms-space-lg);
+  max-width: 32rem;
+}
+
+.quick-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--gpms-space-sm);
+  padding: var(--gpms-space-lg);
+
+  &__label {
+    font-weight: 700;
+    color: var(--gpms-primary);
+  }
+
+  &__desc {
+    font-size: 0.8125rem;
+    color: var(--gpms-text-muted);
+  }
+}
+
+.panel {
+  padding: var(--gpms-space-lg);
+
+  &__title {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    margin-bottom: var(--gpms-space-md);
+  }
+}
+
+.run-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    font-size: 0.875rem;
+  }
+
+  button {
+    border: 0;
+    background: transparent;
+    color: var(--gpms-primary);
+    font-weight: 600;
+    cursor: pointer;
+  }
+}
+
+.muted {
+  color: var(--gpms-text-muted);
+}
+.rg-error {
+  color: #b42318;
+}

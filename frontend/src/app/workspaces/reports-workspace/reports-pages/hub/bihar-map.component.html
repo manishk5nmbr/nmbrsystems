@@ -1,0 +1,58 @@
+<div class="bihar-map">
+  <div class="bihar-map__toolbar">
+    @for (item of metrics; track item.id) {
+      <button
+        type="button"
+        class="bihar-map__metric"
+        [class.bihar-map__metric--on]="metric() === item.id"
+        (click)="setMetric(item.id)"
+      >
+        {{ item.label }}
+      </button>
+    }
+  </div>
+  <div class="bihar-map__stage">
+    <img class="bihar-map__base" [src]="mapSrc" alt="" />
+    <svg
+      class="bihar-map__svg"
+      [attr.viewBox]="'0 0 ' + width + ' ' + height"
+      role="img"
+      aria-label="Bihar district map"
+    >
+      <g class="bihar-map__fills">
+        @for (region of regions(); track region.name) {
+          <path
+            class="bihar-map__district"
+            [class.bihar-map__district--hot]="hover() === region.name"
+            [attr.d]="region.d"
+            [attr.fill]="region.fill"
+            (mouseenter)="onEnter(region.name)"
+            (mouseleave)="onLeave(region.name)"
+            (click)="onSelect(region.name)"
+          >
+            <title>{{ region.name }}: {{ region.count }}</title>
+          </path>
+        }
+      </g>
+    </svg>
+    @if (active(); as district) {
+      <aside class="bihar-map__tip">
+        <strong>{{ district.name }}</strong>
+        <span>{{ district.region }} Bihar · {{ district.division }}</span>
+        <ul>
+          <li>{{ district.projects }} projects</li>
+          <li>{{ district.completed }} completed</li>
+          <li>{{ district.in_progress }} in progress</li>
+          <li>{{ district.tender }} tender / LoA</li>
+          <li>{{ district.not_started }} not started</li>
+          <li>{{ district.held }} held / dropped</li>
+          @if (district.unknowns) {
+            <li>{{ district.unknowns }} unknowns</li>
+          }
+        </ul>
+        <span class="bihar-map__hint">Click to open Project metadata</span>
+      </aside>
+    }
+  </div>
+  <p class="bihar-map__legend">District colours follow the selected count. Click a district to open Project metadata.</p>
+</div>

@@ -38,13 +38,17 @@ class User(AbstractUser):
 
     class Role(models.TextChoices):
         ADMIN = "ADMIN", "Admin"
-        OPERATOR = "OPERATOR", "Operator"
+        EDITOR = "EDITOR", "Engineer"
+        READER = "READER", "Reader"
 
     role = models.CharField(
         max_length=20,
         choices=Role.choices,
-        default=Role.OPERATOR,
+        default=Role.EDITOR,
     )
+    can_access_gpms = models.BooleanField(default=True)
+    can_access_reports = models.BooleanField(default=True)
+    must_reset_password = models.BooleanField(default=False)
 
     # date_joined - is the created_date.
     updated_date = models.DateTimeField(

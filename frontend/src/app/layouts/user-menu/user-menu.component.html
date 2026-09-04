@@ -1,0 +1,21 @@
+<div class="user-menu" [class.user-menu--open]="open()">
+  <button type="button" class="user-menu__trigger" (click)="toggle($event)" aria-haspopup="true">
+    <span class="user-menu__meta">
+      <span class="user-menu__name">{{ displayName() }}</span>
+      @if (roleLabel()) {
+        <span class="user-menu__role">{{ roleLabel() }}</span>
+      }
+    </span>
+    <span class="user-menu__avatar" aria-hidden="true">{{ initials() }}</span>
+  </button>
+
+  @if (open()) {
+    <div class="user-menu__dropdown" (click)="$event.stopPropagation()">
+      <a routerLink="/account" (click)="close()">Edit name</a>
+      <a routerLink="/account" [queryParams]="{ section: 'password' }" (click)="close()">
+        Update password
+      </a>
+      <button type="button" (click)="logout()">Log out</button>
+    </div>
+  }
+</div>

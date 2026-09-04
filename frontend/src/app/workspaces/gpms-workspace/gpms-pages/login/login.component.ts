@@ -16,6 +16,8 @@ export class LoginComponent {
   showPassword = false;
   loading = false;
   errorMessage = '';
+  readonly isLocal =
+    location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
   constructor(private authService: AuthService, private router: Router) {}
 
@@ -28,8 +30,8 @@ export class LoginComponent {
     this.loading = true;
 
     this.authService.login(this.email, this.password).subscribe({
-      next: () => {
-        this.router.navigateByUrl('/dashboard');
+      next: (response) => {
+        this.router.navigateByUrl(response.user.must_reset_password ? '/account' : '/');
       },
 
       error: () => {

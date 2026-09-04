@@ -1,0 +1,748 @@
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from django.http import HttpResponse
+from openpyxl import Workbook
+from openpyxl.styles import Font
+from openpyxl.utils import get_column_letter
+
+from .generators import (CENTER_WRAP, COMPLETED_STATUSES, TITLE_FILL,
+                         _data_style, _header_style, _latest_progress_map,
+                         excel_filename)
+from .models import Project
+from .parser import parse_number, slug
+
+MAX_SHEETS = 300
+BLANK_SHEET = "(Blank)"
+BLANK_FILTER = "__blank__"
+INVALID_SHEET_CHARS = re.compile(r"[\\/*?:\[\]]+")
+CHILD_SHEET_KEYS = {"block", "constituency"}
+
+SHEET_BY_OPTIONS = [
+    ("", "One sheet (no grouping)"),
+    ("district", "District Name"),
+    ("constituency", "Vidhan Sabha"),
+    ("block", "Block"),
+    ("region", "North / South"),
+    ("fund", "Source of Fund"),
+    ("scheme", "Scheme code"),
+    ("project_group_name", "Project Group"),
+    ("agency", "Name of Agency"),
+    ("status_label", "Status"),
+    ("current_status", "Current Status"),
+    ("facility_type", "Facility type"),
+    ("major_project_class", "Major project class"),
+    ("loa_issued_note", "LoA (Yes / No / comments)"),
+]
+
+EXTRA_COLUMNS = [
+    ("region", "North / South"),
+    ("scheme", "Scheme code"),
+    ("status_label", "Status"),
+    ("facility_type", "Facility type"),
+    ("major_project_class", "Major project class"),
+]
+
+SKIP_DATA_KEYS = {"sl_no", "loa_issued_file", "loa_issued_file_url"}
+DEFAULT_COLUMNS = [
+    "district",
+    "constituency",
+    "project_name",
+    "fund",
+    "aa_amount",
+    "agency",
+    "start_date",
+    "physical_pct",
+    "current_status",
+    "expected_completion",
+]
+
+FILTER_TEXT = [
+    ("district", "District Name", "details"),
+    ("constituency", "Vidhan Sabha", "details"),
+    ("block", "Block", "details"),
+    ("region", "North / South", "details"),
+    ("fund", "Source of Fund", "details"),
+    ("scheme", "Scheme code", "details"),
+    ("project_group_name", "Project Group", "details"),
+    ("agency", "Name of Agency", "details"),
+    ("facility_type", "Facility type", "details"),
+    ("major_project_class", "Major project class", "details"),
+    ("status_label", "Status", "other"),
+    ("current_status", "Current Status", "other"),
+    ("loa_issued_note", "LoA (Yes / No / comments)", "other"),
+]
+FILTER_NUMBER = [
+    ("aa_amount", "A. A Amount (Cr)", "amount"),
+    ("revised_aa_amount", "Revised A.A. Amount (In Cr.)", "amount"),
+    ("agreement_amount", "Agreement Amount (Cr.)", "amount"),
+    ("revised_amount", "Revised Amount (In Cr.)", "amount"),
+    ("physical_pct", "Physical (%) Progress", "amount"),
+    ("financial_pct", "Financial (%) Progress", "amount"),
+]
+FILTER_DATE = [
+    ("aa_amount_revision_date", "Revised A.A. Date", "dates"),
+    ("nit_publish_date", "NIT Publish Date", "dates"),
+    ("agreement_date", "Agreement Date", "dates"),
+    ("work_order_date", "Work Order Date", "dates"),
+    ("start_date", "Date of Start", "dates"),
+    ("completion_date", "Date of Completion", "dates"),
+    ("expected_completion", "Expected date of Completion", "dates"),
+]
+NUMBER_OPS = [
+    ("eq", "="),
+    ("neq", "≠"),
+    ("gt", ">"),
+    ("gte", "≥"),
+    ("lt", "<"),
+    ("lte", "≤"),
+]
+DATE_FORMATS = ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%Y/%m/%d")
+
+
+def _column_catalog():
+    from .views import MASTER_EXPORT_COLUMNS
+
+    seen = set()
+    columns = []
+    for key, label in [*MASTER_EXPORT_COLUMNS, *EXTRA_COLUMNS]:
+        if key in SKIP_DATA_KEYS or key in seen:
+            continue
+        seen.add(key)
+        columns.append({"key": key, "label": label})
+    return columns
+
+
+def interactive_meta():
+    columns = _column_catalog()
+    allowed = {col["key"] for col in columns}
+    sheet_by = [
+        {"key": key, "label": label}
+        for key, label in SHEET_BY_OPTIONS
+        if not key or key in allowed
+    ]
+    return {
+        "sheet_by": sheet_by,
+        "columns": columns,
+        "defaults": {"sheet_by": "district", "columns": list(DEFAULT_COLUMNS)},
+        "filter_ops": {"number": NUMBER_OPS, "date": NUMBER_OPS},
+        "max_sheets": MAX_SHEETS,
+    }
+
+
+def _column_lookup():
+    return {col["key"]: col["label"] for col in _column_catalog()}
+
+
+def _resolve_columns(keys):
+    lookup = _column_lookup()
+    selected = []
+    seen = set()
+    for key in keys or []:
+        key = str(key or "").strip()
+        if not key or key in SKIP_DATA_KEYS or key in seen or key not in lookup:
+            continue
+        seen.add(key)
+        selected.append({"key": key, "label": lookup[key]})
+    if not selected:
+        raise ValueError("Select at least one column for the sheet.")
+    return selected
+
+
+def _resolve_sheet_by(key):
+    key = "" if key is None else str(key).strip()
+    allowed = {item["key"] for item in interactive_meta()["sheet_by"]}
+    if key not in allowed:
+        raise ValueError("Unknown sheet grouping column.")
+    return key
+
+
+def _cell(row, key):
+    value = row.get(key) if isinstance(row, dict) else None
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _sheet_identity(value):
+    text = (value or "").strip()
+    name = text or BLANK_SHEET
+    code = slug(text) if text else "blank"
+    return code, name
+
+
+def _row_sheet_identity(row, sheet_by, qualify_child=False):
+    if not sheet_by:
+        return "all", "All works"
+    value = _cell(row, sheet_by)
+    if qualify_child and sheet_by in CHILD_SHEET_KEYS:
+        district = _cell(row, "district") or BLANK_SHEET
+        child = value or BLANK_SHEET
+        name = f"{district} · {child}"
+        return slug(f"{district}-{child}"), name
+    return _sheet_identity(value)
+
+
+def _safe_sheet_title(name, used):
+    cleaned = INVALID_SHEET_CHARS.sub(" ", name or BLANK_SHEET).strip() or BLANK_SHEET
+    cleaned = " ".join(cleaned.split())
+    base = cleaned[:31]
+    title = base
+    index = 2
+    while title.lower() in used:
+        suffix = f" ({index})"
+        title = f"{base[: 31 - len(suffix)]}{suffix}"
+        index += 1
+    used.add(title.lower())
+    return title
+
+
+def _overlay_progress(row, project, progress, fmt_pct, status_label):
+    view = progress.get(project.id)
+    if not view:
+        return row
+    row["physical_pct"] = fmt_pct(view.physical_pct)
+    row["financial_pct"] = fmt_pct(view.financial_pct)
+    if view.current_status_text:
+        row["current_status"] = view.current_status_text
+    if view.remarks_text:
+        row["remarks"] = view.remarks_text
+    if view.status:
+        row["status"] = view.status
+        row["status_label"] = status_label(view.status)
+    return row
+
+
+def _project_rows(as_on_date=None):
+    from .views import (_annotate_latest, _fmt_pct, _serialize_project,
+                        _status_label)
+
+    qs = Project.objects.select_related(
+        "district",
+        "block",
+        "scheme",
+        "facility_type",
+        "constituency",
+    ).order_by("district__name_en", "id")
+    qs = _annotate_latest(qs)
+    progress = _latest_progress_map(as_on_date)
+    rows = []
+    for sl_no, project in enumerate(qs, 1):
+        row = _serialize_project(project, sl_no=sl_no)
+        row["facility_type"] = (
+            project.facility_type.name_en if project.facility_type else ""
+        )
+        row["major_project_class"] = project.major_project_class or ""
+        _overlay_progress(row, project, progress, _fmt_pct, _status_label)
+        rows.append(row)
+    return rows
+
+
+def _normalize_setup_filters(raw):
+    data = raw if isinstance(raw, dict) else {}
+    text = {}
+    allowed_text = {key for key, _label, _group in FILTER_TEXT}
+    for key, values in (data.get("text") or {}).items():
+        if key not in allowed_text:
+            continue
+        picked = []
+        seen = set()
+        for item in values or []:
+            value = "" if item in (None, "", BLANK_FILTER) else str(item).strip()
+            if value in seen:
+                continue
+            seen.add(value)
+            picked.append(value)
+        text[key] = picked
+    number = {}
+    allowed_number = {key for key, _label, _group in FILTER_NUMBER}
+    for key, rule in (data.get("number") or {}).items():
+        if key not in allowed_number or not isinstance(rule, dict):
+            continue
+        op = str(rule.get("op") or "").strip()
+        value = str(rule.get("value") or "").strip()
+        if op in {item[0] for item in NUMBER_OPS} and value:
+            number[key] = {"op": op, "value": value}
+    dates = {}
+    allowed_dates = {key for key, _label, _group in FILTER_DATE}
+    for key, rule in (data.get("date") or {}).items():
+        if key not in allowed_dates or not isinstance(rule, dict):
+            continue
+        op = str(rule.get("op") or "").strip()
+        value = str(rule.get("value") or "").strip()
+        if op in {item[0] for item in NUMBER_OPS} and value:
+            dates[key] = {"op": op, "value": value}
+    return {"text": text, "number": number, "date": dates}
+
+
+def _compare(op, left, right):
+    if op == "eq":
+        return left == right
+    if op == "neq":
+        return left != right
+    if op == "gt":
+        return left > right
+    if op == "gte":
+        return left >= right
+    if op == "lt":
+        return left < right
+    if op == "lte":
+        return left <= right
+    return True
+
+
+def _parse_filter_date(value):
+    text = str(value or "").strip()
+    if not text:
+        return None
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(text[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _apply_setup_filters(rows, filters):
+    text = filters.get("text") or {}
+    numbers = filters.get("number") or {}
+    dates = filters.get("date") or {}
+    if not text and not numbers and not dates:
+        return rows
+    text_sets = {key: set(values) for key, values in text.items()}
+    number_rules = []
+    for key, rule in numbers.items():
+        amount, _raw = parse_number(rule["value"])
+        if amount is None:
+            continue
+        number_rules.append((key, rule["op"], amount))
+    date_rules = []
+    for key, rule in dates.items():
+        parsed = _parse_filter_date(rule["value"])
+        if parsed is None:
+            continue
+        date_rules.append((key, rule["op"], parsed))
+    matched = []
+    for row in rows:
+        keep = True
+        for key, allowed in text_sets.items():
+            if _cell(row, key) not in allowed:
+                keep = False
+                break
+        if not keep:
+            continue
+        for key, op, target in number_rules:
+            amount, _raw = parse_number(_cell(row, key))
+            if amount is None or not _compare(op, amount, target):
+                keep = False
+                break
+        if not keep:
+            continue
+        for key, op, target in date_rules:
+            parsed = _parse_filter_date(_cell(row, key))
+            if parsed is None or not _compare(op, parsed, target):
+                keep = False
+                break
+        if keep:
+            matched.append(row)
+    return matched
+
+
+def _districts_in_filters(filters):
+    values = [
+        value
+        for value in (filters.get("text") or {}).get("district") or []
+        if value
+    ]
+    return values
+
+
+def should_split_by_district(sheet_by, filters):
+    return sheet_by in CHILD_SHEET_KEYS and len(_districts_in_filters(filters)) > 1
+
+
+def _group_rows(rows, sheet_by, qualify_child=False):
+    grouped = []
+    by_code = {}
+    for row in rows:
+        code, name = _row_sheet_identity(row, sheet_by, qualify_child=qualify_child)
+        bucket = by_code.get(code)
+        if bucket is None:
+            bucket = {
+                "code": code,
+                "name": name,
+                "rows": [],
+                "sanctioned": 0,
+                "completed": 0,
+                "progress": 0,
+            }
+            by_code[code] = bucket
+            grouped.append(bucket)
+        item = dict(row)
+        item["sheet_code"] = code
+        item["sheet_name"] = name
+        bucket["rows"].append(item)
+        bucket["sanctioned"] += 1
+        if (item.get("status") or "") in COMPLETED_STATUSES:
+            bucket["completed"] += 1
+        else:
+            bucket["progress"] += 1
+    return grouped
+
+
+def _sheet_count(rows, sheet_by, qualify_child=False):
+    if not sheet_by:
+        return 1 if rows else 0
+    seen = set()
+    for row in rows:
+        code, _name = _row_sheet_identity(row, sheet_by, qualify_child=qualify_child)
+        seen.add(code)
+    return len(seen)
+
+
+def _too_many_message(count, sheet_by):
+    hint = (
+        " Use the Filters step to narrow the data — for Block or Vidhan Sabha sheets, "
+        "pick one or more districts first."
+        if sheet_by in CHILD_SHEET_KEYS
+        else " Pick a broader grouping, or filter the register first."
+    )
+    return (
+        f"This grouping would create {count} Excel sheets (limit {MAX_SHEETS})."
+        + hint
+    )
+
+
+def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None):
+    sheet_by = _resolve_sheet_by(sheet_by)
+    filters = _normalize_setup_filters(setup_filters)
+    rows = _apply_setup_filters(_project_rows(as_on_date), filters)
+    qualify = sheet_by in CHILD_SHEET_KEYS and len(_districts_in_filters(filters)) != 1
+    sheet_count = _sheet_count(rows, sheet_by, qualify_child=qualify)
+    text_specs = {key: (label, group) for key, label, group in FILTER_TEXT}
+    facets = []
+    for key, label, group in FILTER_TEXT:
+        counts = {}
+        for row in rows:
+            value = _cell(row, key)
+            counts[value] = counts.get(value, 0) + 1
+        values = []
+        for value, count in sorted(
+            counts.items(), key=lambda item: (item[0] == "", item[0].casefold())
+        ):
+            values.append(
+                {
+                    "value": value,
+                    "label": "(Blank)" if value == "" else value,
+                    "count": count,
+                }
+            )
+        facets.append(
+            {
+                "key": key,
+                "label": label,
+                "group": group,
+                "type": "text",
+                "values": values,
+                "selected": (filters.get("text") or {}).get(key) or [],
+            }
+        )
+    for key, label, group in FILTER_NUMBER:
+        rule = (filters.get("number") or {}).get(key) or {}
+        facets.append(
+            {
+                "key": key,
+                "label": label,
+                "group": group,
+                "type": "number",
+                "op": rule.get("op") or "gte",
+                "value": rule.get("value") or "",
+            }
+        )
+    for key, label, group in FILTER_DATE:
+        rule = (filters.get("date") or {}).get(key) or {}
+        facets.append(
+            {
+                "key": key,
+                "label": label,
+                "group": group,
+                "type": "date",
+                "op": rule.get("op") or "gte",
+                "value": rule.get("value") or "",
+            }
+        )
+    return {
+        "sheet_by": sheet_by,
+        "row_count": len(rows),
+        "sheet_count": sheet_count,
+        "max_sheets": MAX_SHEETS,
+        "too_many": sheet_count > MAX_SHEETS,
+        "message": _too_many_message(sheet_count, sheet_by) if sheet_count > MAX_SHEETS else "",
+        "split_by_district": should_split_by_district(sheet_by, filters),
+        "facets": facets,
+        "ops": NUMBER_OPS,
+        "text_groups": sorted({spec[1] for spec in text_specs.values()}),
+    }
+
+
+def build_interactive_preview(sheet_by, columns, as_on_date=None, setup_filters=None):
+    sheet_by = _resolve_sheet_by(sheet_by)
+    selected = _resolve_columns(columns)
+    filters = _normalize_setup_filters(setup_filters)
+    rows = _apply_setup_filters(_project_rows(as_on_date), filters)
+    qualify = sheet_by in CHILD_SHEET_KEYS and len(_districts_in_filters(filters)) != 1
+    grouped = _group_rows(rows, sheet_by, qualify_child=qualify)
+    if len(grouped) > MAX_SHEETS:
+        raise ValueError(_too_many_message(len(grouped), sheet_by))
+
+    preview_rows = []
+    sheets = []
+    for bucket in grouped:
+        numbered = []
+        for index, row in enumerate(bucket["rows"], 1):
+            item = dict(row)
+            item["sl_no"] = index
+            numbered.append(item)
+        bucket["rows"] = numbered
+        preview_rows.extend(numbered)
+        sheets.append(
+            {
+                "code": bucket["code"],
+                "name": bucket["name"],
+                "sanctioned": bucket["sanctioned"],
+                "completed": bucket["completed"],
+                "progress": bucket["progress"],
+            }
+        )
+
+    grouping = next(
+        (item for item in interactive_meta()["sheet_by"] if item["key"] == sheet_by),
+        {"key": sheet_by, "label": "Sheet"},
+    )
+    preview_columns = [{"key": "sl_no", "label": "Sl. No."}, *selected]
+    selected_keys = {col["key"] for col in selected}
+    if sheet_by and sheet_by not in selected_keys:
+        preview_columns.insert(
+            1, {"key": sheet_by, "label": grouping.get("label") or sheet_by}
+        )
+    if sheet_by in CHILD_SHEET_KEYS and "district" not in {
+        col["key"] for col in preview_columns
+    }:
+        preview_columns.insert(1, {"key": "district", "label": "District Name"})
+
+    keep = {"id", "sheet_code", "sheet_name", "sl_no", "status", "district"}
+    keep.update(col["key"] for col in preview_columns)
+    trimmed = [{key: row.get(key, "") for key in keep} for row in preview_rows]
+    districts = _districts_in_filters(filters)
+    how = (
+        f"{len(trimmed)} work{'s' if len(trimmed) != 1 else ''} match the setup filters. "
+        + (
+            f'Rows are split onto one Excel sheet per {grouping["label"]}. '
+            if sheet_by
+            else "All rows stay on a single sheet. "
+        )
+        + (
+            "Download writes one Excel file per selected district. "
+            if should_split_by_district(sheet_by, filters)
+            else "Only the columns you selected are shown. "
+        )
+        + "Progress % and current status use the latest Project Progression on or before the as-on date."
+    )
+    return {
+        "code": "INTERACTIVE",
+        "name": "Interactive Report",
+        "how": how,
+        "significance": (
+            "Build a custom Excel from the live register: choose the sheet split, "
+            "filter the register, pick columns, then download."
+        ),
+        "sheet_axis": "district",
+        "sheet_by": sheet_by,
+        "sheet_by_label": grouping.get("label") or "",
+        "columns": preview_columns,
+        "sheets": sheets,
+        "rows": trimmed,
+        "total": len(trimmed),
+        "split_by_district": should_split_by_district(sheet_by, filters),
+        "districts": districts,
+    }
+
+
+def interactive_workbook_bytes(preview, rows, current_sheet=""):
+    columns = [
+        col
+        for col in preview.get("columns") or []
+        if col.get("key") not in {"created_date", "updated_date"}
+    ]
+    headers = [(col["key"], col["label"]) for col in columns]
+    if not headers:
+        raise ValueError("Select at least one column for the sheet.")
+
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    used_titles = set()
+    last_col = get_column_letter(len(headers))
+    sheets = preview.get("sheets") or []
+    if current_sheet:
+        sheets = [item for item in sheets if item.get("code") == current_sheet]
+    by_code = {}
+    for row in rows:
+        by_code.setdefault(row.get("sheet_code") or "all", []).append(row)
+
+    if not sheets:
+        sheets = [
+            {
+                "code": "all",
+                "name": "All works",
+                "sanctioned": 0,
+                "completed": 0,
+                "progress": 0,
+            }
+        ]
+
+    wrote = False
+    for meta in sheets:
+        sheet_rows = by_code.get(meta.get("code") or "all") or []
+        if not sheet_rows:
+            continue
+        completed = sum(
+            1 for row in sheet_rows if (row.get("status") or "") in COMPLETED_STATUSES
+        )
+        title = _safe_sheet_title(meta.get("name") or BLANK_SHEET, used_titles)
+        ws = workbook.create_sheet(title)
+        wrote = True
+        ws.merge_cells(f"A1:{last_col}1")
+        heading = ws["A1"]
+        heading.value = (
+            f"{meta.get('name') or title}    ·    Sanctioned {len(sheet_rows)}    ·    "
+            f"Completed {completed}    ·    In progress {len(sheet_rows) - completed}"
+        )
+        heading.font = Font(bold=True, size=12, color="1F4E79")
+        heading.fill = TITLE_FILL
+        heading.alignment = CENTER_WRAP
+        for col in range(1, len(headers) + 1):
+            cell = ws.cell(1, col)
+            cell.fill = TITLE_FILL
+            cell.alignment = CENTER_WRAP
+        ws.row_dimensions[1].height = 24
+        for col, (_key, label) in enumerate(headers, 1):
+            cell = ws.cell(2, col, label)
+            _header_style(cell)
+            ws.column_dimensions[get_column_letter(col)].width = 18
+        ws.row_dimensions[2].height = 30
+        for index, row in enumerate(sheet_rows, 1):
+            excel_row = 2 + index
+            for col, (key, _label) in enumerate(headers, 1):
+                value = row.get(key, "")
+                if key == "sl_no":
+                    value = index
+                if value is None:
+                    value = ""
+                cell = ws.cell(excel_row, col, value)
+                _data_style(cell)
+            ws.row_dimensions[excel_row].height = 22
+        ws.freeze_panes = "A3"
+        ws.auto_filter.ref = f"A2:{last_col}{max(2, 2 + len(sheet_rows))}"
+        ws.sheet_view.showGridLines = False
+
+    if not wrote:
+        ws = workbook.create_sheet("No data")
+        ws["A1"] = "No rows matched the current filters."
+        _header_style(ws["A1"])
+
+    buffer = BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def interactive_xlsx_response(preview, rows, filename, current_sheet=""):
+    payload = interactive_workbook_bytes(preview, rows, current_sheet=current_sheet)
+    response = HttpResponse(
+        payload,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+def interactive_zip_response(files, filename):
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+        for name, payload in files:
+            archive.writestr(name, payload)
+    response = HttpResponse(buffer.getvalue(), content_type="application/zip")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+def interactive_export_response(preview, rows, as_on_date, current_sheet=""):
+    sheet_by = preview.get("sheet_by") or ""
+    label = preview.get("sheet_by_label") or "Interactive"
+    districts = sorted(
+        {
+            (row.get("district") or "").strip()
+            for row in rows
+            if (row.get("district") or "").strip()
+        }
+    )
+    split = bool(preview.get("split_by_district")) and not current_sheet
+    if split and len(districts) > 1:
+        files = []
+        for district in districts:
+            subset = [
+                row
+                for row in rows
+                if (row.get("district") or "").strip() == district
+            ]
+            if not subset:
+                continue
+            grouped = _group_rows(subset, sheet_by, qualify_child=False)
+            numbered = []
+            sheets = []
+            for bucket in grouped:
+                for index, row in enumerate(bucket["rows"], 1):
+                    item = dict(row)
+                    item["sl_no"] = index
+                    numbered.append(item)
+                sheets.append(
+                    {
+                        "code": bucket["code"],
+                        "name": bucket["name"],
+                        "sanctioned": bucket["sanctioned"],
+                        "completed": bucket["completed"],
+                        "progress": bucket["progress"],
+                    }
+                )
+            part = {**preview, "sheets": sheets, "rows": numbered, "total": len(numbered)}
+            files.append(
+                (
+                    interactive_filename(as_on_date, label, district),
+                    interactive_workbook_bytes(part, numbered),
+                )
+            )
+        if len(files) == 1:
+            name, payload = files[0]
+            response = HttpResponse(
+                payload,
+                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+            response["Content-Disposition"] = f'attachment; filename="{name}"'
+            return response
+        zip_name = excel_filename(f"Interactive-{label}-by-district", as_on_date).replace(
+            ".xlsx", ".zip"
+        )
+        return interactive_zip_response(files, zip_name)
+    district = districts[0] if sheet_by in CHILD_SHEET_KEYS and len(districts) == 1 else ""
+    filename = interactive_filename(as_on_date, label, district)
+    return interactive_xlsx_response(preview, rows, filename, current_sheet=current_sheet)
+
+
+def interactive_filename(as_on_date, sheet_by_label="", district=""):
+    parts = ["Interactive", sheet_by_label or "Custom"]
+    if district:
+        parts.append(district)
+    return excel_filename("-".join(parts), as_on_date)

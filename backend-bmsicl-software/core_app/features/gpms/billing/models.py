@@ -92,3 +92,21 @@ class BillProgressUpdate(BaseModel):
 class BillAdmin(BaseAdmin):
     list_filter = ["status", "bill_type", "project"]
     search_fields = ["bill_number"]
+
+
+@admin.register(BillAddition)
+class BillAdditionAdmin(BaseAdmin):
+    list_display = ["id", "bill", "description", "amount"]
+    list_filter = ["bill"]
+
+
+@admin.register(BillDeduction)
+class BillDeductionAdmin(BaseAdmin):
+    list_display = ["id", "bill", "description", "amount"]
+    list_filter = ["bill"]
+
+
+@admin.register(BillProgressUpdate)
+class BillProgressUpdateAdmin(BaseAdmin):
+    list_display = ["id", "bill", "progress_update"]
+    list_filter = ["bill"]

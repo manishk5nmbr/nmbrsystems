@@ -1,0 +1,41 @@
+<app-page-header [title]="pageTitle()" [subtitle]="pageSubtitle()" />
+
+@if (error()) {
+  <p class="rg-error">{{ error() }}</p>
+}
+
+<section class="toolbar gpms-card">
+  <label>
+    As-on date
+    <input type="date" name="asOn" [(ngModel)]="asOnDate" />
+  </label>
+</section>
+
+@if (current(); as report) {
+  <section class="cards">
+    <article class="quick-action gpms-card">
+      <span class="quick-action__label">{{ report.code }} · {{ report.name }}</span>
+      <span class="quick-action__desc">{{ report.source }}</span>
+      <app-btn (click)="generate(report.code)" [disabled]="busy() === report.code">
+        {{ busy() === report.code ? 'Generating…' : 'Generate XLSX' }}
+      </app-btn>
+    </article>
+  </section>
+} @else if (reports().length) {
+  <p class="rg-error">Unknown report {{ code() }}.</p>
+}
+
+<section class="panel gpms-card">
+  <h2 class="panel__title">Recent runs</h2>
+  @if (!visibleRuns().length) {
+    <p class="muted">No files generated yet for {{ code() }}.</p>
+  }
+  <ul class="run-list">
+    @for (run of visibleRuns(); track run.id) {
+      <li>
+        <span>{{ run.code }} · {{ run.as_on_date }} · {{ run.row_count }} rows</span>
+        <button type="button" (click)="download(run)">Download</button>
+      </li>
+    }
+  </ul>
+</section>

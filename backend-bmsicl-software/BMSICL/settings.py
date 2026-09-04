@@ -62,10 +62,22 @@ print("ALLOWED_ORIGINS - " + str(ALLOWED_ORIGINS))
 # CSRF_TRUSTED_ORIGINS = config("csrf_trusted_origins", cast=Csv())
 # print("CSRF_TRUSTED_ORIGINS - " + str(CSRF_TRUSTED_ORIGINS))
 
-CSRF_TRUSTED_ORIGINS = [
-    'http://localhost:3001',
-    'http://127.0.0.1:3001',
-]
+CSRF_TRUSTED_ORIGINS = list(
+    dict.fromkeys(
+        [
+            "http://localhost:3001",
+            "http://127.0.0.1:3001",
+            "http://localhost:4200",
+            "http://127.0.0.1:4200",
+            DOMAIN,
+            *ALLOWED_ORIGINS,
+        ]
+    )
+)
+print("CSRF_TRUSTED_ORIGINS - " + str(CSRF_TRUSTED_ORIGINS))
+
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
 
 # After introducing subdomains/domains
 CORS_ALLOW_ALL_ORIGINS = True
@@ -107,6 +119,7 @@ INSTALLED_APPS = [
     "authentication",
     "core_app",
     "egress_services",
+    "report_gen",
 ]
 
 MIDDLEWARE = [
@@ -267,6 +280,9 @@ STATICFILES_DIRS = [
     os.path.join(BASE_DIR, "static"),
 ]
 
+MEDIA_URL = "/media/"
+MEDIA_ROOT = os.path.join(BASE_DIR, "media")
+
 # --------- Celery Related
 CELERY_TIMEZONE = "Asia/Kolkata"
 CELERY_BROKER_URL = "redis://localhost:6379"
@@ -280,21 +296,34 @@ CELERY_TIMEZONE = TIME_ZONE
 
 
 # --------- Email
-EMAIL_SERVICE = config("email.enabled.service", cast=str)
+EMAIL_SERVICE = config("email.enabled.service", default="brevo", cast=str)
 print("EMAIL SERVICE - " + EMAIL_SERVICE)
 
-EMAIL_HOST_USER = config(f"email.{EMAIL_SERVICE}.id", cast=str)
-EMAIL_HOST_PASSWORD = config(f"email.{EMAIL_SERVICE}.password", cast=str)
-EMAIL_HOST = config(f"email.{EMAIL_SERVICE}.host", cast=str)
-EMAIL_PORT = config(f"email.{EMAIL_SERVICE}.port", cast=int)
-EMAIL_FROM = config(f"email.{EMAIL_SERVICE}.from", cast=str)
-DEFAULT_FROM_EMAIL = config(f"email.{EMAIL_SERVICE}.from", cast=str)
+EMAIL_HOST = config("SMTP_HOST", default="", cast=str) or config(
+    f"email.{EMAIL_SERVICE}.host", default="localhost", cast=str
+)
+EMAIL_PORT = config("SMTP_PORT", default=0, cast=int) or config(
+    f"email.{EMAIL_SERVICE}.port", default=587, cast=int
+)
+EMAIL_HOST_USER = config("SMTP_USER", default="", cast=str) or config(
+    f"email.{EMAIL_SERVICE}.id", default="", cast=str
+)
+EMAIL_HOST_PASSWORD = config("SMTP_PASS", default="", cast=str) or config(
+    f"email.{EMAIL_SERVICE}.password", default="", cast=str
+)
+_from_email = config("OTP_FROM_EMAIL", default="", cast=str) or config(
+    f"email.{EMAIL_SERVICE}.from", default="", cast=str
+)
+if _from_email and "<" in _from_email and " <" not in _from_email:
+    _from_email = _from_email.replace("<", " <", 1)
+EMAIL_FROM = _from_email
+DEFAULT_FROM_EMAIL = _from_email
+print("EMAIL HOST - " + str(EMAIL_HOST))
 
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_USE_TLS = True
 EMAIL_USE_SSL = False
 EMAIL_ADMINS = config("email.admins", cast=Csv())
-Csv
 # --------- Slack
 SLACK_TOKEN = config("slack.token", cast=str)
 

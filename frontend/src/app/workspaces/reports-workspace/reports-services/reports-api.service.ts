@@ -1,0 +1,1056 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { API_ORIGIN } from '../../../shared/api-origin';
+
+export interface ReportDefinition {
+  code: string;
+  name: string;
+  source: string;
+}
+
+export interface ReportFundStat {
+  code: string;
+  label: string;
+  count: number;
+}
+
+export interface ReportStatusStat {
+  completed: number;
+  in_progress: number;
+  not_started: number;
+  tender: number;
+  held: number;
+  blank: number;
+  unknowns?: number;
+}
+
+export interface ReportStats {
+  districts: number;
+  projects: number;
+  schemes: number;
+  batches: number;
+  runs: number;
+  status?: ReportStatusStat;
+  funds?: ReportFundStat[];
+  district_rows?: DistrictSummaryRow[];
+}
+
+export interface ProgressMonth {
+  key: string;
+  label: string;
+  short: string;
+  projects: number;
+  reports: number;
+}
+
+export interface ProgressDistrictRow {
+  name: string;
+  projects: number;
+  reports: number;
+}
+
+export interface ProgressStatusRow {
+  code: string;
+  label: string;
+  count: number;
+}
+
+export interface ProgressRecentRow {
+  id: number;
+  project_id: number;
+  project_name: string;
+  district: string;
+  report_date: string;
+  physical_pct: string;
+  status: string;
+  status_label: string;
+  updated_date: string;
+  created_by: string;
+}
+
+export interface ProgressOverview {
+  month: { key: string; label: string; short: string; current: boolean };
+  totals: {
+    projects: number;
+    reports: number;
+    projects_with_report: number;
+    never_updated: number;
+  };
+  selected: {
+    projects: number;
+    reports: number;
+    coverage: number;
+    in_progress: number;
+    in_progress_updated: number;
+    in_progress_missing: number;
+  };
+  months: ProgressMonth[];
+  districts: ProgressDistrictRow[];
+  statuses: ProgressStatusRow[];
+  recent: ProgressRecentRow[];
+}
+
+export interface FinancialReportRow {
+  id: number;
+  project_id: number | null;
+  project_name: string;
+  district: string;
+  project_group_name: string;
+  linked_to: 'project' | 'group';
+  bill_amount: string;
+  bill_amount_hq: string;
+  bill_proof: string;
+  bill_proof_url: string;
+  bill_date: string;
+  bill_submitted_date: string;
+  bill_reimbursed_date: string;
+  remarks: string;
+  created_date: string;
+  updated_date: string;
+  created_by: string;
+}
+
+export interface FinancialForecastRow {
+  id: number;
+  project_id: number;
+  project_name: string;
+  district: string;
+  expenditure: string;
+  expenditure_as_of_month: string;
+  expenditure_as_of_month_label: string;
+  fund_required: string;
+  fund_required_month: string;
+  fund_required_month_label: string;
+  remarks: string;
+  created_date: string;
+  updated_date: string;
+  created_by: string;
+}
+
+export interface FinancialMonth {
+  key: string;
+  label: string;
+  short: string;
+  reports: number;
+  bill_amount_hq: string;
+}
+
+export interface FinancialGroupRow {
+  name: string;
+  reports: number;
+  bill_amount_hq: string;
+}
+
+export interface FinancialOverview {
+  month: { key: string; label: string; short: string; current: boolean };
+  totals: {
+    reports: number;
+    projects: number;
+    bill_amount_hq: string;
+  };
+  selected: {
+    reports: number;
+    projects: number;
+    groups: number;
+    bill_amount_hq: string;
+  };
+  months: FinancialMonth[];
+  group_rows: FinancialGroupRow[];
+  groups: string[];
+  recent: FinancialReportRow[];
+}
+
+export interface ReportProject {
+  id: number;
+  sl_no: number;
+  district: string;
+  constituency: string;
+  block: string;
+  location: string;
+  fund: string;
+  project_group_name?: string;
+  project_name: string;
+  description?: string;
+  project_letter_num?: string;
+  aa_amount: string;
+  revised_aa_amount?: string;
+  aa_amount_revision_date?: string;
+  revised_aa_comments?: string;
+  nit_publish_date?: string;
+  nit_publish_comment?: string;
+  tec_completed?: string;
+  tec_completed_comment?: string;
+  financial_complete?: string;
+  financial_complete_comment?: string;
+  loa_issued?: string;
+  loa_issued_file?: string;
+  loa_issued_file_url?: string;
+  loa_issued_note?: string;
+  agency: string;
+  agreement_amount: string;
+  revised_amount?: string;
+  agreement_date?: string;
+  work_order_date?: string;
+  start_date: string;
+  duration_tentative?: string;
+  duration_actual?: string;
+  completion_date: string;
+  physical_pct: string;
+  financial_pct: string;
+  current_status: string;
+  remarks: string;
+  expected_completion: string;
+  created_date?: string;
+  updated_date?: string;
+  region?: string;
+  scheme?: string;
+  status?: string;
+  status_label?: string;
+}
+
+export interface DistrictSummaryRow {
+  name: string;
+  region: string;
+  division: string;
+  projects: number;
+  in_progress: number;
+  completed: number;
+  not_started: number;
+  tender: number;
+  held: number;
+  unknowns?: number;
+  aa_cr: string;
+}
+
+export interface FilterOption {
+  name?: string;
+  code?: string;
+  label?: string;
+  region?: string;
+  division?: string;
+  district?: string;
+  count: number;
+}
+
+export interface ReportFilters {
+  districts: FilterOption[];
+  schemes: FilterOption[];
+  statuses: FilterOption[];
+  facility_types: FilterOption[];
+  blocks: FilterOption[];
+  regions: string[];
+}
+
+export interface ImportIssue {
+  id: number;
+  source_sheet: string;
+  source_row: number | null;
+  column_name: string;
+  raw_value: string;
+  issue_type: string;
+  severity: string;
+  suggested_value: string;
+  resolved_value: string;
+}
+
+export interface ImportBatch {
+  id: number;
+  source_filename: string;
+  as_on_date: string;
+  status: string;
+  row_count: number;
+  warning_count: number;
+  processed_count: number;
+  created_count: number;
+  updated_count: number;
+  snapshot_count: number;
+  skipped_count: number;
+  error_message?: string;
+  created_date?: string | null;
+  imported_by?: string;
+}
+
+export interface ActivityEvent {
+  id: number;
+  created_date: string | null;
+  actor_id: number | null;
+  actor_name: string;
+  source: 'cell' | 'import' | 'undo';
+  entity_type: string;
+  entity_id: number;
+  entity_label: string;
+  field: string;
+  field_label: string;
+  old_value: string;
+  new_value: string;
+  meta: Record<string, unknown>;
+  undone: boolean;
+  can_undo: boolean;
+}
+
+export interface ProgressionPhoto {
+  id: number;
+  url: string;
+  caption: string;
+  original_name: string;
+}
+
+export interface ProgressionFile {
+  id: number;
+  url: string;
+  original_name: string;
+}
+
+export interface ProgressionStatusOption {
+  code: string;
+  label: string;
+}
+
+export interface ProjectProgression {
+  id: number;
+  project_id: number;
+  report_date: string;
+  physical_pct: string;
+  financial_pct: string;
+  amount_spent: string;
+  status: string;
+  status_label: string;
+  status_text: string;
+  comments: string;
+  photos: ProgressionPhoto[];
+  files: ProgressionFile[];
+  created_date: string;
+  updated_date: string;
+  created_by: string;
+}
+
+export interface ProgressionListResponse {
+  items: ProjectProgression[];
+  statuses: ProgressionStatusOption[];
+  photo_limit: number;
+  file_limit: number;
+}
+
+export interface ActivityFieldOption {
+  key: string;
+  label: string;
+}
+
+export interface ActivityActorOption {
+  id: number;
+  name: string;
+}
+
+export interface ActivityListParams {
+  q?: string;
+  source?: string;
+  field?: string;
+  actor_id?: number;
+  from?: string;
+  to?: string;
+  project_id?: number;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ReportRun {
+  id: number;
+  code: string;
+  as_on_date: string;
+  row_count: number;
+  download_url: string;
+  created_date?: string;
+}
+
+export interface ProjectListParams {
+  q?: string;
+  district?: string;
+  region?: string;
+  scheme?: string;
+  status?: string;
+  facility_type?: string;
+  block?: string;
+  major?: string;
+  limit?: number;
+  offset?: number;
+  sort?: string;
+  dir?: string;
+  constituency?: string;
+  location?: string;
+  fund?: string;
+  project_group_name?: string;
+  project_name?: string;
+  description?: string;
+  project_letter_num?: string;
+  aa_amount?: string;
+  revised_aa_amount?: string;
+  aa_amount_revision_date?: string;
+  revised_aa_comments?: string;
+  nit_publish_date?: string;
+  nit_publish_comment?: string;
+  tec_completed?: string;
+  tec_completed_comment?: string;
+  financial_complete?: string;
+  financial_complete_comment?: string;
+  loa_issued?: string;
+  loa_issued_file?: string;
+  loa_issued_note?: string;
+  agency?: string;
+  agreement_amount?: string;
+  revised_amount?: string;
+  agreement_date?: string;
+  work_order_date?: string;
+  start_date?: string;
+  duration_tentative?: string;
+  duration_actual?: string;
+  completion_date?: string;
+  physical_pct?: string;
+  financial_pct?: string;
+  current_status?: string;
+  remarks?: string;
+  expected_completion?: string;
+  id?: number | string;
+}
+
+export interface ReportColumn {
+  key: string;
+  label: string;
+}
+
+export interface ReportSheet {
+  code: string;
+  name: string;
+  sanctioned: number;
+  completed: number;
+  progress: number;
+}
+
+export interface ReportPreviewRow {
+  id: number;
+  sheet_code: string;
+  sheet_name: string;
+  sl_no: number;
+  district?: string;
+  remarks?: string;
+  [key: string]: string | number | undefined;
+}
+
+export interface ReportPreview {
+  code: string;
+  name: string;
+  how: string;
+  significance: string;
+  sheet_axis?: 'class' | 'district';
+  sheet_by?: string;
+  sheet_by_label?: string;
+  columns: ReportColumn[];
+  sheets: ReportSheet[];
+  rows: ReportPreviewRow[];
+  total: number;
+  split_by_district?: boolean;
+  districts?: string[];
+}
+
+export interface InteractiveMeta {
+  sheet_by: ReportColumn[];
+  columns: ReportColumn[];
+  defaults: { sheet_by: string; columns: string[] };
+  filter_ops?: { number: [string, string][]; date: [string, string][] };
+  max_sheets?: number;
+}
+
+export interface SetupFilters {
+  text?: Record<string, string[]>;
+  number?: Record<string, { op: string; value: string }>;
+  date?: Record<string, { op: string; value: string }>;
+}
+
+export interface SetupFacetValue {
+  value: string;
+  label: string;
+  count: number;
+}
+
+export interface SetupFacet {
+  key: string;
+  label: string;
+  group: string;
+  type: 'text' | 'number' | 'date';
+  values?: SetupFacetValue[];
+  selected?: string[];
+  op?: string;
+  value?: string;
+}
+
+export interface InteractiveSetup {
+  sheet_by: string;
+  row_count: number;
+  sheet_count: number;
+  max_sheets: number;
+  too_many: boolean;
+  message: string;
+  split_by_district: boolean;
+  facets: SetupFacet[];
+  ops: [string, string][];
+}
+
+export interface InteractiveQuery {
+  as_on_date?: string;
+  sheet_by: string;
+  columns: string[];
+  sheet?: string;
+  filters?: Record<string, string>;
+  setup_filters?: SetupFilters;
+  sort?: string;
+  dir?: string;
+}
+
+export interface CleanupColumn {
+  key: string;
+  label: string;
+  can_merge: boolean;
+  master: boolean;
+}
+
+export interface CleanupValue {
+  value: string;
+  label: string;
+  count: number;
+  pct: number;
+  alias: boolean;
+  aliases: string[];
+  blank: boolean;
+}
+
+export interface CleanupProfile {
+  column: CleanupColumn;
+  total: number;
+  filled: number;
+  blanks: number;
+  unique: number;
+  alias_groups: number;
+  alias_values: number;
+  values: CleanupValue[];
+}
+
+export type ProjectFacets = Record<string, string[]>;
+
+@Injectable({ providedIn: 'root' })
+export class ReportsApiService {
+  private readonly http = inject(HttpClient);
+  private readonly apiUrl = `${API_ORIGIN}/api/app/report-gen`;
+
+  private params(values: object) {
+    const cleaned: Record<string, string> = {};
+    for (const [key, value] of Object.entries(values)) {
+      if (value === undefined || value === null) {
+        continue;
+      }
+      cleaned[key] = String(value);
+    }
+    return cleaned;
+  }
+
+  private financialForm(payload: Record<string, string>, file?: File | null, removeProof = false) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(payload)) {
+      form.append(key, value ?? '');
+    }
+    if (file) {
+      form.append('bill_proof', file);
+    }
+    if (removeProof) {
+      form.append('remove_bill_proof', '1');
+    }
+    return form;
+  }
+
+  definitions() {
+    return this.http.get<{ master: string; reports: ReportDefinition[] }>(
+      `${this.apiUrl}/definitions/`,
+      { withCredentials: true },
+    );
+  }
+
+  stats() {
+    return this.http.get<ReportStats>(`${this.apiUrl}/stats/`, { withCredentials: true });
+  }
+
+  progressOverview(month?: string) {
+    return this.http.get<ProgressOverview>(`${this.apiUrl}/progress/`, {
+      params: this.params({ month }),
+      withCredentials: true,
+    });
+  }
+
+  financialOverview(month?: string) {
+    return this.http.get<FinancialOverview>(`${this.apiUrl}/financial/`, {
+      params: this.params({ month }),
+      withCredentials: true,
+    });
+  }
+
+  financialReports(group?: string) {
+    return this.http.get<{ items: FinancialReportRow[] }>(`${this.apiUrl}/financial-reports/`, {
+      params: this.params({ group }),
+      withCredentials: true,
+    });
+  }
+
+  updateFinancialReport(
+    reportId: number,
+    payload: Record<string, string>,
+    file?: File | null,
+    removeProof = false,
+  ) {
+    return this.http.post<{ item: FinancialReportRow }>(
+      `${this.apiUrl}/financial-reports/${reportId}/`,
+      this.financialForm(payload, file, removeProof),
+      { withCredentials: true },
+    );
+  }
+
+  deleteFinancialReport(reportId: number) {
+    return this.http.post<{ message: string }>(
+      `${this.apiUrl}/financial-reports/${reportId}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  projectFinancialReports(projectId: number) {
+    return this.http.get<{ items: FinancialReportRow[]; project_group_name: string }>(
+      `${this.apiUrl}/projects/${projectId}/financial-reports/`,
+      { withCredentials: true },
+    );
+  }
+
+  createProjectFinancialReport(
+    projectId: number,
+    payload: Record<string, string>,
+    file?: File | null,
+  ) {
+    return this.http.post<{ item: FinancialReportRow }>(
+      `${this.apiUrl}/projects/${projectId}/financial-reports/`,
+      this.financialForm(payload, file),
+      { withCredentials: true },
+    );
+  }
+
+  projectFinancialForecasts(projectId: number) {
+    return this.http.get<{ items: FinancialForecastRow[] }>(
+      `${this.apiUrl}/projects/${projectId}/financial-forecasts/`,
+      { withCredentials: true },
+    );
+  }
+
+  createProjectFinancialForecast(projectId: number, payload: Record<string, string>) {
+    return this.http.post<{ item: FinancialForecastRow }>(
+      `${this.apiUrl}/projects/${projectId}/financial-forecasts/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  updateFinancialForecast(forecastId: number, payload: Record<string, string>) {
+    return this.http.post<{ item: FinancialForecastRow }>(
+      `${this.apiUrl}/financial-forecasts/${forecastId}/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  deleteFinancialForecast(forecastId: number) {
+    return this.http.post<{ message: string }>(
+      `${this.apiUrl}/financial-forecasts/${forecastId}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  seed() {
+    return this.http.post<{ message: string; districts: number; schemes: number }>(
+      `${this.apiUrl}/seed/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  districtSummary() {
+    return this.http.get<{
+      districts: DistrictSummaryRow[];
+      unassigned: DistrictSummaryRow | null;
+      total_projects: number;
+    }>(`${this.apiUrl}/districts/`, { withCredentials: true });
+  }
+
+  filters(district?: string) {
+    return this.http.get<ReportFilters>(`${this.apiUrl}/filters/`, {
+      params: this.params({ district }),
+      withCredentials: true,
+    });
+  }
+
+  projects(query: ProjectListParams = {}) {
+    return this.http.get<{
+      count: number;
+      limit: number;
+      offset: number;
+      projects: ReportProject[];
+    }>(`${this.apiUrl}/projects/`, { params: this.params(query), withCredentials: true });
+  }
+
+  facets(district?: string) {
+    return this.http.get<ProjectFacets>(`${this.apiUrl}/projects/facets/`, {
+      params: this.params({ district }),
+      withCredentials: true,
+    });
+  }
+
+  updateProject(id: number, field: string, value: string, slNo?: number) {
+    return this.http.post<{ project: ReportProject }>(
+      `${this.apiUrl}/projects/${id}/`,
+      { field, value, sl_no: slNo },
+      { withCredentials: true },
+    );
+  }
+
+  createProject(payload: Record<string, string>) {
+    return this.http.post<{ project: ReportProject }>(`${this.apiUrl}/projects/create/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  uploadLoaFile(projectId: number, file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return this.http.post<{ project: ReportProject }>(
+      `${this.apiUrl}/projects/${projectId}/loa-file/`,
+      body,
+      { withCredentials: true },
+    );
+  }
+
+  deleteLoaFile(projectId: number) {
+    return this.http.post<{ project: ReportProject }>(
+      `${this.apiUrl}/projects/${projectId}/loa-file/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  progressions(projectId: number) {
+    return this.http.get<ProgressionListResponse>(
+      `${this.apiUrl}/projects/${projectId}/progressions/`,
+      { withCredentials: true },
+    );
+  }
+
+  createProgression(projectId: number, payload: Record<string, string>) {
+    return this.http.post<{ item: ProjectProgression }>(
+      `${this.apiUrl}/projects/${projectId}/progressions/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  updateProgression(projectId: number, progressionId: number, payload: Record<string, string>) {
+    return this.http.post<{ item: ProjectProgression }>(
+      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  deleteProgression(projectId: number, progressionId: number) {
+    return this.http.post<{ message: string }>(
+      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  uploadProgressionPhoto(projectId: number, progressionId: number, file: File, caption = '') {
+    const body = new FormData();
+    body.append('file', file);
+    if (caption) {
+      body.append('caption', caption);
+    }
+    return this.http.post<{ item: ProjectProgression; photo: ProgressionPhoto }>(
+      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/photos/`,
+      body,
+      { withCredentials: true },
+    );
+  }
+
+  deleteProgressionPhoto(projectId: number, progressionId: number, photoId: number) {
+    return this.http.post<{ item: ProjectProgression }>(
+      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/photos/${photoId}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  uploadProgressionFile(projectId: number, progressionId: number, file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return this.http.post<{ item: ProjectProgression; file: ProgressionFile }>(
+      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/files/`,
+      body,
+      { withCredentials: true },
+    );
+  }
+
+  deleteProgressionFile(projectId: number, progressionId: number, fileId: number) {
+    return this.http.post<{ item: ProjectProgression }>(
+      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/files/${fileId}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  ingestBatches() {
+    return this.http.get<{ count: number; batches: ImportBatch[] }>(`${this.apiUrl}/ingest/`, {
+      withCredentials: true,
+    });
+  }
+
+  ingestBatch(id: number) {
+    return this.http.get<{ batch: ImportBatch; issues: ImportIssue[] }>(
+      `${this.apiUrl}/ingest/${id}/`,
+      { withCredentials: true },
+    );
+  }
+
+  upload(file: File, asOnDate: string) {
+    const body = new FormData();
+    body.append('file', file);
+    body.append('as_on_date', asOnDate);
+    return this.http.post<{
+      message: string;
+      batch?: ImportBatch;
+      issues?: ImportIssue[];
+    }>(
+      `${this.apiUrl}/ingest/`,
+      body,
+      { withCredentials: true },
+    );
+  }
+
+  apply(batchId: number) {
+    return this.http.post<{
+      message: string;
+      done: boolean;
+      batch: ImportBatch;
+      created: number;
+      updated: number;
+      snapshots: number;
+      skipped: number;
+      processed: number;
+      row_count: number;
+    }>(`${this.apiUrl}/ingest/${batchId}/apply/`, {}, { withCredentials: true });
+  }
+
+  clearRegister() {
+    return this.http.post<{
+      message: string;
+      projects: number;
+      contracts: number;
+      snapshots: number;
+      batches: number;
+      runs: number;
+      events: number;
+    }>(`${this.apiUrl}/ingest/clear/`, { confirm: 'DELETE' }, { withCredentials: true });
+  }
+
+  cleanupColumns() {
+    return this.http.get<{ columns: CleanupColumn[] }>(`${this.apiUrl}/cleanup/`, {
+      withCredentials: true,
+    });
+  }
+
+  cleanupProfile(column: string) {
+    return this.http.get<CleanupProfile>(`${this.apiUrl}/cleanup/`, {
+      params: this.params({ column }),
+      withCredentials: true,
+    });
+  }
+
+  cleanupMerge(column: string, fromValue: string, toValue: string) {
+    return this.http.post<{
+      message: string;
+      updated: number;
+      column: CleanupColumn;
+      from: string;
+      to: string;
+    }>(
+      `${this.apiUrl}/cleanup/merge/`,
+      { column, from_value: fromValue, to_value: toValue },
+      { withCredentials: true },
+    );
+  }
+
+  activity(query: ActivityListParams = {}) {
+    return this.http.get<{
+      count: number;
+      limit: number;
+      offset: number;
+      events: ActivityEvent[];
+      fields: ActivityFieldOption[];
+      actors: ActivityActorOption[];
+    }>(`${this.apiUrl}/activity/`, {
+      params: this.params(query),
+      withCredentials: true,
+    });
+  }
+
+  undoActivity(eventId: number) {
+    return this.http.post<{ message: string; event: ActivityEvent }>(
+      `${this.apiUrl}/activity/${eventId}/undo/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  generate(code: string, asOnDate: string) {
+    return this.http.post<{ message: string; run: ReportRun }>(
+      `${this.apiUrl}/generate/`,
+      { code, as_on_date: asOnDate },
+      { withCredentials: true },
+    );
+  }
+
+  preview(code: string, asOnDate?: string) {
+    return this.http.get<ReportPreview>(`${this.apiUrl}/preview/${code}/`, {
+      params: this.params({ as_on_date: asOnDate }),
+      withCredentials: true,
+    });
+  }
+
+  runs() {
+    return this.http.get<{ runs: ReportRun[] }>(`${this.apiUrl}/runs/`, { withCredentials: true });
+  }
+
+  download(run: ReportRun) {
+    return this.http.get(`${API_ORIGIN}${run.download_url}`, {
+      responseType: 'blob',
+      withCredentials: true,
+    });
+  }
+
+  exportFilteredProjects(query: ProjectListParams) {
+    return this.http.get(`${this.apiUrl}/projects/export/`, {
+      params: this.params(query),
+      responseType: 'blob',
+      withCredentials: true,
+    });
+  }
+
+  exportFilteredPreview(
+    code: string,
+    payload: {
+      as_on_date?: string;
+      sheet?: string;
+      filters?: Record<string, string>;
+      sort?: string;
+      dir?: string;
+    },
+  ) {
+    return this.http.post(`${this.apiUrl}/preview/${code}/export/`, payload, {
+      responseType: 'blob',
+      withCredentials: true,
+    });
+  }
+
+  interactiveMeta() {
+    return this.http.get<InteractiveMeta>(`${this.apiUrl}/interactive/`, {
+      withCredentials: true,
+    });
+  }
+
+  interactiveSetup(payload: {
+    as_on_date?: string;
+    sheet_by: string;
+    setup_filters?: SetupFilters;
+  }) {
+    return this.http.post<InteractiveSetup>(`${this.apiUrl}/interactive/setup/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  interactivePreview(payload: InteractiveQuery) {
+    return this.http.post<ReportPreview>(`${this.apiUrl}/interactive/preview/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  interactiveExport(payload: InteractiveQuery) {
+    return this.http.post(`${this.apiUrl}/interactive/export/`, payload, {
+      responseType: 'blob',
+      withCredentials: true,
+    });
+  }
+
+  saveBlob(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  nameRows(kind: string) {
+    return this.http.get<{ items: NameRow[] }>(`${this.apiUrl}/names/${kind}/`, {
+      withCredentials: true,
+    });
+  }
+
+  saveName(kind: string, payload: Record<string, string | number | null>) {
+    return this.http.post<{ item: NameRow }>(`${this.apiUrl}/names/${kind}/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  updateName(kind: string, id: number, payload: Record<string, string | number | null>) {
+    return this.http.post<{ item: NameRow }>(`${this.apiUrl}/names/${kind}/${id}/`, payload, {
+      withCredentials: true,
+    });
+  }
+}
+
+export interface NameRow {
+  id: number;
+  name: string;
+  code?: string;
+  division?: string;
+  region?: string;
+  report_code?: string;
+  district?: string;
+  district_id?: number;
+  major_project_class?: string;
+  projects: number;
+}
+
+export function localIsoDate(value = new Date()): string {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, '0');
+  const day = String(value.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function excelFilename(reportName: string, isoDate?: string | null): string {
+  let year = '';
+  let month = '';
+  let day = '';
+  if (isoDate) {
+    [year, month, day] = isoDate.slice(0, 10).split('-');
+  } else {
+    const now = new Date();
+    year = String(now.getFullYear());
+    month = String(now.getMonth() + 1).padStart(2, '0');
+    day = String(now.getDate()).padStart(2, '0');
+  }
+  const dated = year && month && day ? `${day}-${month}-${year}` : isoDate || '';
+  return `${reportName}-${dated}.xlsx`;
+}

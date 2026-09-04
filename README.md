@@ -50,6 +50,17 @@ npm start
 
 App runs at `http://localhost:4200`.
 
+## Progress reports
+
+Source Excel, analysis, and inspection tools live in [`report-gen/`](./report-gen/).
+After signing in, open `http://localhost:4200/reports/`.
+
+```bash
+cd backend-bmsicl-software
+python manage.py seed_report_gen
+python manage.py import_district_wise --as-on 2026-07-29 --apply
+```
+
 ## Deployment
 
 See [deployment/deploy.md](./deployment/deploy.md).

@@ -1,0 +1,387 @@
+<app-page-header [title]="pageTitle()" [subtitle]="pageSubtitle()" />
+
+<div class="chip-row" role="tablist" aria-label="Data management">
+  @for (item of tabs; track item.id) {
+    <a
+      class="chip"
+      [class.chip--active]="tab() === item.id"
+      [routerLink]="item.link"
+    >
+      {{ item.label }}
+    </a>
+  }
+</div>
+
+@if ((tab() === 'import' || tab() === 'analysis' || tab() === 'cleanup') && error()) {
+  <p class="rg-error">{{ error() }}</p>
+}
+@if ((tab() === 'import' || tab() === 'analysis' || tab() === 'cleanup') && message()) {
+  <p class="rg-ok">{{ message() }}</p>
+}
+
+@if (tab() === 'import') {
+  <form class="form gpms-card" (ngSubmit)="upload()">
+    <section class="form__section">
+      <h2 class="form__section-title">Workbook</h2>
+      <div class="form__grid">
+        <div class="form__field">
+          <label for="asOn">As-on date *</label>
+          <input id="asOn" type="date" name="asOn" [(ngModel)]="asOnDate" required />
+          <span class="form__hint">District-wise register date. A later date adds that month’s progress.</span>
+        </div>
+        <div class="form__field form__field--wide">
+          <label for="file">Excel (.xlsx) *</label>
+          <input id="file" type="file" accept=".xlsx" (change)="onFile($event)" />
+        </div>
+      </div>
+    </section>
+    <div class="form__footer">
+      <app-btn type="submit" [loading]="busy() && !batch()" [disabled]="busy() || clearing()">
+        Parse upload
+      </app-btn>
+    </div>
+  </form>
+
+  @if (batch(); as current) {
+    <section class="panel gpms-card">
+      <div class="panel__head">
+        <h2 class="panel__title">
+          {{ current.source_filename || 'Batch ' + current.id }}
+          <span class="badge" [attr.data-status]="current.status">{{
+            statusLabel(current.status)
+          }}</span>
+        </h2>
+        @if (current.status !== 'APPLIED' && current.status !== 'REJECTED') {
+          <app-btn (click)="apply()" [loading]="busy()" [disabled]="clearing()">{{
+            applyLabel()
+          }}</app-btn>
+        }
+      </div>
+      @if (current.status === 'APPLYING' || (busy() && current.status !== 'APPLIED')) {
+        <div
+          class="rg-progress"
+          role="progressbar"
+          [attr.aria-valuenow]="progressPct()"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div class="rg-progress__bar" [style.width.%]="progressPct()"></div>
+        </div>
+      }
+      @if (applyResult()) {
+        <p class="rg-ok">{{ applyResult() }}</p>
+      }
+      <p>
+        As-on {{ current.as_on_date }} · {{ current.processed_count || 0 }} /
+        {{ current.row_count }} rows written · {{ current.warning_count }} issues
+        @if (current.imported_by) {
+          · {{ current.imported_by }}
+        }
+      </p>
+      @if (issues().length) {
+        <table class="rg-table">
+          <thead>
+            <tr>
+              <th>Sheet</th>
+              <th>Row</th>
+              <th>Type</th>
+              <th>Value</th>
+              <th>Official</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (issue of issues(); track issue.id) {
+              <tr>
+                <td>{{ issue.source_sheet }}</td>
+                <td>{{ issue.source_row }}</td>
+                <td>{{ issue.issue_type }}</td>
+                <td>{{ issue.raw_value }}</td>
+                <td>{{ issue.suggested_value || '—' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </section>
+  }
+
+  <section class="panel gpms-card">
+    <div class="panel__head">
+      <h2 class="panel__title">Previous imports</h2>
+    </div>
+    @if (historyLoading() && !history().length) {
+      <div class="panel__loading">
+        <app-spinner />
+        Loading imports…
+      </div>
+    } @else if (!history().length) {
+      <p class="panel__empty">No imports yet. Parse an Excel file to start the list.</p>
+    } @else {
+      <table class="rg-table rg-table--click">
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>File</th>
+            <th>As-on</th>
+            <th>Status</th>
+            <th>Rows</th>
+            <th>Written</th>
+            <th>Who</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of history(); track item.id) {
+            <tr [class.is-active]="batch()?.id === item.id" (click)="openBatch(item)">
+              <td>{{ formatWhen(item.created_date) }}</td>
+              <td>{{ item.source_filename || 'Batch ' + item.id }}</td>
+              <td>{{ item.as_on_date }}</td>
+              <td>
+                <span class="badge" [attr.data-status]="item.status">{{
+                  statusLabel(item.status)
+                }}</span>
+              </td>
+              <td>{{ item.row_count }}</td>
+              <td>{{ item.processed_count || 0 }}</td>
+              <td>{{ item.imported_by || '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  </section>
+}
+
+@if (tab() === 'analysis') {
+  <form class="form gpms-card" (ngSubmit)="$event.preventDefault()">
+    <section class="form__section">
+      <h2 class="form__section-title">Column</h2>
+      <div class="form__grid">
+        <div class="form__field">
+          <label for="cleanupColumn">Inspect this column</label>
+          <select
+            id="cleanupColumn"
+            name="cleanupColumn"
+            [(ngModel)]="columnKey"
+            (ngModelChange)="onColumnChange()"
+          >
+            <option value="">Select a column…</option>
+            @for (col of cleanupColumns(); track col.key) {
+              <option [value]="col.key">{{ col.label }}</option>
+            }
+          </select>
+          <span class="form__hint"
+            >Counts blanks, unique values, and likely spelling variants across every work.</span
+          >
+        </div>
+      </div>
+    </section>
+  </form>
+
+  @if (cleanupLoading()) {
+    <section class="panel gpms-card">
+      <div class="panel__loading">
+        <app-spinner />
+        Analysing column…
+      </div>
+    </section>
+  } @else if (profile(); as stats) {
+    <section class="stats-row">
+      <article class="stat gpms-card">
+        <span class="stat__value">{{ stats.total }}</span>
+        <span class="stat__label">Works</span>
+      </article>
+      <article class="stat gpms-card">
+        <span class="stat__value">{{ stats.filled }}</span>
+        <span class="stat__label">Filled</span>
+      </article>
+      <article class="stat gpms-card stat--warn">
+        <span class="stat__value">{{ stats.blanks }}</span>
+        <span class="stat__label">Blanks / nulls</span>
+      </article>
+      <article class="stat gpms-card">
+        <span class="stat__value">{{ stats.unique }}</span>
+        <span class="stat__label">Unique values</span>
+      </article>
+      <article class="stat gpms-card stat--warn">
+        <span class="stat__value">{{ stats.alias_groups }}</span>
+        <span class="stat__label">Alias groups</span>
+      </article>
+      <article class="stat gpms-card stat--warn">
+        <span class="stat__value">{{ stats.alias_values }}</span>
+        <span class="stat__label">Spelling variants</span>
+      </article>
+    </section>
+
+    @if (selectedColumn()?.can_merge) {
+      <section class="panel gpms-card">
+        <div class="panel__head">
+          <h2 class="panel__title">Merge values</h2>
+        </div>
+        <p class="panel__lead">
+          Change every work currently using the “from” value to the “to” value.
+          @if (selectedColumn()?.master) {
+            The target must already exist under Master Fields.
+          }
+        </p>
+        <div class="merge-grid">
+          <label>
+            From
+            <select name="mergeFrom" [(ngModel)]="mergeFrom">
+              <option [ngValue]="null" disabled>Pick a value…</option>
+              @for (row of mergeChoices(); track row.blank ? '(blank)' : row.value) {
+                <option [ngValue]="row.value">{{ row.label }} ({{ row.count }})</option>
+              }
+            </select>
+          </label>
+          <label>
+            To
+            <input
+              type="text"
+              name="mergeTo"
+              [(ngModel)]="mergeTo"
+              list="cleanup-to-values"
+              placeholder="Existing or typed value"
+            />
+            <datalist id="cleanup-to-values">
+              @for (row of mergeChoices(); track row.blank ? '(blank-to)' : row.value) {
+                <option [value]="row.value">{{ row.label }}</option>
+              }
+            </datalist>
+          </label>
+        </div>
+        @if (isAdmin) {
+          <div class="panel__actions">
+            <app-btn
+              (click)="mergeValues()"
+              [loading]="merging()"
+              [disabled]="merging() || mergeFrom === null || mergeFrom === mergeTo"
+            >
+              {{ merging() ? 'Merging…' : 'Merge Value' }}
+            </app-btn>
+          </div>
+        } @else {
+          <p class="form__hint">Only admins can merge values.</p>
+        }
+      </section>
+    } @else if (columnKey) {
+      <p class="rg-ok">This column can be inspected, but values are not merged here.</p>
+    }
+
+    <section class="panel gpms-card">
+      <div class="panel__head">
+        <h2 class="panel__title">Values</h2>
+        <div class="panel__tools">
+          <label class="inline-check">
+            <input type="checkbox" name="aliasesOnly" [(ngModel)]="aliasesOnly" />
+            Aliases &amp; blanks
+          </label>
+          <input
+            type="search"
+            name="valueSearch"
+            [(ngModel)]="valueSearch"
+            placeholder="Search values…"
+          />
+        </div>
+      </div>
+      @if (!visibleValues().length) {
+        <p class="panel__empty">No values match.</p>
+      } @else {
+        <table class="rg-table" [class.rg-table--click]="selectedColumn()?.can_merge">
+          <thead>
+            <tr>
+              <th>Value</th>
+              <th>Works</th>
+              <th>%</th>
+              @if (selectedColumn()?.can_merge) {
+                <th></th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of visibleValues(); track row.blank ? '(blank)' : row.value) {
+              <tr
+                [class.is-active]="mergeFrom !== null && mergeFrom === row.value"
+                [class.is-dupe]="row.alias"
+                [class.is-blank]="row.blank"
+                (click)="selectedColumn()?.can_merge && pickValue(row, 'from')"
+              >
+                <td [title]="aliasHint(row)">
+                  {{ row.label }}
+                  @if (row.blank) {
+                    <span class="badge" data-status="FAILED">Null</span>
+                  }
+                  @if (row.alias) {
+                    <span class="badge" data-status="APPLYING">Alias</span>
+                    <span class="alias-hint">{{ aliasHint(row) }}</span>
+                  }
+                </td>
+                <td>{{ row.count }}</td>
+                <td>{{ row.pct }}%</td>
+                @if (selectedColumn()?.can_merge) {
+                  <td>
+                    <button
+                      type="button"
+                      class="ghost"
+                      (click)="pickValue(row, 'to'); $event.stopPropagation()"
+                    >
+                      Use as to
+                    </button>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </section>
+  }
+}
+
+@if (tab() === 'cleanup') {
+  <section class="panel panel--danger gpms-card">
+    <h2 class="panel__title">Clear all current data</h2>
+    <p>
+      Removes {{ projectCount() }} work{{ projectCount() === 1 ? '' : 's' }} from Project metadata,
+      plus import batches and generated R1–R13 files. Districts, blocks, and schemes are kept.
+      This cannot be undone.
+    </p>
+    @if (!isAdmin) {
+      <p class="form__hint">Only admins can clear the register.</p>
+    } @else if (!confirmOpen()) {
+      <div class="panel__actions">
+        <app-btn variant="secondary" [disabled]="busy() || clearing()" (click)="openClear()">
+          Clear register
+        </app-btn>
+      </div>
+    } @else {
+      <label class="confirm-field">
+        Type <strong>DELETE</strong> to confirm
+        <input
+          type="text"
+          name="confirm"
+          [(ngModel)]="confirmText"
+          autocomplete="off"
+          [disabled]="clearing()"
+        />
+      </label>
+      <div class="panel__actions">
+        <app-btn variant="ghost" (click)="cancelClear()" [disabled]="clearing()">Cancel</app-btn>
+        <app-btn
+          (click)="clearRegister()"
+          [loading]="clearing()"
+          [disabled]="clearing() || confirmText.trim().toUpperCase() !== 'DELETE'"
+        >
+          {{ clearing() ? 'Clearing…' : 'Remove all current data' }}
+        </app-btn>
+      </div>
+    }
+  </section>
+}
+
+@if (tab() === 'fields') {
+  <app-reports-names />
+}
+
+@if (tab() === 'activity') {
+  <app-reports-activity />
+}

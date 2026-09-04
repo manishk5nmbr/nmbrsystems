@@ -11,30 +11,32 @@
       </svg>
     </div>
     <div class="gpms-sidebar__brand-text">
-      <span class="gpms-sidebar__brand-title">BMSICL GPMS</span>
-      <span class="gpms-sidebar__brand-sub">Project Management</span>
+      <span class="gpms-sidebar__brand-title">{{ layout.brandTitle() }}</span>
+      <span class="gpms-sidebar__brand-sub">{{ layout.brandSub() }}</span>
     </div>
   </button>
 
   <div class="gpms-sidebar__nav-scroll">
     @if (layout.desktopCollapsed()) {
       <nav class="gpms-sidebar__nav gpms-sidebar__nav--rail">
-        @for (item of layout.navItems; track item.route) {
+        @for (item of railItems(); track navTrack(item)) {
           <a
             class="gpms-sidebar__rail-link"
             [routerLink]="item.route"
             routerLinkActive="gpms-sidebar__rail-link--active"
-            [routerLinkActiveOptions]="{ exact: item.route === '/dashboard' }"
+            [routerLinkActiveOptions]="{ exact: isExactRoute(item.route) }"
             [title]="item.label"
             (click)="closeOnNavigate()"
           >
-            <span class="gpms-sidebar__icon" [attr.data-icon]="item.icon"></span>
+            <svg class="gpms-sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path [attr.d]="iconPath(item.icon)" />
+            </svg>
           </a>
         }
       </nav>
     } @else {
       <nav class="gpms-sidebar__nav">
-        @for (section of navGroups; track section.group) {
+        @for (section of navGroups(); track section.group) {
           <div class="gpms-sidebar__group" [class.gpms-sidebar__group--open]="layout.expandedGroups()[section.group]">
             <button
               type="button"
@@ -48,18 +50,61 @@
 
             @if (layout.expandedGroups()[section.group]) {
               <ul class="gpms-sidebar__submenu">
-                @for (item of section.items; track item.route) {
+                @for (item of section.items; track navTrack(item)) {
                   <li>
-                    <a
-                      class="gpms-sidebar__link"
-                      [routerLink]="item.route"
-                      routerLinkActive="gpms-sidebar__link--active"
-                      [routerLinkActiveOptions]="{ exact: item.route === '/dashboard' }"
-                      (click)="closeOnNavigate()"
-                    >
-                      <span class="gpms-sidebar__icon" [attr.data-icon]="item.icon"></span>
-                      <span class="gpms-sidebar__link-label">{{ item.label }}</span>
-                    </a>
+                    @if (item.children?.length) {
+                      <div
+                        class="gpms-sidebar__nest"
+                        [class.gpms-sidebar__nest--open]="isNestedOpen(item)"
+                        [class.gpms-sidebar__nest--active]="nestedHasActive(item)"
+                      >
+                        <button
+                          type="button"
+                          class="gpms-sidebar__link gpms-sidebar__nest-btn"
+                          [class.gpms-sidebar__link--active]="nestedHasActive(item) && !isNestedOpen(item)"
+                          [attr.aria-expanded]="isNestedOpen(item)"
+                          (click)="onNestedToggle(item, $event)"
+                        >
+                          <svg class="gpms-sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path [attr.d]="iconPath(item.icon)" />
+                          </svg>
+                          <span class="gpms-sidebar__link-label">{{ item.label }}</span>
+                          <span class="gpms-sidebar__nest-chevron" aria-hidden="true"></span>
+                        </button>
+                        @if (isNestedOpen(item)) {
+                          <ul class="gpms-sidebar__nested">
+                            @for (child of item.children; track navTrack(child)) {
+                              <li>
+                                <a
+                                  class="gpms-sidebar__link gpms-sidebar__link--nested"
+                                  [routerLink]="child.route"
+                                  routerLinkActive="gpms-sidebar__link--active"
+                                  (click)="closeOnNavigate()"
+                                >
+                                  <svg class="gpms-sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path [attr.d]="iconPath(child.icon)" />
+                                  </svg>
+                                  <span class="gpms-sidebar__link-label">{{ child.label }}</span>
+                                </a>
+                              </li>
+                            }
+                          </ul>
+                        }
+                      </div>
+                    } @else {
+                      <a
+                        class="gpms-sidebar__link"
+                        [routerLink]="item.route"
+                        routerLinkActive="gpms-sidebar__link--active"
+                        [routerLinkActiveOptions]="{ exact: isExactRoute(item.route) }"
+                        (click)="closeOnNavigate()"
+                      >
+                        <svg class="gpms-sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+                          <path [attr.d]="iconPath(item.icon)" />
+                        </svg>
+                        <span class="gpms-sidebar__link-label">{{ item.label }}</span>
+                      </a>
+                    }
                   </li>
                 }
               </ul>
@@ -69,4 +114,22 @@
       </nav>
     }
   </div>
+
+  @if (!layout.desktopCollapsed() && otherItems().length) {
+    <div class="gpms-sidebar__footer">
+      <p class="gpms-sidebar__footer-label">Other systems</p>
+      @for (item of otherItems(); track navTrack(item)) {
+        <a
+          class="gpms-sidebar__switch"
+          [routerLink]="item.route"
+          (click)="closeOnNavigate()"
+        >
+          <svg class="gpms-sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path [attr.d]="iconPath(item.icon)" />
+          </svg>
+          <span>{{ item.label }}</span>
+        </a>
+      }
+    </div>
+  }
 </aside>

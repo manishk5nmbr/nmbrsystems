@@ -7,21 +7,25 @@
         </svg>
       </div>
 
-      <h1 class="login-page__brand-title">BMSICL GPMS</h1>
-      <p class="login-page__brand-sub">Government Project Management System</p>
+      <h1 class="login-page__brand-title">BMSICL HIOMS</h1>
+      <p class="login-page__brand-sub">Health Infrastructure Online Monitoring System</p>
 
       <ul class="login-page__features">
         <li>
           <span class="login-page__feature-icon" aria-hidden="true">&#10003;</span>
-          Track projects from registration to completion
+          Master Data For all In Tender, Active (Running) and DLP Projects.
         </li>
         <li>
           <span class="login-page__feature-icon" aria-hidden="true">&#10003;</span>
-          Manage BOQs, approvals, agreements and billing
+          Latest Status of the Projects.
         </li>
         <li>
           <span class="login-page__feature-icon" aria-hidden="true">&#10003;</span>
-          Monitor execution progress and field reports
+          Progress Reports with Latest Images of the Projects.
+        </li>
+        <li>
+          <span class="login-page__feature-icon" aria-hidden="true">&#10003;</span>
+          Summary Reports.
         </li>
       </ul>
     </div>
@@ -45,7 +49,7 @@
               type="email"
               [(ngModel)]="email"
               name="email"
-              placeholder="you@bmsicl.org"
+              placeholder="you@example.com"
               autocomplete="email"
               required
             />
@@ -62,9 +66,9 @@
               [type]="showPassword ? 'text' : 'password'"
               [(ngModel)]="password"
               name="password"
-              placeholder="Enter your password"
+              [placeholder]="isLocal ? 'Optional on local' : 'Enter your password'"
               autocomplete="current-password"
-              required
+              [required]="!isLocal"
             />
             <button
               type="button"

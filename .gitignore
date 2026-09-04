@@ -115,6 +115,9 @@ nodes/
 datasets/
 #*.csv
 reports/
+# Official Excel extracts for report_gen (otherwise hidden by reports/)
+!report-gen/docs/reports/
+!report-gen/docs/reports/**
 
 ##############################
 ## Python & Django
@@ -129,6 +132,7 @@ venv_wp/
 venv*/
 staticfiles/
 temp_media/
+backend-bmsicl-software/media/
 
 ##############################
 ## Firebase

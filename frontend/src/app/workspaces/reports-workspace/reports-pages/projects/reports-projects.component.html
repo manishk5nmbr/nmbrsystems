@@ -1,0 +1,505 @@
+<app-reports-data-tabs />
+<div class="workbook">
+  <header class="toolbar">
+    <div class="toolbar__title">
+      <h1>{{ sheetTitle }}</h1>
+      @if (focusId) {
+        <p>Opened from a report · use Edit to change this work</p>
+      } @else {
+        <p>Search the register · use Edit to change a work · filter from any column</p>
+      }
+    </div>
+    <label class="toolbar__search" [class.toolbar__search--on]="!!q">
+      <span class="gpms-sr-only">Search project metadata</span>
+      <input
+        type="search"
+        name="q"
+        [(ngModel)]="searchInput"
+        (ngModelChange)="onSearchInput()"
+        (keydown.enter)="commitSearch()"
+        placeholder="Search all columns…"
+        autocomplete="off"
+      />
+    </label>
+    <div class="toolbar__meta">
+      <span class="pill">{{ rangeLabel }}</span>
+      @if (focusId) {
+        <span class="pill pill--accent">Opened record</span>
+        <app-btn size="sm" (click)="downloadFiltered()" [loading]="exporting()">
+          {{ exporting() ? 'Preparing Excel…' : 'Download Filtered Excel' }}
+        </app-btn>
+        <button type="button" class="ghost" (click)="clearAll()">Show full register</button>
+      } @else if (filterCount) {
+        <span class="pill pill--accent"
+          >{{ filterCount }} filter{{ filterCount === 1 ? '' : 's' }}</span
+        >
+        <app-btn size="sm" (click)="downloadFiltered()" [loading]="exporting()">
+          {{ exporting() ? 'Preparing Excel…' : 'Download Filtered Excel' }}
+        </app-btn>
+        <button type="button" class="ghost" (click)="clearAll()">Clear all</button>
+      }
+      <span [title]="isAdmin ? 'Add one work to Project metadata' : 'Only admins can add a project'">
+        <app-btn size="sm" [disabled]="!isAdmin" (click)="openCreate()">Add project</app-btn>
+      </span>
+    </div>
+  </header>
+
+  <div class="chip-row" role="group" aria-label="Districts">
+    <button
+      type="button"
+      class="chip"
+      [class.chip--active]="!district"
+      [attr.aria-pressed]="!district"
+      (click)="toggleDistrict('')"
+    >
+      All districts
+      <span class="chip__count">{{ districtTotal }}</span>
+    </button>
+    @for (item of districts(); track item.name) {
+      <button
+        type="button"
+        class="chip"
+        [class.chip--active]="isDistrictChipActive(item.name)"
+        [attr.aria-pressed]="isDistrictChipActive(item.name)"
+        (click)="toggleDistrict(item.name)"
+      >
+        {{ item.name }}
+        <span class="chip__count">{{ item.count }}</span>
+      </button>
+    }
+  </div>
+
+  <div class="sheet-scroll">
+    @if (loading()) {
+      <div class="sheet-loading">
+        <app-spinner />
+        Loading register…
+      </div>
+    }
+    <table class="sheet">
+      <thead>
+        <tr>
+          @for (col of columns; track col.key) {
+            <th
+              [class.wrap]="col.wrap"
+              [class.center]="col.align === 'center'"
+              [class.col-filtered]="isFiltered(col.key)"
+              [class.col-sorted]="sort === col.key"
+            >
+              <div class="sheet-head">
+                <button
+                  type="button"
+                  class="sheet-head__label"
+                  (click)="
+                    col.filter &&
+                      sortBy(col.key, sort === col.key && dir === 'asc' ? 'desc' : 'asc')
+                  "
+                >
+                  {{ col.label }}
+                  @if (col.key === 'physical_pct' || col.key === 'financial_pct') {
+                    <span class="col-hint" title="Taken from the latest progression report">*</span>
+                  }
+                  @if (sort === col.key) {
+                    <span class="sort-mark">{{ dir === 'asc' ? '↑' : '↓' }}</span>
+                  }
+                </button>
+                @if (col.filter) {
+                  <button
+                    type="button"
+                    class="sheet-filter"
+                    [class.sheet-filter--on]="isFiltered(col.key)"
+                    [attr.aria-label]="'Filter ' + col.label"
+                    (click)="toggleFilter(col.key, $event)"
+                  >
+                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                      <path fill="currentColor" d="M2 3h12L9.5 8.2V13l-3 1.5V8.2L2 3Z" />
+                    </svg>
+                  </button>
+                }
+              </div>
+            </th>
+          }
+          <th class="open-col">Edit</th>
+        </tr>
+      </thead>
+      <tbody>
+        @if (!rows().length) {
+          <tr>
+            <td class="sheet-empty" [attr.colspan]="columns.length + 1">
+              {{
+                loading()
+                  ? 'Loading register…'
+                  : focusId
+                    ? 'This work was not found in Project metadata.'
+                    : q
+                      ? 'No records match this search.'
+                      : 'No records match this sheet.'
+              }}
+            </td>
+          </tr>
+        } @else {
+          @for (row of rows(); track row.id) {
+            <tr
+              class="sheet-row"
+              [class.row-active]="isRowSelected(row)"
+              [class.row-expanded]="isExpanded(row)"
+              title="Expand reports · double-click to edit"
+              (dblclick)="openRecord(row, $event)"
+            >
+              @for (col of columns; track col.key) {
+                <td
+                  [class.wrap]="col.wrap"
+                  [class.center]="col.align === 'center'"
+                  [class.sticky]="col.key === 'sl_no'"
+                  [class.col-filtered]="isFiltered(col.key)"
+                  [class.selected]="isSelected(row, col)"
+                  (click)="selectCell(row, col, $event)"
+                >
+                  @if (col.key === 'sl_no') {
+                    <button
+                      type="button"
+                      class="expand-toggle"
+                      [class.expand-toggle--open]="isExpanded(row)"
+                      [attr.aria-expanded]="isExpanded(row)"
+                      [attr.aria-label]="
+                        isExpanded(row) ? 'Hide reports' : 'Show reports'
+                      "
+                      (click)="toggleExpand(row, $event)"
+                    >
+                      <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+                        <path fill="currentColor" d="M3 2.2 9 6 3 9.8V2.2Z" />
+                      </svg>
+                    </button>
+                    {{ cell(row, col.key) }}
+                  } @else if (col.key === 'physical_pct' || col.key === 'financial_pct') {
+                    <span class="pct" title="Cumulative value from the latest progression report">
+                      <span class="pct__track">
+                        <span class="pct__fill" [style.width]="pctWidth(row, col.key)"></span>
+                      </span>
+                      <span class="pct__label">{{ cell(row, col.key) || '—' }}</span>
+                    </span>
+                  } @else if (col.key === 'fund' && cell(row, col.key)) {
+                    <span class="tag">{{ cell(row, col.key) }}</span>
+                  } @else if (col.kind === 'file') {
+                    @if (row.loa_issued_file_url) {
+                      <a
+                        class="file-link"
+                        [href]="row.loa_issued_file_url"
+                        target="_blank"
+                        rel="noopener"
+                        (click)="$event.stopPropagation()"
+                        >{{ cell(row, col.key) || 'Open file' }}</a
+                      >
+                    } @else {
+                      —
+                    }
+                  } @else {
+                    @if (col.wrap) {
+                      <span
+                        class="clamp"
+                        [class.clamp--open]="isSelected(row, col)"
+                        [title]="'' + (cell(row, col.key) || '')"
+                        >{{ cell(row, col.key) }}</span
+                      >
+                    } @else {
+                      {{ cell(row, col.key) }}
+                    }
+                  }
+                </td>
+              }
+              <td class="open-col">
+                <button type="button" class="open-row" (click)="openRecord(row, $event)">
+                  Edit
+                </button>
+              </td>
+            </tr>
+            @if (isExpanded(row)) {
+              <tr class="sheet-nested">
+                <td [attr.colspan]="columns.length + 1" (click)="$event.stopPropagation()">
+                  <div class="nested-stack">
+                    <app-project-progressions
+                      layout="nested"
+                      [projectId]="row.id"
+                      (changed)="refreshRow(row)"
+                    />
+                    <app-project-financial-reports
+                      layout="nested"
+                      [projectId]="row.id"
+                      (changed)="refreshRow(row)"
+                    />
+                    <app-project-financial-forecasts
+                      layout="nested"
+                      [projectId]="row.id"
+                      (changed)="refreshRow(row)"
+                    />
+                  </div>
+                </td>
+              </tr>
+            }
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (openFilter; as key) {
+    <div
+      class="filter-menu"
+      [style.top.px]="filterPos.top"
+      [style.left.px]="filterPos.left"
+      (click)="keepFilterOpen($event)"
+    >
+      <div class="filter-menu__section">
+        <button type="button" (click)="sortBy(key, 'asc')">
+          <span>A → Z</span> Sort ascending
+        </button>
+        <button type="button" (click)="sortBy(key, 'desc')">
+          <span>Z → A</span> Sort descending
+        </button>
+      </div>
+      <div class="filter-menu__search">
+        <input type="search" [(ngModel)]="filterSearch" placeholder="Search values…" />
+        @if (matchingCount(key); as matchCount) {
+          <button type="button" class="matching" (click)="selectMatching(key)">
+            Select matching ({{ matchCount }})
+          </button>
+        }
+      </div>
+      <div class="filter-menu__list" role="listbox" aria-multiselectable="true">
+        <button type="button" class="all" (click)="applyColumnFilter(key, null)">Show all</button>
+        @for (value of facetOptions(key); track value === '' ? '(blank)' : value) {
+          <button
+            type="button"
+            class="clip"
+            role="option"
+            [attr.aria-selected]="isFilterValueActive(key, value)"
+            [class.active]="isFilterValueActive(key, value)"
+            [title]="facetLabel(value)"
+            (click)="toggleColumnFilter(key, value)"
+          >
+            <span class="check" [class.check--on]="isFilterValueActive(key, value)"></span>
+            {{ facetLabel(value) }}
+          </button>
+        }
+      </div>
+    </div>
+  }
+
+  <footer class="status-bar">
+    <div class="status-bar__nav">
+      <button type="button" (click)="prevPage()" [disabled]="page <= 1" aria-label="Previous page">
+        ‹
+      </button>
+      <label>
+        Page
+        <input
+          type="number"
+          min="1"
+          [max]="pageCount"
+          [(ngModel)]="pageInput"
+          (keydown.enter)="goToPage()"
+          (blur)="goToPage()"
+        />
+        <span>/ {{ pageCount }}</span>
+      </label>
+      <button
+        type="button"
+        (click)="nextPage()"
+        [disabled]="page >= pageCount"
+        aria-label="Next page"
+      >
+        ›
+      </button>
+    </div>
+    <span class="status-bar__hint"
+      >{{ pageSize }} rows per page · Edit opens the master record</span
+    >
+  </footer>
+</div>
+
+@if (createOpen()) {
+  <div class="edit-modal" (click)="closeCreate()">
+    <div
+      class="edit-modal__panel"
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-labelledby]="'create-record-title'"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="edit-modal__head">
+        <div>
+          <p class="edit-modal__kicker">Project metadata</p>
+          <h2 id="create-record-title">Add project</h2>
+        </div>
+        <button
+          type="button"
+          class="edit-modal__close"
+          (click)="closeCreate()"
+          [disabled]="creating()"
+        >
+          Close
+        </button>
+      </header>
+
+      @if (createError) {
+        <p class="edit-modal__error">{{ createError }}</p>
+      }
+
+      <div class="edit-modal__body">
+        <p class="edit-form__meta edit-form__meta--lead">
+          Adds one work to the register. District and project name are required.
+        </p>
+        <app-project-metadata-fields
+          mode="create"
+          [draft]="createDraft"
+          [districts]="districts()"
+          prefix="create-"
+          [pendingFileName]="createLoaFile?.name || ''"
+          (loaFile)="onCreateLoaFile($event)"
+        />
+      </div>
+
+      <footer class="edit-modal__foot">
+        <app-btn variant="ghost" (click)="closeCreate()" [disabled]="creating()">Cancel</app-btn>
+        <app-btn (click)="saveCreate()" [loading]="creating()" [disabled]="creating()">
+          {{ creating() ? 'Adding…' : 'Add project' }}
+        </app-btn>
+      </footer>
+    </div>
+  </div>
+}
+
+@if (editOpen()) {
+  <div class="edit-modal" (click)="closeEdit()">
+    <div
+      class="edit-modal__panel"
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-labelledby]="'edit-record-title'"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="edit-modal__head">
+        <div>
+          <p class="edit-modal__kicker">Project metadata</p>
+          <h2 id="edit-record-title">{{ editProject()?.project_name || 'Edit work' }}</h2>
+        </div>
+        <button
+          type="button"
+          class="edit-modal__close"
+          (click)="closeEdit()"
+          [disabled]="editSaving()"
+        >
+          Close
+        </button>
+      </header>
+
+      <div class="edit-modal__tabs" role="tablist" aria-label="Edit sections">
+        <button
+          type="button"
+          role="tab"
+          class="edit-modal__tab"
+          [class.edit-modal__tab--on]="editTab === 'metadata'"
+          [attr.aria-selected]="editTab === 'metadata'"
+          (click)="editTab = 'metadata'"
+        >
+          Project metadata
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="edit-modal__tab"
+          [class.edit-modal__tab--on]="editTab === 'progress'"
+          [attr.aria-selected]="editTab === 'progress'"
+          (click)="editTab = 'progress'"
+        >
+          Progress Reports
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="edit-modal__tab"
+          [class.edit-modal__tab--on]="editTab === 'financial'"
+          [attr.aria-selected]="editTab === 'financial'"
+          (click)="editTab = 'financial'"
+        >
+          Finances
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="edit-modal__tab"
+          [class.edit-modal__tab--on]="editTab === 'activity'"
+          [attr.aria-selected]="editTab === 'activity'"
+          (click)="editTab = 'activity'"
+        >
+          Activity
+        </button>
+      </div>
+
+      @if (editError) {
+        <p class="edit-modal__error">{{ editError }}</p>
+      }
+
+      <div class="edit-modal__body">
+        @if (editProject()) {
+          <div [hidden]="editTab !== 'metadata'">
+            <app-project-metadata-fields
+              mode="edit"
+              [draft]="editDraft"
+              [disabled]="!isAdmin || editSaving()"
+              prefix="edit-"
+              [loaFileName]="editProject()?.loa_issued_file || ''"
+              [loaFileUrl]="loaFileUrl(editProject())"
+              [pendingFileName]="editLoaFile?.name || ''"
+              [loaRemoved]="editLoaRemove"
+              (loaFile)="onEditLoaPicked($event)"
+              (loaRemove)="clearEditLoaFile()"
+            />
+            <p class="edit-form__meta">
+              Created {{ editProject()?.created_date || '—' }} · Updated
+              {{ editProject()?.updated_date || '—' }}
+              @if (!isAdmin) {
+                · Only admins can change project metadata
+              }
+            </p>
+          </div>
+          <div [hidden]="editTab !== 'progress'">
+            <app-project-progressions
+              layout="panel"
+              [projectId]="editProject()?.id ?? null"
+              (changed)="editProject() && refreshRow(editProject()!)"
+            />
+          </div>
+          <div class="finance-stack" [hidden]="editTab !== 'financial'">
+            <app-project-financial-reports
+              layout="panel"
+              [projectId]="editProject()?.id ?? null"
+              (changed)="editProject() && refreshRow(editProject()!)"
+            />
+            <app-project-financial-forecasts
+              layout="panel"
+              [projectId]="editProject()?.id ?? null"
+              (changed)="editProject() && refreshRow(editProject()!)"
+            />
+          </div>
+          <div [hidden]="editTab !== 'activity'">
+            <app-project-activity-log [projectId]="editProject()?.id ?? null" />
+          </div>
+        }
+      </div>
+
+      <footer class="edit-modal__foot">
+        <app-btn variant="ghost" (click)="closeEdit()" [disabled]="editSaving()">Cancel</app-btn>
+        @if (isAdmin && editTab === 'metadata') {
+          <app-btn
+            (click)="saveEdit()"
+            [loading]="editSaving()"
+            [disabled]="editSaving() || !editProject()"
+          >
+            {{ editSaving() ? 'Saving…' : 'Save changes' }}
+          </app-btn>
+        }
+      </footer>
+    </div>
+  </div>
+}

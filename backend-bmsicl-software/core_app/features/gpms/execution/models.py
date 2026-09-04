@@ -146,6 +146,12 @@ class ProgressUpdateAdmin(BaseAdmin):
     list_filter = ["status", "project"]
 
 
+@admin.register(ProgressImage)
+class ProgressImageAdmin(BaseAdmin):
+    list_display = ["id", "progress_update", "file_name", "uploaded_at"]
+    search_fields = ["file_name", "s3_key"]
+
+
 @admin.register(ProjectMilestone)
 class ProjectMilestoneAdmin(BaseAdmin):
     list_filter = ["status", "project"]

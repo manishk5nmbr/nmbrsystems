@@ -23,10 +23,10 @@
 
 .internal-admin__content {
   flex: 1;
-  padding: 1.25rem;
-  max-width: var(--gpms-content-max);
+  padding: 1rem 1.15rem 1.25rem;
+  max-width: none;
   width: 100%;
-  margin: 0 auto;
+  min-width: 0;
 }
 
 @media (min-width: 768px) {
@@ -42,5 +42,25 @@
 @media (min-width: 1024px) {
   .internal-admin__content {
     padding: 1.5rem 1.75rem;
+  }
+}
+
+@media print {
+  .internal-admin__backdrop,
+  app-gpms-sidebar,
+  app-navbar {
+    display: none !important;
+  }
+
+  .internal-admin,
+  .internal-admin__main,
+  .internal-admin__content {
+    display: block;
+    height: auto !important;
+    min-height: 0;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible;
+    background: #fff;
   }
 }
