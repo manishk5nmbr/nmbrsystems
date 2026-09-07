@@ -22,6 +22,7 @@ export interface ReportStatusStat {
   held: number;
   blank: number;
   unknowns?: number;
+  land_issue?: number;
 }
 
 export interface ReportStats {
@@ -219,6 +220,7 @@ export interface DistrictSummaryRow {
   tender: number;
   held: number;
   unknowns?: number;
+  land_issue?: number;
   aa_cr: string;
 }
 
@@ -251,6 +253,32 @@ export interface ImportIssue {
   severity: string;
   suggested_value: string;
   resolved_value: string;
+  will_import: boolean;
+}
+
+export interface ImportIssueRow {
+  source_sheet: string;
+  source_row: number | null;
+  will_import: boolean;
+  issue_types: string[];
+  district: string;
+  block: string;
+  location: string;
+  project_name: string;
+  fund: string;
+  aa_amount: string;
+  agency: string;
+  agreement_amount: string;
+  status: string;
+}
+
+export interface IngestPreview {
+  batch?: ImportBatch;
+  issues?: ImportIssue[];
+  issue_rows?: ImportIssueRow[];
+  will_import?: number;
+  will_skip?: number;
+  message?: string;
 }
 
 export interface ImportBatch {
@@ -721,6 +749,14 @@ export class ReportsApiService {
     });
   }
 
+  deleteProject(id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/projects/${id}/delete/`,
+      { confirm: 'DELETE' },
+      { withCredentials: true },
+    );
+  }
+
   uploadLoaFile(projectId: number, file: File) {
     const body = new FormData();
     body.append('file', file);
@@ -816,25 +852,16 @@ export class ReportsApiService {
   }
 
   ingestBatch(id: number) {
-    return this.http.get<{ batch: ImportBatch; issues: ImportIssue[] }>(
-      `${this.apiUrl}/ingest/${id}/`,
-      { withCredentials: true },
-    );
+    return this.http.get<IngestPreview>(`${this.apiUrl}/ingest/${id}/`, {
+      withCredentials: true,
+    });
   }
 
   upload(file: File, asOnDate: string) {
     const body = new FormData();
     body.append('file', file);
     body.append('as_on_date', asOnDate);
-    return this.http.post<{
-      message: string;
-      batch?: ImportBatch;
-      issues?: ImportIssue[];
-    }>(
-      `${this.apiUrl}/ingest/`,
-      body,
-      { withCredentials: true },
-    );
+    return this.http.post<IngestPreview>(`${this.apiUrl}/ingest/`, body, { withCredentials: true });
   }
 
   apply(batchId: number) {
@@ -860,6 +887,7 @@ export class ReportsApiService {
       batches: number;
       runs: number;
       events: number;
+      unused_masters?: Record<string, number>;
     }>(`${this.apiUrl}/ingest/clear/`, { confirm: 'DELETE' }, { withCredentials: true });
   }
 
@@ -1006,6 +1034,12 @@ export class ReportsApiService {
     });
   }
 
+  officialGeo() {
+    return this.http.get<OfficialGeo>(`${this.apiUrl}/names/official-geo/`, {
+      withCredentials: true,
+    });
+  }
+
   saveName(kind: string, payload: Record<string, string | number | null>) {
     return this.http.post<{ item: NameRow }>(`${this.apiUrl}/names/${kind}/`, payload, {
       withCredentials: true,
@@ -1017,6 +1051,43 @@ export class ReportsApiService {
       withCredentials: true,
     });
   }
+
+  deleteName(kind: string, id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/names/${kind}/${id}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  deleteUnusedNames(kind: string, payload: { confirm: string; district_id?: number | null }) {
+    return this.http.post<{ message: string; deleted: number; ids: number[] }>(
+      `${this.apiUrl}/names/${kind}/delete-unused/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+}
+
+export interface OfficialMatch {
+  ok: boolean;
+  issue: string;
+  stored: string;
+  stored_district: string;
+  suggested: string;
+  suggested_district: string;
+  note: string;
+}
+
+export interface OfficialGeoPlace {
+  district: string;
+  name: string;
+}
+
+export interface OfficialGeo {
+  district_aliases: Record<string, string>;
+  constituencies: OfficialGeoPlace[];
+  blocks: OfficialGeoPlace[];
 }
 
 export interface NameRow {
@@ -1030,6 +1101,8 @@ export interface NameRow {
   district_id?: number;
   major_project_class?: string;
   projects: number;
+  seeded?: boolean;
+  official?: OfficialMatch;
 }
 
 export function localIsoDate(value = new Date()): string {

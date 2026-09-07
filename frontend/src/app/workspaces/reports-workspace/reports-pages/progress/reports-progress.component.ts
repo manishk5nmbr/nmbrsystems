@@ -42,28 +42,28 @@ export class ReportsProgressComponent implements OnInit {
       {
         label: 'Projects updated',
         value: selected?.projects ?? 0,
-        hint: 'Distinct works that received a progression report in this month.',
+        hint: 'Distinct projects that received a progression report in this month.',
       },
       {
         label: 'Reports filed',
         value: selected?.reports ?? 0,
-        hint: 'Total progression reports dated in this month.\nA work can have one report per date.',
+        hint: 'Total progression reports dated in this month.\nA project can have one report per date.',
       },
       {
         label: 'Register coverage',
         value: `${selected?.coverage ?? 0}%`,
-        hint: 'Share of all works in Project metadata that have a report this month.',
+        hint: 'Share of all projects in Project metadata that have a report this month.',
       },
       {
         label: 'In progress, no report',
         value: selected?.in_progress_missing ?? 0,
-        hint: `${selected?.in_progress_updated ?? 0} of ${selected?.in_progress ?? 0} in-progress works were updated this month.`,
+        hint: `${selected?.in_progress_updated ?? 0} of ${selected?.in_progress ?? 0} in-progress projects were updated this month.`,
         tone: 'hold',
       },
       {
         label: 'Never updated',
         value: totals?.never_updated ?? 0,
-        hint: 'Works in Project metadata that still have no progression report at all.',
+        hint: 'Projects in Project metadata that still have no progression report at all.',
         tone: 'wait',
       },
     ];

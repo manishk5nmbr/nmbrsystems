@@ -222,11 +222,44 @@ app-reports-data-tabs {
 
 .edit-modal__foot {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 0.65rem;
   padding: 0.85rem 1.15rem 1rem;
   border-top: 1px solid var(--sheet-line, #eceef2);
   background: var(--sheet-head, #f6f7fb);
+}
+
+.edit-modal__foot-main {
+  display: flex;
+  gap: 0.65rem;
+  margin-left: auto;
+}
+
+.edit-modal__danger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.edit-modal__confirm {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--gpms-text-muted);
+
+  input {
+    width: 8.5rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--gpms-border-strong, #d0d5dd);
+    border-radius: var(--gpms-radius);
+    font: inherit;
+    font-weight: 500;
+  }
 }
 
 @media (min-width: 720px) {

@@ -1,4 +1,4 @@
-import { NavItem } from '../../gpms-workspace/gpms-models/project.model';
+import { NavItem } from '../../../shared/nav-item';
 
 export const REPORT_EXTRACTS = [
   { code: 'R1', label: 'R1 · Major projects' },

@@ -333,8 +333,10 @@ def _clip(value, limit):
 def merge_column(column_key, from_value, to_value, user=None):
     from .activity import record_activity
     from .models import ActivitySource
-    from .services import (CR_TO_RUPEES, find_agency, find_block,
-                           find_constituency, resolve_district, resolve_scheme)
+    from .services import (CR_TO_RUPEES, get_or_create_block,
+                           get_or_create_constituency, get_or_create_district,
+                           get_or_create_scheme, resolve_agency,
+                           retain_geo_names)
     from .views import FUND_LABELS
     from .views import parse_number as parse_amt
 
@@ -349,81 +351,51 @@ def merge_column(column_key, from_value, to_value, user=None):
         raise ValueError("Choose two different values to merge.")
     ids = _matching_ids(column_key, source)
     if not ids:
-        raise ValueError("No works currently have that value.")
+        raise ValueError("No projects currently have that value.")
 
     with transaction.atomic():
         qs = Project.objects.filter(id__in=ids)
         if column_key == "district":
-            district = resolve_district(target, target) if target else None
-            if target and district is None:
-                raise ValueError("Unknown district. Add it under Master Fields first.")
-            qs.update(district=district)
-            if district:
-                Project.objects.filter(id__in=ids).exclude(
-                    constituency__district_id=district.id
-                ).update(constituency=None)
-                Project.objects.filter(id__in=ids).exclude(
-                    block__district_id=district.id
-                ).update(block=None)
-            else:
-                qs.update(constituency=None, block=None)
+            district = get_or_create_district(target, target) if target else None
+            for project in qs.select_related("constituency", "block"):
+                project.district = district
+                retain_geo_names(project, district)
+                project.save(
+                    update_fields=["district", "constituency", "block", "updated_date"]
+                )
         elif column_key == "constituency":
             for project in qs.select_related("district"):
                 if not target:
                     project.constituency = None
                 elif not project.district:
-                    raise ValueError("Set the district first on those works.")
+                    raise ValueError("Set the district first on those projects.")
                 else:
-                    hit = find_constituency(project.district, target[:255])
-                    if hit is None:
-                        raise ValueError(
-                            "Unknown Vidhan Sabha. Add it under Master Fields first."
-                        )
-                    project.constituency = hit
+                    project.constituency = get_or_create_constituency(
+                        project.district, target[:255]
+                    )
                 project.save(update_fields=["constituency", "updated_date"])
         elif column_key == "block":
             for project in qs.select_related("district"):
                 if not target:
                     project.block = None
                 elif not project.district:
-                    raise ValueError("Set the district first on those works.")
+                    raise ValueError("Set the district first on those projects.")
                 else:
-                    hit = find_block(project.district, target[:255])
-                    if hit is None:
-                        raise ValueError(
-                            "Unknown block. Add it under Master Fields first."
-                        )
-                    project.block = hit
+                    project.block = get_or_create_block(project.district, target[:255])
                 project.save(update_fields=["block", "updated_date"])
         elif column_key == "fund":
-            scheme = resolve_scheme(target) if target else None
+            scheme = get_or_create_scheme(target) if target else None
             if target and scheme is None:
                 for code, label in FUND_LABELS.items():
                     if label.lower() == target.lower():
-                        scheme = Scheme.objects.filter(code=code).first()
+                        scheme = get_or_create_scheme(code)
                         break
-            if target and scheme is None:
-                raise ValueError(
-                    "Unknown source of fund. Add the scheme under Master Fields first."
-                )
             qs.update(scheme=scheme)
         elif column_key == "scheme":
-            scheme = (
-                Scheme.objects.filter(code__iexact=target).first() if target else None
-            )
-            if target and scheme is None:
-                raise ValueError(
-                    "Unknown scheme code. Add it under Master Fields first."
-                )
+            scheme = get_or_create_scheme(target) if target else None
             qs.update(scheme=scheme)
         elif column_key == "agency":
-            agency = None
-            if target:
-                agency = find_agency(target)
-                if agency is None:
-                    raise ValueError(
-                        "Unknown agency. Add it under Master Fields first."
-                    )
+            agency = resolve_agency(target) if target else None
             Contract.objects.filter(project_id__in=ids, is_active=True).update(
                 agency=agency
             )
@@ -446,8 +418,10 @@ def merge_column(column_key, from_value, to_value, user=None):
             if target and facility is None:
                 facility = FacilityType.objects.filter(code__iexact=target).first()
             if target and facility is None:
-                raise ValueError(
-                    "Unknown facility type. Add it under Master Fields first."
+                code = re.sub(r"[^A-Za-z0-9]+", "-", target).strip("-").upper()[:40]
+                facility, _created = FacilityType.objects.get_or_create(
+                    code=code or "UNKNOWN",
+                    defaults={"name_en": target[:120]},
                 )
             qs.update(facility_type=facility)
         elif column_key == "status_label":
@@ -460,7 +434,7 @@ def merge_column(column_key, from_value, to_value, user=None):
         elif column_key == "project_letter_num":
             if target and len(ids) > 1:
                 raise ValueError(
-                    "Project Letter No. must stay unique. Merge one work at a time."
+                    "Project Letter No. must stay unique. Merge one project at a time."
                 )
             if (
                 target
@@ -546,4 +520,6 @@ def merge_message(result):
     source = result["from"] or "(Blank)"
     target = result["to"] or "(Blank)"
     n = result["updated"]
-    return f"Merged {n} work{'s' if n != 1 else ''}: {label} “{source}” → “{target}”."
+    return (
+        f"Merged {n} project{'s' if n != 1 else ''}: {label} “{source}” → “{target}”."
+    )

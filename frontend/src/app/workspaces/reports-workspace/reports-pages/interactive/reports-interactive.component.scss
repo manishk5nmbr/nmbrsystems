@@ -180,6 +180,12 @@
     text-transform: uppercase;
     color: var(--gpms-text-muted);
   }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
 }
 
 .picker-grid {
@@ -232,6 +238,10 @@
 .pill--warn {
   background: #fef3f2;
   color: #b42318;
+}
+
+.pill--busy {
+  opacity: 0.7;
 }
 
 .filter-stack {
@@ -354,6 +364,11 @@
   font-weight: 700;
   cursor: pointer;
   padding: 0;
+
+  &--active {
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
 }
 
 .pill {

@@ -249,7 +249,7 @@ import {
         @if (layout() === 'nested') {
           Progression reports
         } @else {
-          Progression reports for this work — physical % and financial % on the project are the latest
+          Progression reports for this project — physical % and financial % on the project are the latest
           cumulative values
           @if (canEdit && !isAdmin) {
             · engineers can only add or edit reports for this month

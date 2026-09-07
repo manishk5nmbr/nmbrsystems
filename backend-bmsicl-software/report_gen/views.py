@@ -10,7 +10,8 @@ from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.db.models import (CharField, Count, Exists, OuterRef, Q, Subquery,
                               Sum, Value)
-from django.db.models.functions import Coalesce, Concat, Trim, TruncMonth
+from django.db.models.functions import (Coalesce, Concat, Lower, Trim,
+                                        TruncMonth)
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -19,9 +20,8 @@ from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 
 from authentication.models import User as AuthUser
-from core_app.features.gpms.utils.view_helpers import (method_not_allowed,
-                                                       parse_int,
-                                                       parse_request_body)
+from core_app.view_helpers import (method_not_allowed, parse_int,
+                                   parse_request_body)
 
 from .activity import FIELD_LABELS, record_activity, serialize_activity_event
 from .classify import classify_facility
@@ -38,11 +38,15 @@ from .models import (PROGRESSION_FILE_LIMIT, PROGRESSION_PHOTO_LIMIT,
                      ImportBatchStatus, ImportIssue, ProgressionFile,
                      ProgressionPhoto, ProgressSnapshot, Project,
                      ProjectProgression, ProjectStatus, ReportRun, Scheme)
+from .official_geo import (official_geo_payload, suggest_block,
+                           suggest_constituency)
 from .parser import parse_district_wise, parse_number, slug
 from .services import (APPLY_REQUEST_BUDGET_SECONDS, CR_TO_RUPEES,
-                       apply_import_batch, create_import_batch, find_agency,
-                       find_block, find_constituency, infer_status,
-                       resolve_district, resolve_scheme, seed_reference_data)
+                       OFFICIAL_DISTRICT_KEYS, apply_import_batch,
+                       create_import_batch, get_or_create_block,
+                       get_or_create_constituency, get_or_create_district,
+                       get_or_create_scheme, infer_status, resolve_agency,
+                       retain_geo_names, seed_reference_data)
 
 CREATE_FIELDS = [
     "district",
@@ -169,7 +173,15 @@ def _serialize_batch(batch: ImportBatch):
     }
 
 
+ISSUE_PREVIEW_LIMIT = 2000
+
+
+def _issue_will_import(_issue: ImportIssue) -> bool:
+    return True
+
+
 def _serialize_issue(issue: ImportIssue):
+    will_import = _issue_will_import(issue)
     return {
         "id": issue.id,
         "source_sheet": issue.source_sheet,
@@ -180,6 +192,47 @@ def _serialize_issue(issue: ImportIssue):
         "severity": issue.severity,
         "suggested_value": issue.suggested_value or "",
         "resolved_value": issue.resolved_value,
+        "will_import": will_import,
+    }
+
+
+def _ingest_preview(batch: ImportBatch, *, issue_limit=ISSUE_PREVIEW_LIMIT):
+    issues = list(batch.issues.all()[:issue_limit])
+    skip_rows = 0
+    parsed_by_key = {
+        (row.get("source_sheet"), row.get("source_row")): row
+        for row in (batch.parsed_rows or [])
+    }
+    grouped = {}
+    for issue in issues:
+        key = (issue.source_sheet, issue.source_row)
+        item = grouped.get(key)
+        if item is None:
+            parsed = parsed_by_key.get(key) or {}
+            item = {
+                "source_sheet": issue.source_sheet,
+                "source_row": issue.source_row,
+                "will_import": True,
+                "issue_types": [],
+                "district": parsed.get("district_raw") or "",
+                "block": parsed.get("block_raw") or "",
+                "location": parsed.get("location_raw") or "",
+                "project_name": parsed.get("project_name") or "",
+                "fund": parsed.get("fund_raw") or "",
+                "aa_amount": parsed.get("aa_raw") or "",
+                "agency": parsed.get("agency_raw") or "",
+                "agreement_amount": parsed.get("agreement_raw") or "",
+                "status": parsed.get("status_text") or "",
+            }
+            grouped[key] = item
+        item["issue_types"].append(issue.issue_type)
+        if not _issue_will_import(issue):
+            item["will_import"] = False
+    return {
+        "issues": [_serialize_issue(issue) for issue in issues],
+        "issue_rows": list(grouped.values()),
+        "will_import": max((batch.row_count or 0) - skip_rows, 0),
+        "will_skip": skip_rows,
     }
 
 
@@ -229,8 +282,33 @@ def _status_label(code):
         "TO_BE_DROPPED": "To be dropped",
         "DROPPED": "Dropped",
         "ON_HOLD": "On hold",
+        "LAND_ISSUE": "Land Issue",
     }
     return labels.get(code, code.replace("_", " ").title())
+
+
+def _status_codes_matching_label(text):
+    text = (text or "").strip().lower()
+    if not text:
+        return []
+    return [
+        code
+        for code in ProjectStatus.values
+        if _status_label(code).lower() == text or code.lower() == text
+    ]
+
+
+def _status_label_facets(qs):
+    values = []
+    seen = set()
+    for code in qs.order_by("status").values_list("status", flat=True).distinct()[:400]:
+        text = _status_label(code) if code else ""
+        if text in seen:
+            continue
+        seen.add(text)
+        values.append(text)
+    values.sort(key=lambda v: (v == "", v.lower()))
+    return values
 
 
 FUND_LABELS = {
@@ -282,6 +360,7 @@ SORT_FIELDS = {
     "completion_date": "completion_raw",
     "physical_pct": "latest_physical",
     "financial_pct": "latest_financial",
+    "status_label": "status",
     "current_status": "latest_status_text",
     "remarks": "latest_remarks",
     "expected_completion": "expected_completion_raw",
@@ -397,7 +476,15 @@ def _search_projects(qs, request):
         | Q(completion_raw__icontains=q)
         | Q(latest_status_text__icontains=q)
         | Q(latest_remarks__icontains=q)
+        | Q(status__icontains=q)
     )
+    status_codes = [
+        code
+        for code in ProjectStatus.values
+        if q.lower() in _status_label(code).lower()
+    ]
+    if status_codes:
+        combined |= Q(status__in=status_codes)
     fund_codes = [
         code for code, label in FUND_LABELS.items() if q.lower() in label.lower()
     ]
@@ -580,6 +667,17 @@ def _filter_excel_columns(qs, request):
         qs = _pct_filter(qs, "latest_physical", request.GET.get("physical_pct") or "")
     if "financial_pct" in request.GET:
         qs = _pct_filter(qs, "latest_financial", request.GET.get("financial_pct") or "")
+    if "status_label" in request.GET:
+        combined = Q()
+        for part in _split_filter_values(request.GET.get("status_label") or ""):
+            value = _norm_filter(part)
+            if value == "":
+                combined |= Q(status="") | Q(status__isnull=True)
+            else:
+                codes = _status_codes_matching_label(value)
+                combined |= Q(status__in=codes) if codes else Q(pk__in=[])
+        if combined:
+            qs = qs.filter(combined)
     if "created_date" in request.GET:
         qs = _datetime_filter(qs, "created_date", request.GET.get("created_date") or "")
     if "updated_date" in request.GET:
@@ -648,6 +746,7 @@ _CLASSIFIED_STATUSES = (
     ProjectStatus.ON_HOLD,
     ProjectStatus.TO_BE_DROPPED,
     ProjectStatus.DROPPED,
+    ProjectStatus.LAND_ISSUE,
 )
 
 
@@ -695,6 +794,9 @@ def _status_counts():
                 ]
             ),
         ),
+        "land_issue": Count(
+            "projects", filter=Q(projects__status=ProjectStatus.LAND_ISSUE)
+        ),
         "unknowns": Count("projects", filter=_unknown_status_q("projects__")),
         "project_count": Count("projects"),
         "aa_rupees": Sum("projects__aa_amount_rupees"),
@@ -708,7 +810,8 @@ def _serialize_district_row(name, region, division, stats):
     not_started = stats.get("not_started") or 0
     tender = stats.get("tender") or 0
     held = stats.get("held") or 0
-    classified = in_progress + completed + not_started + tender + held
+    land_issue = stats.get("land_issue") or 0
+    classified = in_progress + completed + not_started + tender + held + land_issue
     unknowns = stats.get("unknowns")
     if unknowns is None:
         unknowns = max(0, projects - classified)
@@ -723,6 +826,7 @@ def _serialize_district_row(name, region, division, stats):
         "tender": tender,
         "held": held,
         "unknowns": unknowns,
+        "land_issue": stats.get("land_issue") or 0,
         "aa_cr": _fmt_cr(stats.get("aa_rupees")),
     }
 
@@ -767,6 +871,7 @@ def stats(request):
         ),
         blank=Count("id", filter=Q(status="") | Q(status__isnull=True)),
         unknowns=Count("id", filter=_unknown_status_q()),
+        land_issue=Count("id", filter=Q(status=ProjectStatus.LAND_ISSUE)),
     )
     funds = []
     for row in (
@@ -794,6 +899,7 @@ def stats(request):
                 "tender": d.tender,
                 "held": d.held,
                 "unknowns": d.unknowns,
+                "land_issue": d.land_issue,
                 "aa_rupees": d.aa_rupees,
             },
         )
@@ -1004,6 +1110,7 @@ def _serialize_name_district(district):
         "division": district.division or "",
         "region": district.region or "",
         "projects": _project_count(district),
+        "seeded": (district.name_en or "").casefold() in OFFICIAL_DISTRICT_KEYS,
     }
 
 
@@ -1026,23 +1133,29 @@ def _serialize_name_scheme(scheme):
 
 
 def _serialize_name_block(block):
-    return {
+    district = block.district.name_en if block.district_id else ""
+    payload = {
         "id": block.id,
         "name": block.name_en,
         "district_id": block.district_id,
-        "district": block.district.name_en if block.district_id else "",
+        "district": district,
         "projects": _project_count(block),
     }
+    payload["official"] = suggest_block(district, block.name_en).as_dict()
+    return payload
 
 
 def _serialize_name_constituency(item):
-    return {
+    district = item.district.name_en if item.district_id else ""
+    payload = {
         "id": item.id,
         "name": item.name_en,
         "district_id": item.district_id,
-        "district": item.district.name_en if item.district_id else "",
+        "district": district,
         "projects": _project_count(item),
     }
+    payload["official"] = suggest_constituency(district, item.name_en).as_dict()
+    return payload
 
 
 def _serialize_name_facility(item):
@@ -1194,6 +1307,189 @@ def _create_master_item(request, kind, body):
         )
         return JsonResponse({"item": _serialize_name_facility(obj)}, status=201)
     return _name_kind_error(kind)
+
+
+def _master_project_count(kind, obj):
+    if kind == "agencies":
+        return (
+            Contract.objects.filter(agency=obj).values("project_id").distinct().count()
+        )
+    return obj.projects.count()
+
+
+def _master_kind_spec(kind):
+    specs = {
+        "districts": (District, "District", "district", "name_en"),
+        "agencies": (Agency, "Agency", "agency", "name"),
+        "schemes": (Scheme, "Scheme", "scheme", "name_en"),
+        "blocks": (Block, "Block", "block", "name_en"),
+        "constituencies": (Constituency, "Vidhan Sabha", "constituency", "name_en"),
+        "facilities": (FacilityType, "Facility type", "facility_type", "name_en"),
+    }
+    return specs.get(kind)
+
+
+def _unused_master_qs(kind, district_id=None):
+    if kind == "districts":
+        linked = Project.objects.filter(
+            Q(block__district_id=OuterRef("pk"))
+            | Q(constituency__district_id=OuterRef("pk"))
+        )
+        return (
+            District.objects.annotate(
+                project_count=Count("projects", distinct=True),
+                linked_via=Exists(linked),
+                name_key=Lower("name_en"),
+            )
+            .filter(project_count=0, linked_via=False)
+            .exclude(name_key__in=OFFICIAL_DISTRICT_KEYS)
+        )
+    if kind == "agencies":
+        return Agency.objects.annotate(
+            project_count=Count("contracts__project", distinct=True)
+        ).filter(project_count=0)
+    if kind == "schemes":
+        return Scheme.objects.annotate(project_count=Count("projects")).filter(
+            project_count=0
+        )
+    if kind == "blocks":
+        qs = Block.objects.annotate(project_count=Count("projects")).filter(
+            project_count=0
+        )
+        if district_id:
+            qs = qs.filter(district_id=district_id)
+        return qs
+    if kind == "constituencies":
+        qs = Constituency.objects.annotate(project_count=Count("projects")).filter(
+            project_count=0
+        )
+        if district_id:
+            qs = qs.filter(district_id=district_id)
+        return qs
+    if kind == "facilities":
+        return FacilityType.objects.annotate(project_count=Count("projects")).filter(
+            project_count=0
+        )
+    return None
+
+
+def _delete_unused_master_items(request, kind, district_id=None):
+    spec = _master_kind_spec(kind)
+    if not spec:
+        return _name_kind_error(kind)
+    model, noun, entity = spec[:3]
+    qs = _unused_master_qs(kind, district_id)
+    if qs is None:
+        return _name_kind_error(kind)
+    with transaction.atomic():
+        ids = list(qs.values_list("id", flat=True))
+        if not ids:
+            return JsonResponse(
+                {
+                    "message": f"No unused {noun.lower()}s to remove",
+                    "deleted": 0,
+                    "ids": [],
+                }
+            )
+        model.objects.filter(pk__in=ids).delete()
+        record_activity(
+            actor=request.user,
+            source=ActivitySource.CELL,
+            entity_type=entity,
+            entity_id=0,
+            entity_label=f"{len(ids)} unused {noun.lower()}s",
+            field="",
+            old_value=str(len(ids)),
+            new_value="0",
+            meta={
+                "action": "delete_unused",
+                "count": len(ids),
+                "ids": ids[:200],
+            },
+        )
+    plural = "" if len(ids) == 1 else "s"
+    return JsonResponse(
+        {
+            "message": f"Removed {len(ids)} unused {noun.lower()}{plural}",
+            "deleted": len(ids),
+            "ids": ids,
+        }
+    )
+
+
+UNUSED_MASTER_KINDS = (
+    "agencies",
+    "schemes",
+    "blocks",
+    "constituencies",
+    "facilities",
+    "districts",
+)
+
+
+def _purge_unused_master_items():
+    deleted = {}
+    for kind in UNUSED_MASTER_KINDS:
+        spec = _master_kind_spec(kind)
+        qs = _unused_master_qs(kind)
+        if spec is None or qs is None:
+            continue
+        ids = list(qs.values_list("id", flat=True))
+        if ids:
+            spec[0].objects.filter(pk__in=ids).delete()
+        deleted[kind] = len(ids)
+    return deleted
+
+
+def _delete_master_item(request, kind, pk):
+    spec = _master_kind_spec(kind)
+    if not spec:
+        return _name_kind_error(kind)
+    model, noun, entity, label_field = spec
+    qs = model.objects.filter(pk=pk)
+    if kind in {"blocks", "constituencies"}:
+        qs = qs.select_related("district")
+    obj = qs.first()
+    if not obj:
+        return JsonResponse({"error": f"{noun} not found"}, status=404)
+    if kind == "districts":
+        count = obj.projects.count()
+        if not count:
+            count = (
+                Project.objects.filter(
+                    Q(block__district=obj) | Q(constituency__district=obj)
+                )
+                .distinct()
+                .count()
+            )
+    else:
+        count = _master_project_count(kind, obj)
+    if count:
+        plural = "" if count == 1 else "s"
+        return JsonResponse(
+            {
+                "error": (
+                    f"This {noun.lower()} still has {count} project{plural}. "
+                    "Move or delete those first."
+                )
+            },
+            status=409,
+        )
+    label = getattr(obj, label_field)
+    obj_id = obj.id
+    obj.delete()
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type=entity,
+        entity_id=obj_id,
+        entity_label=label,
+        field="",
+        old_value=label,
+        new_value="",
+        meta={"action": "delete"},
+    )
+    return JsonResponse({"message": f"Removed unused {noun.lower()}", "id": obj_id})
 
 
 def _update_master_item(request, kind, pk, body):
@@ -1352,7 +1648,20 @@ def _update_master_item(request, kind, pk, body):
     return _name_kind_error(kind)
 
 
-@login_required
+def _admin_guard(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+    if not _is_reports_admin(request.user):
+        return JsonResponse({"error": "Admin access required"}, status=403)
+    return None
+
+
+@csrf_exempt
+@require_GET
+def official_geo(request):
+    return JsonResponse(official_geo_payload())
+
+
 @csrf_exempt
 def names_collection(request, kind):
     if request.method == "GET":
@@ -1361,19 +1670,42 @@ def names_collection(request, kind):
             return _name_kind_error(kind)
         return JsonResponse({"items": items})
     if request.method == "POST":
-        if not _is_reports_admin(request.user):
-            return JsonResponse({"error": "Admin access required"}, status=403)
+        denied = _admin_guard(request)
+        if denied:
+            return denied
         return _create_master_item(request, kind, parse_request_body(request) or {})
     return method_not_allowed()
 
 
-@login_required
 @csrf_exempt
 @require_POST
 def names_item(request, kind, pk):
-    if not _is_reports_admin(request.user):
-        return JsonResponse({"error": "Admin access required"}, status=403)
+    denied = _admin_guard(request)
+    if denied:
+        return denied
     return _update_master_item(request, kind, pk, parse_request_body(request) or {})
+
+
+@csrf_exempt
+@require_POST
+def names_item_delete(request, kind, pk):
+    denied = _admin_guard(request)
+    if denied:
+        return denied
+    return _delete_master_item(request, kind, pk)
+
+
+@csrf_exempt
+@require_POST
+def names_unused_delete(request, kind):
+    denied = _admin_guard(request)
+    if denied:
+        return denied
+    body = parse_request_body(request) or {}
+    if str(body.get("confirm") or "").strip().upper() != "DELETE":
+        return JsonResponse({"error": "Type DELETE to confirm"}, status=400)
+    district_id = parse_int(body.get("district_id"))
+    return _delete_unused_master_items(request, kind, district_id)
 
 
 @csrf_exempt
@@ -1393,6 +1725,7 @@ def district_summary(request):
                 "tender": d.tender,
                 "held": d.held,
                 "unknowns": d.unknowns,
+                "land_issue": d.land_issue,
                 "aa_rupees": d.aa_rupees,
             },
         )
@@ -1426,6 +1759,7 @@ def district_summary(request):
                 ]
             ),
         ),
+        land_issue=Count("id", filter=Q(status=ProjectStatus.LAND_ISSUE)),
         unknowns=Count("id", filter=_unknown_status_q()),
         aa_rupees=Sum("aa_amount_rupees"),
     )
@@ -1623,6 +1957,7 @@ def project_facets(request):
             "completion_date": _facet_values(qs, "completion_raw"),
             "physical_pct": _facet_values(qs, "latest_physical", _fmt_pct),
             "financial_pct": _facet_values(qs, "latest_financial", _fmt_pct),
+            "status_label": _status_label_facets(qs),
             "current_status": _facet_values(qs, "latest_status_text"),
             "remarks": _facet_values(qs, "latest_remarks"),
             "expected_completion": _facet_values(qs, "expected_completion_raw"),
@@ -1682,40 +2017,25 @@ class FieldEditError(Exception):
 def apply_project_field(project: Project, field: str, value: str) -> tuple[str, str]:
     old_display = _field_display(project, field)
     if field == "district":
-        district = resolve_district(value, value)
-        if value and district is None:
-            raise FieldEditError("Unknown district. Add it under Master Fields first.")
+        district = get_or_create_district(value, value) if value.strip() else None
         project.district = district
-        if project.constituency_id and (
-            not district or project.constituency.district_id != district.id
-        ):
-            project.constituency = None
-        if project.block_id and (
-            not district or project.block.district_id != district.id
-        ):
-            project.block = None
+        retain_geo_names(project, district)
     elif field == "constituency":
         if not value.strip():
             project.constituency = None
         elif not project.district:
             raise FieldEditError("Set the district first")
         else:
-            hit = find_constituency(project.district, value[:255])
-            if hit is None:
-                raise FieldEditError(
-                    "Unknown Vidhan Sabha. Add it under Master Fields first."
-                )
-            project.constituency = hit
+            project.constituency = get_or_create_constituency(
+                project.district, value[:255]
+            )
     elif field == "block":
         if not value.strip():
             project.block = None
         elif not project.district:
             raise FieldEditError("Set the district first")
         else:
-            hit = find_block(project.district, value[:255])
-            if hit is None:
-                raise FieldEditError("Unknown block. Add it under Master Fields first.")
-            project.block = hit
+            project.block = get_or_create_block(project.district, value[:255])
     elif field == "location":
         project.location_text = value[:500]
     elif field == "project_group_name":
@@ -1736,16 +2056,15 @@ def apply_project_field(project: Project, field: str, value: str) -> tuple[str, 
         ):
             raise FieldEditError("Project Letter No. is already used", 409)
     elif field == "fund":
-        project.scheme = resolve_scheme(value)
-        if value and project.scheme is None:
-            for code, label in FUND_LABELS.items():
-                if label.lower() == value.strip().lower():
-                    project.scheme = Scheme.objects.filter(code=code).first()
-                    break
-        if value.strip() and project.scheme is None:
-            raise FieldEditError(
-                "Unknown source of fund. Add the scheme under Master Fields first."
-            )
+        if not value.strip():
+            project.scheme = None
+        else:
+            project.scheme = get_or_create_scheme(value)
+            if project.scheme is None:
+                for code, label in FUND_LABELS.items():
+                    if label.lower() == value.strip().lower():
+                        project.scheme = get_or_create_scheme(code)
+                        break
     elif field == "aa_amount":
         amount, _raw = parse_number(value)
         project.aa_amount_raw = value
@@ -1791,15 +2110,7 @@ def apply_project_field(project: Project, field: str, value: str) -> tuple[str, 
         project.expected_completion_raw = value[:255]
     elif field == "agency":
         contract = _active_contract(project)
-        if not value.strip():
-            contract.agency = None
-        else:
-            agency = find_agency(value)
-            if agency is None:
-                raise FieldEditError(
-                    "Unknown agency. Add it under Master Fields first."
-                )
-            contract.agency = agency
+        contract.agency = resolve_agency(value) if value.strip() else None
         contract.save()
     elif field == "agreement_amount":
         contract = _active_contract(project)
@@ -1844,6 +2155,10 @@ def apply_project_field(project: Project, field: str, value: str) -> tuple[str, 
         elif field == "current_status":
             snap.current_status_text = value
             prog.status_text = value
+            coded = infer_status(value)
+            snap.status = coded
+            prog.status = coded
+            project.status = coded
         else:
             snap.remarks_text = value
             prog.comments = value
@@ -2056,6 +2371,73 @@ def project_create(request):
     )
 
 
+def _delete_project_uploads(project: Project):
+    if project.loa_issued_file:
+        try:
+            project.loa_issued_file.delete(save=False)
+        except OSError:
+            pass
+    for progression in project.progressions.all():
+        for photo in progression.photos.all():
+            if photo.image:
+                try:
+                    photo.image.delete(save=False)
+                except OSError:
+                    pass
+        for item in progression.files.all():
+            if item.file:
+                try:
+                    item.file.delete(save=False)
+                except OSError:
+                    pass
+    for row in project.financial_reports.all():
+        if row.bill_proof:
+            try:
+                row.bill_proof.delete(save=False)
+            except OSError:
+                pass
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def project_delete(request, project_id):
+    if not _is_reports_admin(request.user):
+        return JsonResponse({"error": "Admin access required"}, status=403)
+    body = parse_request_body(request) or {}
+    if str(body.get("confirm") or "").strip().upper() != "DELETE":
+        return JsonResponse(
+            {"error": "Type DELETE to confirm removing this project"}, status=400
+        )
+    project = (
+        Project.objects.filter(pk=project_id)
+        .select_related("district")
+        .prefetch_related(
+            "progressions__photos", "progressions__files", "financial_reports"
+        )
+        .first()
+    )
+    if not project:
+        return JsonResponse({"error": "Project not found"}, status=404)
+    label = project.project_name
+    district = project.district.name_en if project.district else ""
+    with transaction.atomic():
+        _delete_project_uploads(project)
+        project.delete()
+        record_activity(
+            actor=request.user,
+            source=ActivitySource.CELL,
+            entity_type="project",
+            entity_id=project_id,
+            entity_label=label,
+            field="",
+            old_value=label,
+            new_value="",
+            meta={"action": "delete", "district": district},
+        )
+    return JsonResponse({"message": f"Removed {label}", "id": project_id})
+
+
 @login_required
 @csrf_exempt
 @require_POST
@@ -2189,7 +2571,8 @@ def activity_list(request):
             | Q(actor_full_name__icontains=q)
         )
     qs = qs.annotate(
-        undone=Exists(ActivityEvent.objects.filter(parent_event_id=OuterRef("pk")))
+        undone=Exists(ActivityEvent.objects.filter(parent_event_id=OuterRef("pk"))),
+        project_exists=Exists(Project.objects.filter(pk=OuterRef("entity_id"))),
     )
     total = qs.count()
     try:
@@ -2213,6 +2596,7 @@ def activity_list(request):
             and event.entity_type == "project"
             and not undone
             and (event.meta or {}).get("action") != "create"
+            and bool(event.project_exists)
         )
         events.append(serialize_activity_event(event, undone=undone, can_undo=can_undo))
     actors = [
@@ -2337,7 +2721,6 @@ def ingest_upload(request):
             return JsonResponse(
                 {"error": "as_on_date (YYYY-MM-DD) is required"}, status=400
             )
-        seed_reference_data()
         parsed = parse_district_wise(tmp_path)
         batch = create_import_batch(
             path=tmp_path,
@@ -2352,18 +2735,18 @@ def ingest_upload(request):
         {
             "message": "Import parsed",
             "batch": _serialize_batch(batch),
-            "issues": [_serialize_issue(i) for i in batch.issues.all()[:200]],
+            **_ingest_preview(batch),
         },
         status=201,
     )
 
 
-@login_required
 @csrf_exempt
 @require_POST
 def ingest_clear(request):
-    if not _is_reports_admin(request.user):
-        return JsonResponse({"error": "Admin access required"}, status=403)
+    denied = _admin_guard(request)
+    if denied:
+        return denied
     body = parse_request_body(request) or {}
     if str(body.get("confirm") or "").strip().upper() != "DELETE":
         return JsonResponse(
@@ -2396,9 +2779,9 @@ def ingest_clear(request):
                 run.output_file.delete(save=False)
             except OSError:
                 pass
-        for batch in ImportBatch.objects.exclude(upload=""):
+        for project in Project.objects.exclude(loa_issued_file=""):
             try:
-                batch.upload.delete(save=False)
+                project.loa_issued_file.delete(save=False)
             except OSError:
                 pass
         for row in FinancialReport.objects.exclude(bill_proof=""):
@@ -2408,9 +2791,8 @@ def ingest_clear(request):
                 pass
         Project.objects.all().delete()
         FinancialReport.objects.all().delete()
-        ImportBatch.objects.all().delete()
         ReportRun.objects.all().delete()
-        ActivityEvent.objects.all().delete()
+        unused_masters = _purge_unused_master_items()
         record_activity(
             actor=request.user,
             source=ActivitySource.IMPORT,
@@ -2420,12 +2802,13 @@ def ingest_clear(request):
             field="",
             old_value=str(counts["projects"]),
             new_value="0",
-            meta={"action": "clear", **counts},
+            meta={"action": "clear", **counts, "unused_masters": unused_masters},
         )
     return JsonResponse(
         {
-            "message": f"Cleared {counts['projects']} works from Project metadata",
+            "message": f"Cleared {counts['projects']} projects from Project metadata",
             **counts,
+            "unused_masters": unused_masters,
         }
     )
 
@@ -2474,8 +2857,7 @@ def ingest_batch_detail(request, batch_id):
     )
     if not batch:
         return JsonResponse({"error": "Batch not found"}, status=404)
-    issues = [_serialize_issue(i) for i in batch.issues.all()[:500]]
-    return JsonResponse({"batch": _serialize_batch(batch), "issues": issues})
+    return JsonResponse({"batch": _serialize_batch(batch), **_ingest_preview(batch)})
 
 
 @login_required
@@ -2582,6 +2964,7 @@ MASTER_EXPORT_COLUMNS = [
     ("completion_date", "Date of Completion"),
     ("physical_pct", "Physical (%) Progress"),
     ("financial_pct", "Financial (%) Progress"),
+    ("status_label", "Status"),
     ("current_status", "Current Status"),
     ("remarks", "Remarks"),
     ("expected_completion", "Expected date of Completion"),

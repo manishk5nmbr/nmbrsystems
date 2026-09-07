@@ -1,6 +1,59 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, input, output, signal } from '@angular/core';
+import { Component, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { forkJoin } from 'rxjs';
+import { NameRow, OfficialGeo, OfficialGeoPlace, ReportsApiService } from '../../reports-services/reports-api.service';
+
+function foldGeo(value: string): string {
+  return (value || '')
+    .replace(/\s*\((sc|st)\)\s*/gi, ' ')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function districtFold(name: string, aliases: Record<string, string>): string {
+  const key = foldGeo(name);
+  for (const [from, to] of Object.entries(aliases || {})) {
+    if (foldGeo(from) === key) {
+      return foldGeo(to);
+    }
+  }
+  return key;
+}
+
+function officialPlaceNote(
+  places: OfficialGeoPlace[],
+  district: string,
+  name: string,
+  aliases: Record<string, string>,
+  key: string,
+): string {
+  const noun = key === 'block' ? 'block' : 'Vidhan Sabha';
+  const districtKey = districtFold(district, aliases);
+  const nameKey = foldGeo(name);
+  const local = places.filter((item) => districtFold(item.district, aliases) === districtKey);
+  if (local.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
+    return '';
+  }
+  const aliasHit = local.find((item) => foldGeo(item.name) === nameKey);
+  if (aliasHit) {
+    return `In data: ${name}. Official list: ${aliasHit.name}.`;
+  }
+  const elsewhere = places.filter(
+    (item) => foldGeo(item.name) === nameKey && districtFold(item.district, aliases) !== districtKey,
+  );
+  if (elsewhere.length) {
+    const districts = [...new Set(elsewhere.map((item) => item.district))].slice(0, 3).join(', ');
+    return `In data: ${name} under ${district || 'no district'}. Official list places this ${noun} in ${districts}.`;
+  }
+  if (district && local.length) {
+    return `In data: ${name} under ${district}. Not in the official ${noun} list for that district.`;
+  }
+  if (!district) {
+    return '';
+  }
+  return `In data: ${name} under ${district}. District is not in the official list.`;
+}
 
 export interface FormFieldRef {
   key: string;
@@ -44,12 +97,14 @@ const TEXTAREA_KEYS = new Set([
   'remarks',
 ]);
 const REQUIRED_KEYS = new Set(['district', 'project_name', 'revised_aa_comments']);
+const MASTER_KEYS = new Set(['district', 'constituency', 'block', 'fund', 'agency']);
+const DISTRICT_SCOPED_KEYS = new Set(['constituency', 'block']);
 
 export const FORM_SECTIONS: FormSection[] = [
   {
     id: 'place',
     title: 'Location',
-    hint: 'Where this work sits',
+    hint: 'Where this project sits',
     rows: [
       [
         { key: 'district', label: 'District' },
@@ -62,8 +117,8 @@ export const FORM_SECTIONS: FormSection[] = [
     ],
   },
   {
-    id: 'work',
-    title: 'Work',
+    id: 'project',
+    title: 'Project',
     hint: 'What is being built, and how it is funded',
     rows: [
       [
@@ -338,6 +393,23 @@ export const FORM_SECTIONS: FormSection[] = [
       background: #fff;
     }
 
+    select {
+      cursor: pointer;
+    }
+
+    select:disabled {
+      cursor: not-allowed;
+      background: #f4f5f8;
+      color: var(--gpms-text-muted);
+    }
+
+    .master-hint {
+      font-size: 0.72rem;
+      font-weight: 500;
+      line-height: 1.35;
+      color: #b54708;
+    }
+
     textarea {
       resize: vertical;
       min-height: 3.6rem;
@@ -447,17 +519,25 @@ export const FORM_SECTIONS: FormSection[] = [
         @for (field of row; track field.key) {
           <label [class.wide]="isWide(field, row)">
             {{ field.label }}{{ requiredMark(field.key) }}
-            @if (mode() === 'create' && field.key === 'district') {
+            @if (isMaster(field.key)) {
               <select
                 [(ngModel)]="draft()[field.key]"
                 [name]="prefix() + field.key"
-                [disabled]="disabled()"
+                [disabled]="disabled() || masterLocked(field.key)"
               >
-                <option value="">Select district…</option>
-                @for (item of districts(); track item.name) {
-                  <option [value]="item.name">{{ item.name }}</option>
+                <option value="">{{ masterPlaceholder(field.key) }}</option>
+                @if (orphanMasterValue(field.key); as orphan) {
+                  <option [value]="orphan">{{ orphan }} (in data)</option>
+                }
+                @for (item of masterOptions(field.key); track item.id || item.name) {
+                  <option [value]="masterBindValue(field.key, item)">
+                    {{ masterLabel(field.key, item) }}
+                  </option>
                 }
               </select>
+              @if (geoNote(field.key); as note) {
+                <span class="master-hint">{{ note }}</span>
+              }
             } @else if (isFile(field.key)) {
               <div class="file-row">
                 @if (!loaRemoved() && !pendingFileName() && loaFileUrl()) {
@@ -518,6 +598,8 @@ export const FORM_SECTIONS: FormSection[] = [
   `,
 })
 export class ProjectMetadataFields {
+  private readonly api = inject(ReportsApiService);
+
   readonly mode = input<'create' | 'edit'>('edit');
   readonly draft = input.required<Record<string, string>>();
   readonly districts = input<{ name: string; count: number }[]>([]);
@@ -532,6 +614,32 @@ export class ProjectMetadataFields {
 
   protected readonly sections = FORM_SECTIONS;
   private readonly openIds = signal(new Set(this.defaultOpenIds()));
+  private readonly masterDistricts = signal<NameRow[]>([]);
+  private readonly masterConstituencies = signal<NameRow[]>([]);
+  private readonly masterBlocks = signal<NameRow[]>([]);
+  private readonly masterSchemes = signal<NameRow[]>([]);
+  private readonly masterAgencies = signal<NameRow[]>([]);
+  private readonly officialGeo = signal<OfficialGeo | null>(null);
+
+  constructor() {
+    forkJoin({
+      districts: this.api.nameRows('districts'),
+      constituencies: this.api.nameRows('constituencies'),
+      blocks: this.api.nameRows('blocks'),
+      schemes: this.api.nameRows('schemes'),
+      agencies: this.api.nameRows('agencies'),
+      geo: this.api.officialGeo(),
+    }).subscribe({
+      next: (res) => {
+        this.masterDistricts.set(res.districts.items || []);
+        this.masterConstituencies.set(res.constituencies.items || []);
+        this.masterBlocks.set(res.blocks.items || []);
+        this.masterSchemes.set(res.schemes.items || []);
+        this.masterAgencies.set(res.agencies.items || []);
+        this.officialGeo.set(res.geo);
+      },
+    });
+  }
 
   protected isOpen(id: string): boolean {
     return this.openIds().has(id);
@@ -583,8 +691,131 @@ export class ProjectMetadataFields {
     return NOTE_KEYS.has(key);
   }
 
+  protected isMaster(key: string): boolean {
+    return MASTER_KEYS.has(key);
+  }
+
+  protected masterLocked(key: string): boolean {
+    return DISTRICT_SCOPED_KEYS.has(key) && !this.selectedDistrict();
+  }
+
+  protected masterPlaceholder(key: string): string {
+    if (this.masterLocked(key)) {
+      return 'Set the district first';
+    }
+    if (key === 'district') {
+      return 'Select district…';
+    }
+    if (key === 'constituency') {
+      return 'Select Vidhan Sabha…';
+    }
+    if (key === 'block') {
+      return 'Select block…';
+    }
+    if (key === 'fund') {
+      return 'Select source of fund…';
+    }
+    if (key === 'agency') {
+      return 'Select agency…';
+    }
+    return 'Select…';
+  }
+
+  protected masterOptions(key: string): NameRow[] {
+    if (key === 'district') {
+      const rows = this.masterDistricts();
+      if (rows.length) {
+        return rows;
+      }
+      return this.districts().map((item) => ({
+        id: 0,
+        name: item.name,
+        projects: item.count,
+      }));
+    }
+    if (key === 'constituency') {
+      return this.inSelectedDistrict(this.masterConstituencies());
+    }
+    if (key === 'block') {
+      return this.inSelectedDistrict(this.masterBlocks());
+    }
+    if (key === 'fund') {
+      return this.masterSchemes();
+    }
+    if (key === 'agency') {
+      return this.masterAgencies();
+    }
+    return [];
+  }
+
+  protected masterBindValue(key: string, item: NameRow): string {
+    if (key === 'fund') {
+      const current = (this.draft()['fund'] || '').trim();
+      if (current && this.sameText(current, item.name) && !this.sameText(current, item.code || '')) {
+        return item.name;
+      }
+      return item.code || item.name;
+    }
+    return item.name;
+  }
+
+  protected masterLabel(key: string, item: NameRow): string {
+    if (key === 'fund') {
+      const code = (item.code || '').trim();
+      const name = (item.name || '').trim();
+      if (code && name && !this.sameText(code, name)) {
+        return `${code} · ${name}`;
+      }
+      return name || code;
+    }
+    return item.name;
+  }
+
+  protected orphanMasterValue(key: string): string {
+    const current = (this.draft()[key] || '').trim();
+    if (!current || this.masterLocked(key)) {
+      return '';
+    }
+    const matched = this.masterOptions(key).some((item) => {
+      if (key === 'fund') {
+        return this.sameText(current, item.code || '') || this.sameText(current, item.name);
+      }
+      return this.sameText(current, item.name);
+    });
+    return matched ? '' : current;
+  }
+
+  protected geoNote(key: string): string {
+    if (key !== 'constituency' && key !== 'block') {
+      return '';
+    }
+    const geo = this.officialGeo();
+    const name = (this.draft()[key] || '').trim();
+    if (!geo || !name) {
+      return '';
+    }
+    const places = key === 'block' ? geo.blocks : geo.constituencies;
+    return officialPlaceNote(places, this.selectedDistrict(), name, geo.district_aliases || {}, key);
+  }
+
   protected onFile(event: Event): void {
     const input = event.target as HTMLInputElement;
     this.loaFile.emit(input.files?.[0] ?? null);
+  }
+
+  private selectedDistrict(): string {
+    return (this.draft()['district'] || '').trim();
+  }
+
+  private inSelectedDistrict(rows: NameRow[]): NameRow[] {
+    const district = this.selectedDistrict();
+    if (!district) {
+      return [];
+    }
+    return rows.filter((item) => this.sameText(item.district || '', district));
+  }
+
+  private sameText(left: string, right: string): boolean {
+    return left.trim().toLowerCase() === right.trim().toLowerCase();
   }
 }

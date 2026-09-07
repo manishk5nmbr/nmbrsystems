@@ -32,12 +32,28 @@ urlpatterns = [
         name="financial_forecast_delete",
     ),
     path("seed/", views.seed, name="seed"),
+    path("names/official-geo/", views.official_geo, name="official_geo"),
     path("names/<str:kind>/", views.names_collection, name="names_collection"),
+    path(
+        "names/<str:kind>/delete-unused/",
+        views.names_unused_delete,
+        name="names_unused_delete",
+    ),
+    path(
+        "names/<str:kind>/<int:pk>/delete/",
+        views.names_item_delete,
+        name="names_item_delete",
+    ),
     path("names/<str:kind>/<int:pk>/", views.names_item, name="names_item"),
     path("districts/", views.district_summary, name="district_summary"),
     path("filters/", views.filter_options, name="filter_options"),
     path("projects/", views.project_list, name="project_list"),
     path("projects/create/", views.project_create, name="project_create"),
+    path(
+        "projects/<int:project_id>/delete/",
+        views.project_delete,
+        name="project_delete",
+    ),
     path(
         "projects/<int:project_id>/loa-file/",
         views.project_loa_file,

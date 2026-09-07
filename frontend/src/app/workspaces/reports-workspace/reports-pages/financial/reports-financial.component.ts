@@ -57,9 +57,9 @@ export class ReportsFinancialComponent implements OnInit {
         hint: 'Sum of Bill Amount Submitted in (HQ) for this month.',
       },
       {
-        label: 'Works billed',
+        label: 'Projects billed',
         value: selected?.projects ?? 0,
-        hint: 'Distinct works with a bill in this month.',
+        hint: 'Distinct projects with a bill in this month.',
       },
       {
         label: 'All-time bill amount',
@@ -106,7 +106,7 @@ export class ReportsFinancialComponent implements OnInit {
   }
 
   protected linkLabel(row: FinancialReportRow): string {
-    return row.project_name || row.project_group_name || 'Work';
+    return row.project_name || row.project_group_name || 'Project';
   }
 
   protected openRow(row: FinancialReportRow): void {

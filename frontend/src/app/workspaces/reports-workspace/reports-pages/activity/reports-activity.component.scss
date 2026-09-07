@@ -66,6 +66,7 @@
     letter-spacing: 0.03em;
     text-transform: uppercase;
     color: var(--gpms-text-muted);
+    white-space: nowrap;
   }
 
   a {
@@ -73,11 +74,11 @@
   }
 }
 
-.clip {
-  max-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.value {
+  min-width: 12rem;
+  max-width: 28rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .badge {

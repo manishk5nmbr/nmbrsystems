@@ -1,6 +1,6 @@
 import json
-from decimal import Decimal
 from datetime import date, datetime
+from decimal import Decimal
 
 from django.http import JsonResponse
 from django.utils import timezone

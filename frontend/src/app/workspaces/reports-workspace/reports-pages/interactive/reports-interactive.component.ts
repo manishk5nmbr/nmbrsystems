@@ -26,7 +26,6 @@ const COLUMN_GROUPS = [
 ] as const;
 const EXTRA_GROUP: Record<string, (typeof COLUMN_GROUPS)[number]['id']> = {
   region: 'details',
-  scheme: 'details',
   facility_type: 'details',
   major_project_class: 'details',
   status_label: 'execution',
@@ -101,9 +100,10 @@ export class ReportsInteractiveComponent {
   protected openTextKey: string | null = 'district';
   protected textSearch = '';
   private setupTimer: ReturnType<typeof setTimeout> | null = null;
+  private setupSeq = 0;
 
   protected readonly grouped = computed(() => !!this.sheetBy());
-  protected readonly allChipLabel = computed(() => (this.grouped() ? 'All sheets' : 'All works'));
+  protected readonly allChipLabel = computed(() => (this.grouped() ? 'All sheets' : 'All projects'));
   protected readonly activeSheet = computed(
     () => this.sheets().find((item) => item.code === this.sheet()) ?? null,
   );
@@ -189,8 +189,8 @@ export class ReportsInteractiveComponent {
       return '';
     }
     const sheets = setup.sheet_count;
-    const works = setup.row_count;
-    return `${works} work${works === 1 ? '' : 's'} · ${sheets} sheet${sheets === 1 ? '' : 's'}`;
+    const projects = setup.row_count;
+    return `${projects} project${projects === 1 ? '' : 's'} · ${sheets} sheet${sheets === 1 ? '' : 's'}`;
   });
 
   constructor() {
@@ -246,9 +246,14 @@ export class ReportsInteractiveComponent {
     return this.selectedKeys().includes(key);
   }
 
+  private orderedKeys(keys: string[]): string[] {
+    const rank = new Map(this.dataColumns().map((col, index) => [col.key, index]));
+    return [...new Set(keys)].sort((a, b) => (rank.get(a) ?? 999) - (rank.get(b) ?? 999));
+  }
+
   protected toggleColumn(key: string): void {
     this.selectedKeys.update((keys) =>
-      keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key],
+      this.orderedKeys(keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key]),
     );
   }
 
@@ -257,7 +262,7 @@ export class ReportsInteractiveComponent {
       this.pickerGroups().find((group) => group.id === groupId)?.columns.map((col) => col.key) ?? [];
     this.selectedKeys.update((current) => {
       const rest = current.filter((key) => !keys.includes(key));
-      return on ? [...rest, ...keys] : rest;
+      return this.orderedKeys(on ? [...rest, ...keys] : rest);
     });
   }
 
@@ -271,7 +276,7 @@ export class ReportsInteractiveComponent {
     this.sheetByLabel.set(label);
     const known = this.dataColumns().some((col) => col.key === key);
     if (key && known && !this.selectedKeys().includes(key)) {
-      this.selectedKeys.update((keys) => [...keys, key]);
+      this.selectedKeys.update((keys) => this.orderedKeys([...keys, key]));
     }
   }
 
@@ -348,6 +353,9 @@ export class ReportsInteractiveComponent {
   }
 
   private loadSetup(): void {
+    const hadSetup = !!this.setup();
+    const listScroll = this.openListScroll();
+    const seq = ++this.setupSeq;
     this.setupLoading.set(true);
     this.api
       .interactiveSetup({
@@ -357,13 +365,17 @@ export class ReportsInteractiveComponent {
       })
       .subscribe({
         next: (res) => {
-          this.setup.set(res);
+          if (seq !== this.setupSeq) {
+            return;
+          }
+          this.applySetup(res, hadSetup);
           this.splitByDistrict.set(!!res.split_by_district);
           if (res.ops?.length) {
             this.filterOps.set(res.ops);
           }
           this.maxSheets.set(res.max_sheets || 300);
           this.setupLoading.set(false);
+          this.restoreListScroll(listScroll);
           if (this.step() === 2 && res.too_many) {
             this.error.set(res.message);
           } else if (this.step() === 2) {
@@ -371,10 +383,64 @@ export class ReportsInteractiveComponent {
           }
         },
         error: (err) => {
+          if (seq !== this.setupSeq) {
+            return;
+          }
           this.setupLoading.set(false);
           this.error.set(err?.error?.error || 'Could not load filter options.');
         },
       });
+  }
+
+  private applySetup(res: InteractiveSetup, keepOpenList: boolean): void {
+    const previous = this.setup();
+    if (!keepOpenList || !previous) {
+      this.setup.set(res);
+      return;
+    }
+    const prevByKey = new Map(previous.facets.map((facet) => [facet.key, facet]));
+    this.setup.set({
+      ...res,
+      facets: res.facets.map((facet) => {
+        const old = prevByKey.get(facet.key);
+        if (facet.key !== this.openTextKey || !old?.values?.length || facet.type !== 'text') {
+          return facet;
+        }
+        const nextByValue = new Map((facet.values || []).map((item) => [item.value, item]));
+        const seen = new Set<string>();
+        const values = old.values.map((item) => {
+          seen.add(item.value);
+          const fresh = nextByValue.get(item.value);
+          if (fresh && fresh.count === item.count) {
+            return item;
+          }
+          return fresh ? { ...item, count: fresh.count } : { ...item, count: 0 };
+        });
+        for (const item of facet.values || []) {
+          if (!seen.has(item.value)) {
+            values.push(item);
+          }
+        }
+        return { ...facet, values };
+      }),
+    });
+  }
+
+  private openListScroll(): number {
+    const list = document.querySelector('.filter-card--open .filter-card__list');
+    return list instanceof HTMLElement ? list.scrollTop : 0;
+  }
+
+  private restoreListScroll(top: number): void {
+    if (!top) {
+      return;
+    }
+    requestAnimationFrame(() => {
+      const list = document.querySelector('.filter-card--open .filter-card__list');
+      if (list instanceof HTMLElement) {
+        list.scrollTop = top;
+      }
+    });
   }
 
   protected onSetupFiltersChanged(): void {
@@ -403,15 +469,23 @@ export class ReportsInteractiveComponent {
     return !selected || selected.includes(value);
   }
 
-  protected textSelectedCount(facet: SetupFacet): string {
-    const selected = this.textSelected[facet.key];
+  protected textFilterMode(key: string): 'all' | 'none' | 'some' {
+    const selected = this.textSelected[key];
     if (!selected) {
+      return 'all';
+    }
+    return selected.length ? 'some' : 'none';
+  }
+
+  protected textSelectedCount(facet: SetupFacet): string {
+    const mode = this.textFilterMode(facet.key);
+    if (mode === 'all') {
       return 'All';
     }
-    if (!selected.length) {
+    if (mode === 'none') {
       return 'None';
     }
-    return `${selected.length} selected`;
+    return `${this.textSelected[facet.key].length} selected`;
   }
 
   protected toggleTextValue(facet: SetupFacet, value: string): void {
@@ -431,6 +505,12 @@ export class ReportsInteractiveComponent {
   protected clearTextFilter(key: string, event: Event): void {
     event.stopPropagation();
     delete this.textSelected[key];
+    this.onSetupFiltersChanged();
+  }
+
+  protected unselectAllText(key: string, event: Event): void {
+    event.stopPropagation();
+    this.textSelected[key] = [];
     this.onSetupFiltersChanged();
   }
 
@@ -499,7 +579,7 @@ export class ReportsInteractiveComponent {
     return {
       as_on_date: this.asOnDate,
       sheet_by: this.sheetBy(),
-      columns: this.selectedKeys(),
+      columns: this.orderedKeys(this.selectedKeys()),
       sheet: sheet || undefined,
       filters: this.columnFilters(),
       setup_filters: this.buildSetupFilters(),

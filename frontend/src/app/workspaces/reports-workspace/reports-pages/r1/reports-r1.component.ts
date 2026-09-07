@@ -32,19 +32,16 @@ const WRAP_KEYS = new Set([
   'project_details',
   'physical_status',
   'remarks',
-  'action_taken',
   'project_name',
   'village',
   'current_status',
 ]);
 const CENTER_KEYS = new Set([
   'sl_no',
-  'region',
   'aa_amount',
   'dpr_amount',
   'financial_expenses',
   'status',
-  'inaugurated',
   'physical_pct',
   'created_date',
   'updated_date',
@@ -175,6 +172,8 @@ export class ReportsR1Component {
   protected editDraft: Record<string, string> = {};
   protected editLoaFile: File | null = null;
   protected editLoaRemove = false;
+  protected deleteConfirmOpen = false;
+  protected deleteConfirmText = '';
 
   constructor() {
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
@@ -255,7 +254,7 @@ export class ReportsR1Component {
       next: (res) => {
         const project = res.projects[0] ?? null;
         if (!project) {
-          this.editError.set('This work was not found in Project metadata.');
+          this.editError.set('This project was not found in Project metadata.');
           this.editLoading.set(false);
           return;
         }
@@ -273,7 +272,7 @@ export class ReportsR1Component {
         this.editLoading.set(false);
       },
       error: () => {
-        this.editError.set('Could not load this work from Project metadata.');
+        this.editError.set('Could not load this project from Project metadata.');
         this.editLoading.set(false);
       },
     });
@@ -290,6 +289,8 @@ export class ReportsR1Component {
     this.editError.set('');
     this.editLoaFile = null;
     this.editLoaRemove = false;
+    this.deleteConfirmOpen = false;
+    this.deleteConfirmText = '';
   }
 
   protected saveEdit(): void {
@@ -346,6 +347,53 @@ export class ReportsR1Component {
       error: (err) => {
         this.editSaving.set(false);
         this.editError.set(err?.error?.error || 'Could not save changes.');
+      },
+    });
+  }
+
+  protected openDelete(): void {
+    if (!this.isAdmin || this.editSaving() || !this.editProject()) {
+      return;
+    }
+    this.deleteConfirmText = '';
+    this.editError.set('');
+    this.deleteConfirmOpen = true;
+  }
+
+  protected cancelDelete(): void {
+    if (this.editSaving()) {
+      return;
+    }
+    this.deleteConfirmOpen = false;
+    this.deleteConfirmText = '';
+  }
+
+  protected deleteProject(): void {
+    const project = this.editProject();
+    if (!this.isAdmin || !project || this.editSaving()) {
+      return;
+    }
+    if (this.deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
+      this.editError.set('Type DELETE to confirm removing this project.');
+      return;
+    }
+    this.editSaving.set(true);
+    this.editError.set('');
+    this.api.deleteProject(project.id).subscribe({
+      next: () => {
+        this.editSaving.set(false);
+        this.deleteConfirmOpen = false;
+        this.deleteConfirmText = '';
+        this.editOpen.set(false);
+        this.editProject.set(null);
+        this.editDraft = {};
+        this.editLoaFile = null;
+        this.editLoaRemove = false;
+        this.reloadPreview();
+      },
+      error: (err) => {
+        this.editSaving.set(false);
+        this.editError.set(err?.error?.error || 'Could not remove this project.');
       },
     });
   }

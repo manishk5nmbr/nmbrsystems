@@ -129,7 +129,7 @@
             <tr
               class="sheet-row"
               [class.row-expanded]="isProgressionOpen(row)"
-              title="Expand reports · double-click to edit this work"
+              title="Expand reports · double-click to edit this project"
               (dblclick)="openRecord(row, $event)"
             >
               @for (col of displayColumns(); track col.key) {
@@ -249,7 +249,7 @@
   }
 
   <footer class="status-bar">
-    <span>{{ rows().length }} of {{ sourceRows().length }} works on this sheet</span>
+    <span>{{ rows().length }} of {{ sourceRows().length }} projects on this sheet</span>
     <span class="status-bar__hint">Read-only here · Edit opens the master record</span>
   </footer>
 </div>
@@ -266,7 +266,7 @@
       <header class="edit-modal__head">
         <div>
           <p class="edit-modal__kicker">Project metadata</p>
-          <h2 id="edit-record-title">{{ editProject()?.project_name || 'Edit work' }}</h2>
+          <h2 id="edit-record-title">{{ editProject()?.project_name || 'Edit project' }}</h2>
         </div>
         <button
           type="button"
@@ -379,16 +379,55 @@
       </div>
 
       <footer class="edit-modal__foot">
-        <app-btn variant="ghost" (click)="closeEdit()" [disabled]="editSaving()">Cancel</app-btn>
-        @if (isAdmin && editTab === 'metadata') {
-          <app-btn
-            (click)="saveEdit()"
-            [loading]="editSaving()"
-            [disabled]="editLoading() || editSaving() || !editProject()"
-          >
-            {{ editSaving() ? 'Saving…' : 'Save changes' }}
-          </app-btn>
+        @if (isAdmin) {
+          <div class="edit-modal__danger">
+            @if (!deleteConfirmOpen) {
+              <app-btn
+                variant="secondary"
+                size="sm"
+                (click)="openDelete()"
+                [disabled]="editLoading() || editSaving() || !editProject()"
+              >
+                Delete project
+              </app-btn>
+            } @else {
+              <label class="edit-modal__confirm">
+                Type <strong>DELETE</strong>
+                <input
+                  type="text"
+                  name="r1DeleteConfirm"
+                  [(ngModel)]="deleteConfirmText"
+                  autocomplete="off"
+                  [disabled]="editSaving()"
+                />
+              </label>
+              <app-btn variant="ghost" size="sm" (click)="cancelDelete()" [disabled]="editSaving()">
+                Cancel
+              </app-btn>
+              <app-btn
+                variant="secondary"
+                size="sm"
+                (click)="deleteProject()"
+                [loading]="editSaving()"
+                [disabled]="editSaving() || deleteConfirmText.trim().toUpperCase() !== 'DELETE'"
+              >
+                {{ editSaving() ? 'Removing…' : 'Remove project' }}
+              </app-btn>
+            }
+          </div>
         }
+        <div class="edit-modal__foot-main">
+          <app-btn variant="ghost" (click)="closeEdit()" [disabled]="editSaving()">Cancel</app-btn>
+          @if (isAdmin && editTab === 'metadata' && !deleteConfirmOpen) {
+            <app-btn
+              (click)="saveEdit()"
+              [loading]="editSaving()"
+              [disabled]="editLoading() || editSaving() || !editProject()"
+            >
+              {{ editSaving() ? 'Saving…' : 'Save changes' }}
+            </app-btn>
+          }
+        </div>
       </footer>
     </div>
   </div>

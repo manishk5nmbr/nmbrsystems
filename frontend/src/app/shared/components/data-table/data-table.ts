@@ -3,7 +3,6 @@ import { Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Spinner } from '../spinner/spinner';
 import { StatusBadge } from '../status-badge/status-badge';
-import { ProjectStatus } from '../../../workspaces/gpms-workspace/gpms-models/project.model';
 
 export interface TableColumn<T> {
   key: keyof T | string;
@@ -32,8 +31,8 @@ export class DataTable<T extends object> {
     return row[col.key as keyof T];
   }
 
-  protected asStatus(value: unknown): ProjectStatus {
-    return value as ProjectStatus;
+  protected asStatus(value: unknown): string {
+    return String(value ?? '');
   }
 
   protected linkFor(row: T, col: TableColumn<T>): string | null {

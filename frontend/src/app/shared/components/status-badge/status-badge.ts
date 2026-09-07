@@ -1,5 +1,4 @@
 import { Component, input } from '@angular/core';
-import { ProjectStatus, STATUS_LABELS, STATUS_VARIANT } from '../../../workspaces/gpms-workspace/gpms-models/project.model';
 
 @Component({
   selector: 'app-status-badge',
@@ -7,13 +6,13 @@ import { ProjectStatus, STATUS_LABELS, STATUS_VARIANT } from '../../../workspace
   styleUrl: './status-badge.scss',
 })
 export class StatusBadge {
-  readonly status = input.required<ProjectStatus>();
+  readonly status = input.required<string>();
 
   protected label(): string {
-    return STATUS_LABELS[this.status()];
+    return this.status();
   }
 
   protected variant(): string {
-    return STATUS_VARIANT[this.status()];
+    return 'default';
   }
 }

@@ -26,7 +26,7 @@ from django.contrib.auth.tokens import default_token_generator
 from django.utils.http import urlsafe_base64_decode
 from django.contrib.auth.tokens import default_token_generator
 from django.db.models import Q, ProtectedError
-from core_app.features.gpms.utils.view_helpers import (
+from core_app.view_helpers import (
     method_not_allowed,
     parse_bool,
     parse_request_body,

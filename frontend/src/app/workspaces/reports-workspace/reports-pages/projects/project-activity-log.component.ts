@@ -65,14 +65,14 @@ import { ActivityEvent, ReportsApiService } from '../../reports-services/reports
   `,
   template: `
     <section class="edit-activity">
-      <h3>Activity on this work</h3>
+      <h3>Activity on this project</h3>
       @if (loading()) {
         <div class="edit-activity__status">
           <app-spinner size="sm" />
           Loading activity…
         </div>
       } @else if (!events().length) {
-        <p class="edit-activity__empty">No edits recorded for this work yet.</p>
+        <p class="edit-activity__empty">No edits recorded for this project yet.</p>
       } @else {
         <table class="edit-activity__table">
           <thead>

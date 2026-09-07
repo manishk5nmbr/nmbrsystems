@@ -10,9 +10,15 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
-from .generators import (CENTER_WRAP, COMPLETED_STATUSES, TITLE_FILL,
-                         _data_style, _header_style, _latest_progress_map,
-                         excel_filename)
+from .generators import (
+    CENTER_WRAP,
+    COMPLETED_STATUSES,
+    TITLE_FILL,
+    _data_style,
+    _header_style,
+    _latest_progress_map,
+    excel_filename,
+)
 from .models import Project
 from .parser import parse_number, slug
 
@@ -29,7 +35,6 @@ SHEET_BY_OPTIONS = [
     ("block", "Block"),
     ("region", "North / South"),
     ("fund", "Source of Fund"),
-    ("scheme", "Scheme code"),
     ("project_group_name", "Project Group"),
     ("agency", "Name of Agency"),
     ("status_label", "Status"),
@@ -41,7 +46,6 @@ SHEET_BY_OPTIONS = [
 
 EXTRA_COLUMNS = [
     ("region", "North / South"),
-    ("scheme", "Scheme code"),
     ("status_label", "Status"),
     ("facility_type", "Facility type"),
     ("major_project_class", "Major project class"),
@@ -51,8 +55,8 @@ SKIP_DATA_KEYS = {"sl_no", "loa_issued_file", "loa_issued_file_url"}
 DEFAULT_COLUMNS = [
     "district",
     "constituency",
-    "project_name",
     "fund",
+    "project_name",
     "aa_amount",
     "agency",
     "start_date",
@@ -60,6 +64,14 @@ DEFAULT_COLUMNS = [
     "current_status",
     "expected_completion",
 ]
+EXTRAS_AFTER = {
+    "district": [("region", "North / South")],
+    "project_name": [
+        ("facility_type", "Facility type"),
+        ("major_project_class", "Major project class"),
+    ],
+    "current_status": [("status_label", "Status")],
+}
 
 FILTER_TEXT = [
     ("district", "District Name", "details"),
@@ -67,7 +79,6 @@ FILTER_TEXT = [
     ("block", "Block", "details"),
     ("region", "North / South", "details"),
     ("fund", "Source of Fund", "details"),
-    ("scheme", "Scheme code", "details"),
     ("project_group_name", "Project Group", "details"),
     ("agency", "Name of Agency", "details"),
     ("facility_type", "Facility type", "details"),
@@ -109,7 +120,17 @@ def _column_catalog():
 
     seen = set()
     columns = []
-    for key, label in [*MASTER_EXPORT_COLUMNS, *EXTRA_COLUMNS]:
+    for key, label in MASTER_EXPORT_COLUMNS:
+        if key in SKIP_DATA_KEYS or key in seen:
+            continue
+        seen.add(key)
+        columns.append({"key": key, "label": label})
+        for extra_key, extra_label in EXTRAS_AFTER.get(key, ()):
+            if extra_key in SKIP_DATA_KEYS or extra_key in seen:
+                continue
+            seen.add(extra_key)
+            columns.append({"key": extra_key, "label": extra_label})
+    for key, label in EXTRA_COLUMNS:
         if key in SKIP_DATA_KEYS or key in seen:
             continue
         seen.add(key)
@@ -125,10 +146,14 @@ def interactive_meta():
         for key, label in SHEET_BY_OPTIONS
         if not key or key in allowed
     ]
+    default_keys = set(DEFAULT_COLUMNS)
     return {
         "sheet_by": sheet_by,
         "columns": columns,
-        "defaults": {"sheet_by": "district", "columns": list(DEFAULT_COLUMNS)},
+        "defaults": {
+            "sheet_by": "district",
+            "columns": [col["key"] for col in columns if col["key"] in default_keys],
+        },
         "filter_ops": {"number": NUMBER_OPS, "date": NUMBER_OPS},
         "max_sheets": MAX_SHEETS,
     }
@@ -136,6 +161,11 @@ def interactive_meta():
 
 def _column_lookup():
     return {col["key"]: col["label"] for col in _column_catalog()}
+
+
+def _order_columns(columns):
+    rank = {col["key"]: index for index, col in enumerate(_column_catalog())}
+    return sorted(columns, key=lambda col: rank.get(col["key"], len(rank)))
 
 
 def _resolve_columns(keys):
@@ -150,7 +180,7 @@ def _resolve_columns(keys):
         selected.append({"key": key, "label": lookup[key]})
     if not selected:
         raise ValueError("Select at least one column for the sheet.")
-    return selected
+    return _order_columns(selected)
 
 
 def _resolve_sheet_by(key):
@@ -177,7 +207,7 @@ def _sheet_identity(value):
 
 def _row_sheet_identity(row, sheet_by, qualify_child=False):
     if not sheet_by:
-        return "all", "All works"
+        return "all", "All projects"
     value = _cell(row, sheet_by)
     if qualify_child and sheet_by in CHILD_SHEET_KEYS:
         district = _cell(row, "district") or BLANK_SHEET
@@ -218,8 +248,7 @@ def _overlay_progress(row, project, progress, fmt_pct, status_label):
 
 
 def _project_rows(as_on_date=None):
-    from .views import (_annotate_latest, _fmt_pct, _serialize_project,
-                        _status_label)
+    from .views import _annotate_latest, _fmt_pct, _serialize_project, _status_label
 
     qs = Project.objects.select_related(
         "district",
@@ -354,9 +383,7 @@ def _apply_setup_filters(rows, filters):
 
 def _districts_in_filters(filters):
     values = [
-        value
-        for value in (filters.get("text") or {}).get("district") or []
-        if value
+        value for value in (filters.get("text") or {}).get("district") or [] if value
     ]
     return values
 
@@ -412,43 +439,64 @@ def _too_many_message(count, sheet_by):
         else " Pick a broader grouping, or filter the register first."
     )
     return (
-        f"This grouping would create {count} Excel sheets (limit {MAX_SHEETS})."
-        + hint
+        f"This grouping would create {count} Excel sheets (limit {MAX_SHEETS})." + hint
     )
+
+
+def _text_facet_values(rows, key):
+    counts = {}
+    for row in rows:
+        value = _cell(row, key)
+        counts[value] = counts.get(value, 0) + 1
+    values = []
+    for value, count in sorted(
+        counts.items(), key=lambda item: (item[0] == "", item[0].casefold())
+    ):
+        values.append(
+            {
+                "value": value,
+                "label": "(Blank)" if value == "" else value,
+                "count": count,
+            }
+        )
+    return values
 
 
 def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None):
     sheet_by = _resolve_sheet_by(sheet_by)
     filters = _normalize_setup_filters(setup_filters)
-    rows = _apply_setup_filters(_project_rows(as_on_date), filters)
+    all_rows = _project_rows(as_on_date)
+    rows = _apply_setup_filters(all_rows, filters)
     qualify = sheet_by in CHILD_SHEET_KEYS and len(_districts_in_filters(filters)) != 1
     sheet_count = _sheet_count(rows, sheet_by, qualify_child=qualify)
     text_specs = {key: (label, group) for key, label, group in FILTER_TEXT}
+    text_filters = filters.get("text") or {}
+    base_rows = _apply_setup_filters(
+        all_rows,
+        {
+            "text": {},
+            "number": filters.get("number") or {},
+            "date": filters.get("date") or {},
+        },
+    )
     facets = []
     for key, label, group in FILTER_TEXT:
-        counts = {}
-        for row in rows:
-            value = _cell(row, key)
-            counts[value] = counts.get(value, 0) + 1
-        values = []
-        for value, count in sorted(
-            counts.items(), key=lambda item: (item[0] == "", item[0].casefold())
-        ):
-            values.append(
-                {
-                    "value": value,
-                    "label": "(Blank)" if value == "" else value,
-                    "count": count,
-                }
-            )
+        other_text = {
+            item: values for item, values in text_filters.items() if item != key
+        }
+        facet_rows = (
+            _apply_setup_filters(base_rows, {"text": other_text})
+            if other_text
+            else base_rows
+        )
         facets.append(
             {
                 "key": key,
                 "label": label,
                 "group": group,
                 "type": "text",
-                "values": values,
-                "selected": (filters.get("text") or {}).get(key) or [],
+                "values": _text_facet_values(facet_rows, key),
+                "selected": text_filters.get(key) or [],
             }
         )
     for key, label, group in FILTER_NUMBER:
@@ -481,7 +529,9 @@ def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None):
         "sheet_count": sheet_count,
         "max_sheets": MAX_SHEETS,
         "too_many": sheet_count > MAX_SHEETS,
-        "message": _too_many_message(sheet_count, sheet_by) if sheet_count > MAX_SHEETS else "",
+        "message": (
+            _too_many_message(sheet_count, sheet_by) if sheet_count > MAX_SHEETS else ""
+        ),
         "split_by_district": should_split_by_district(sheet_by, filters),
         "facets": facets,
         "ops": NUMBER_OPS,
@@ -523,23 +573,28 @@ def build_interactive_preview(sheet_by, columns, as_on_date=None, setup_filters=
         (item for item in interactive_meta()["sheet_by"] if item["key"] == sheet_by),
         {"key": sheet_by, "label": "Sheet"},
     )
-    preview_columns = [{"key": "sl_no", "label": "Sl. No."}, *selected]
+    lookup = _column_lookup()
     selected_keys = {col["key"] for col in selected}
     if sheet_by and sheet_by not in selected_keys:
-        preview_columns.insert(
-            1, {"key": sheet_by, "label": grouping.get("label") or sheet_by}
+        selected.append(
+            {
+                "key": sheet_by,
+                "label": lookup.get(sheet_by) or grouping.get("label") or sheet_by,
+            }
         )
-    if sheet_by in CHILD_SHEET_KEYS and "district" not in {
-        col["key"] for col in preview_columns
-    }:
-        preview_columns.insert(1, {"key": "district", "label": "District Name"})
+        selected_keys.add(sheet_by)
+    if sheet_by in CHILD_SHEET_KEYS and "district" not in selected_keys:
+        selected.append(
+            {"key": "district", "label": lookup.get("district") or "District Name"}
+        )
+    preview_columns = [{"key": "sl_no", "label": "Sl. No."}, *_order_columns(selected)]
 
     keep = {"id", "sheet_code", "sheet_name", "sl_no", "status", "district"}
     keep.update(col["key"] for col in preview_columns)
     trimmed = [{key: row.get(key, "") for key in keep} for row in preview_rows]
     districts = _districts_in_filters(filters)
     how = (
-        f"{len(trimmed)} work{'s' if len(trimmed) != 1 else ''} match the setup filters. "
+        f"{len(trimmed)} project{'s' if len(trimmed) != 1 else ''} match the setup filters. "
         + (
             f'Rows are split onto one Excel sheet per {grouping["label"]}. '
             if sheet_by
@@ -597,7 +652,7 @@ def interactive_workbook_bytes(preview, rows, current_sheet=""):
         sheets = [
             {
                 "code": "all",
-                "name": "All works",
+                "name": "All projects",
                 "sanctioned": 0,
                 "completed": 0,
                 "progress": 0,
@@ -609,18 +664,12 @@ def interactive_workbook_bytes(preview, rows, current_sheet=""):
         sheet_rows = by_code.get(meta.get("code") or "all") or []
         if not sheet_rows:
             continue
-        completed = sum(
-            1 for row in sheet_rows if (row.get("status") or "") in COMPLETED_STATUSES
-        )
         title = _safe_sheet_title(meta.get("name") or BLANK_SHEET, used_titles)
         ws = workbook.create_sheet(title)
         wrote = True
         ws.merge_cells(f"A1:{last_col}1")
         heading = ws["A1"]
-        heading.value = (
-            f"{meta.get('name') or title}    ·    Sanctioned {len(sheet_rows)}    ·    "
-            f"Completed {completed}    ·    In progress {len(sheet_rows) - completed}"
-        )
+        heading.value = meta.get("name") or title
         heading.font = Font(bold=True, size=12, color="1F4E79")
         heading.fill = TITLE_FILL
         heading.alignment = CENTER_WRAP
@@ -694,9 +743,7 @@ def interactive_export_response(preview, rows, as_on_date, current_sheet=""):
         files = []
         for district in districts:
             subset = [
-                row
-                for row in rows
-                if (row.get("district") or "").strip() == district
+                row for row in rows if (row.get("district") or "").strip() == district
             ]
             if not subset:
                 continue
@@ -717,7 +764,12 @@ def interactive_export_response(preview, rows, as_on_date, current_sheet=""):
                         "progress": bucket["progress"],
                     }
                 )
-            part = {**preview, "sheets": sheets, "rows": numbered, "total": len(numbered)}
+            part = {
+                **preview,
+                "sheets": sheets,
+                "rows": numbered,
+                "total": len(numbered),
+            }
             files.append(
                 (
                     interactive_filename(as_on_date, label, district),
@@ -732,13 +784,17 @@ def interactive_export_response(preview, rows, as_on_date, current_sheet=""):
             )
             response["Content-Disposition"] = f'attachment; filename="{name}"'
             return response
-        zip_name = excel_filename(f"Interactive-{label}-by-district", as_on_date).replace(
-            ".xlsx", ".zip"
-        )
+        zip_name = excel_filename(
+            f"Interactive-{label}-by-district", as_on_date
+        ).replace(".xlsx", ".zip")
         return interactive_zip_response(files, zip_name)
-    district = districts[0] if sheet_by in CHILD_SHEET_KEYS and len(districts) == 1 else ""
+    district = (
+        districts[0] if sheet_by in CHILD_SHEET_KEYS and len(districts) == 1 else ""
+    )
     filename = interactive_filename(as_on_date, label, district)
-    return interactive_xlsx_response(preview, rows, filename, current_sheet=current_sheet)
+    return interactive_xlsx_response(
+        preview, rows, filename, current_sheet=current_sheet
+    )
 
 
 def interactive_filename(as_on_date, sheet_by_label="", district=""):

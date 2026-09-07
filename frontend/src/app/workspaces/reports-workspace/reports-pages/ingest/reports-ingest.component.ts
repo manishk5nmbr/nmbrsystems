@@ -14,6 +14,8 @@ import {
   CleanupValue,
   ImportBatch,
   ImportIssue,
+  ImportIssueRow,
+  IngestPreview,
   ReportsApiService,
 } from '../../reports-services/reports-api.service';
 
@@ -25,6 +27,31 @@ const TABS = [
   { id: 'cleanup', label: 'Cleanup', link: ['/reports/ingest/cleanup'] },
 ] as const;
 type DataTab = (typeof TABS)[number]['id'];
+
+const UNUSED_MASTER_LABELS: Record<string, string> = {
+  agencies: 'agencies',
+  schemes: 'schemes',
+  blocks: 'blocks',
+  constituencies: 'Vidhan Sabhas',
+  facilities: 'facility types',
+  districts: 'extra districts',
+};
+
+function unusedMasterSummary(counts?: Record<string, number>): string {
+  if (!counts) {
+    return ' Unused master records were also removed.';
+  }
+  const parts = Object.entries(UNUSED_MASTER_LABELS)
+    .map(([key, label]) => {
+      const n = counts[key] || 0;
+      return n ? `${n} unused ${label}` : '';
+    })
+    .filter(Boolean);
+  if (!parts.length) {
+    return ' Official districts were kept.';
+  }
+  return ` Removed ${parts.join(', ')}. Official districts were kept.`;
+}
 
 @Component({
   selector: 'app-reports-ingest',
@@ -60,9 +87,14 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
   protected readonly error = signal('');
   protected readonly batch = signal<ImportBatch | null>(null);
   protected readonly issues = signal<ImportIssue[]>([]);
+  protected readonly issueRows = signal<ImportIssueRow[]>([]);
+  protected readonly willImport = signal(0);
+  protected readonly willSkip = signal(0);
+  protected readonly issueRowFilter = signal<'all' | 'import' | 'skip'>('all');
   protected readonly applyResult = signal('');
   protected readonly history = signal<ImportBatch[]>([]);
   protected readonly historyLoading = signal(false);
+  protected readonly importPane = signal<'summary' | 'issues' | 'history'>('summary');
 
   protected readonly cleanupColumns = signal<CleanupColumn[]>([]);
   protected readonly cleanupLoading = signal(false);
@@ -82,15 +114,15 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
       case 'analysis':
         return 'Inspect a column for blanks and likely spelling variants, then merge one value into another.';
       case 'cleanup':
-        return 'Remove all current works, import batches, and generated reports. Master lists are kept.';
+        return 'Remove all current projects and generated reports. Unused master-field records go with them. Official districts, import history, and activity are kept.';
       case 'fields':
-        return 'Fixed lists that Project metadata maps to. Rename here and every linked work follows.';
+        return 'Fixed lists that Project metadata maps to. Rename here and every linked project follows.';
       case 'activity':
         return 'Who changed Project metadata, when, and what they changed. Admins can undo a cell if it has not been overwritten.';
       case 'import':
-        return 'Upload a district-wise Excel. A later file with a new as-on date adds that month’s progress to the same works — matched by sanction number, then district and name.';
+        return 'Upload a district-wise Excel. A later file with a new as-on date adds that month’s progress to the same projects — matched by sanction number, then district and name.';
       default:
-        return 'Upload a district-wise Excel. A later file with a new as-on date adds that month’s progress to the same works — matched by sanction number, then district and name.';
+        return 'Upload a district-wise Excel. A later file with a new as-on date adds that month’s progress to the same projects — matched by sanction number, then district and name.';
     }
   });
   protected selectedColumn(): CleanupColumn | null {
@@ -141,6 +173,18 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
     }
     return 'Also: ' + names.slice(0, 4).join(', ') + ' +' + (names.length - 4);
   }
+
+  protected readonly visibleIssueRows = computed(() => {
+    const rows = this.issueRows();
+    const filter = this.issueRowFilter();
+    if (filter === 'import') {
+      return rows.filter((row) => row.will_import);
+    }
+    if (filter === 'skip') {
+      return rows.filter((row) => !row.will_import);
+    }
+    return rows;
+  });
 
   protected readonly progressPct = computed(() => {
     const current = this.batch();
@@ -199,11 +243,9 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
     this.api.upload(chosen, this.asOnDate).subscribe({
       next: (res) => {
         this.busy.set(false);
-        this.batch.set(res.batch ?? null);
-        this.issues.set(res.issues || []);
-        this.message.set(
-          `${res.batch?.row_count} rows parsed. ${res.batch?.warning_count} issues. Apply to write the register.`,
-        );
+        this.applyPreview(res);
+        this.importPane.set('summary');
+        this.message.set(this.parseSummary(res.batch, res.will_import, res.will_skip));
         this.loadHistory();
       },
       error: (err) => {
@@ -218,18 +260,23 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
       return;
     }
     if (this.batch()?.id === item.id) {
+      this.importPane.set('summary');
       return;
     }
     this.error.set('');
     this.applyResult.set('');
     this.api.ingestBatch(item.id).subscribe({
       next: (res) => {
-        this.batch.set(res.batch);
-        this.issues.set(res.issues);
+        this.applyPreview(res);
+        this.importPane.set('summary');
+        const current = res.batch;
+        if (!current) {
+          return;
+        }
         this.message.set(
-          res.batch.status === 'APPLIED'
-            ? `Applied ${res.batch.created_count} created, ${res.batch.updated_count} updated, ${res.batch.skipped_count} skipped.`
-            : `${res.batch.row_count} rows parsed. ${res.batch.warning_count} issues.`,
+          current.status === 'APPLIED'
+            ? `Applied ${current.created_count} created, ${current.updated_count} updated, ${current.skipped_count} skipped.`
+            : this.parseSummary(current, res.will_import, res.will_skip),
         );
       },
       error: () => {
@@ -262,6 +309,9 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
             );
             this.loadStats();
             this.loadHistory();
+            this.api.ingestBatch(current.id).subscribe({
+              next: (preview) => this.applyPreview(preview),
+            });
             break;
           }
         } catch (err: unknown) {
@@ -320,15 +370,21 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
         this.confirmText = '';
         this.batch.set(null);
         this.issues.set([]);
+        this.issueRows.set([]);
+        this.willImport.set(0);
+        this.willSkip.set(0);
         this.applyResult.set('');
-        this.history.set([]);
         this.projectCount.set(0);
         this.profile.set(null);
         this.columnKey = '';
         this.mergeFrom = null;
         this.mergeTo = '';
+        this.loadHistory();
+        this.loadStats();
         this.message.set(
-          `${res.message}. ${res.batches} import batches and ${res.runs} generated reports were removed. Districts and schemes were kept.`,
+          `${res.message}. Import history and activity were kept.` +
+            (res.runs ? ` ${res.runs} generated reports were removed.` : '') +
+            unusedMasterSummary(res.unused_masters),
         );
       },
       error: (err) => {
@@ -437,6 +493,53 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
       return value;
     }
     return date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  protected setImportPane(pane: 'summary' | 'issues' | 'history'): void {
+    this.importPane.set(pane);
+  }
+
+  protected setIssueRowFilter(value: string): void {
+    if (value === 'import' || value === 'skip' || value === 'all') {
+      this.issueRowFilter.set(value);
+    }
+  }
+
+  protected outcomeLabel(willImport: boolean): string {
+    const applied = this.batch()?.status === 'APPLIED';
+    if (willImport) {
+      return applied ? 'Imported' : 'Will import';
+    }
+    return applied ? 'Skipped' : 'Will skip';
+  }
+
+  protected issueTypesLabel(types: string[]): string {
+    return [...new Set(types)].join(', ');
+  }
+
+  private applyPreview(res: IngestPreview): void {
+    const issues = (res.issues || []).map((issue) => ({ ...issue, will_import: true }));
+    const issueRows = (res.issue_rows || []).map((row) => ({ ...row, will_import: true }));
+    this.batch.set(res.batch ?? null);
+    this.issues.set(issues);
+    this.issueRows.set(issueRows);
+    const rowCount = res.batch?.row_count || 0;
+    this.willImport.set(res.will_import ?? rowCount);
+    this.willSkip.set(0);
+    this.issueRowFilter.set('all');
+  }
+
+  private parseSummary(batch: ImportBatch | undefined, willImport?: number, willSkip?: number): string {
+    const rows = batch?.row_count ?? 0;
+    const issues = batch?.warning_count ?? 0;
+    const importing = willImport ?? this.willImport();
+    const skipping = willSkip ?? this.willSkip();
+    return (
+      `${rows} rows parsed. ${importing} will be imported` +
+      (skipping ? `, ${skipping} will be skipped` : '') +
+      (issues ? ` · ${issues} issues kept for review` : '') +
+      '. Missing districts, schemes, and other master values are created on Apply.'
+    );
   }
 
   private loadStats(): void {

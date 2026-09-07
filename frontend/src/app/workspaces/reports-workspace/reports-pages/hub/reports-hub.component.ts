@@ -36,17 +36,17 @@ export class ReportsHubComponent implements OnInit {
       {
         label: 'Projects',
         value: stats?.projects ?? 0,
-        hint: 'Every work currently in the Project metadata register.\nOne row is one hospital or health facility work.',
+        hint: 'Every project currently in the Project metadata register.\nOne row is one hospital or health facility project.',
       },
       {
         label: 'Districts',
         value: stats?.districts ?? 0,
-        hint: 'Bihar districts that have at least one work in the register.\nUse the map below to open that district sheet.',
+        hint: 'Bihar districts that have at least one project in the register.\nUse the map below to open that district sheet.',
       },
       {
         label: 'Types of funds',
         value: stats?.schemes ?? this.funds().length,
-        hint: 'Distinct funding sources tagged on those works.\nNHM, XV-FC, PM-ABHIM, State Fund, and others.',
+        hint: 'Distinct funding sources tagged on those projects.\nNHM, XV-FC, PM-ABHIM, State Fund, and others.',
       },
     ];
   });
@@ -57,37 +57,43 @@ export class ReportsHubComponent implements OnInit {
         label: 'Completed',
         value: status?.completed ?? 0,
         tone: 'done',
-        hint: 'Works that are finished or already handed over.\nCounted from Completed and Handed over status.',
+        hint: 'Projects that are finished or already handed over.\nCounted from Completed and Handed over status.',
       },
       {
         label: 'In progress',
         value: status?.in_progress ?? 0,
         tone: 'live',
-        hint: 'Works where construction is underway on site.\nPhysical progress is being recorded against them.',
+        hint: 'Projects where construction is underway on site.\nPhysical progress is being recorded against them.',
       },
       {
         label: 'Tender / LoA',
         value: status?.tender ?? 0,
         tone: 'wait',
-        hint: 'Works still in tender, tender finalised, or LoA issued.\nSite work has not started yet.',
+        hint: 'Projects still in tender, tender finalised, or LoA issued.\nOn-site construction has not started yet.',
       },
       {
         label: 'Not started',
         value: status?.not_started ?? 0,
         tone: 'idle',
-        hint: 'Sanctioned works that have not begun on site.\nNo tender or execution movement yet.',
+        hint: 'Sanctioned projects that have not begun on site.\nNo tender or execution movement yet.',
       },
       {
         label: 'Held / dropped',
         value: status?.held ?? 0,
         tone: 'hold',
-        hint: 'Works on hold, proposed to drop, or already dropped.\nThese are not moving in the current cycle.',
+        hint: 'Projects on hold, proposed to drop, or already dropped.\nThese are not moving in the current cycle.',
+      },
+      {
+        label: 'Land issue',
+        value: status?.land_issue ?? 0,
+        tone: 'wait',
+        hint: 'Projects coded as Land Issue.\nMapped from Current Status text that mentions land.',
       },
       {
         label: 'Unknowns',
         value: status?.unknowns ?? status?.blank ?? 0,
         tone: 'idle',
-        hint: 'Projects whose status is blank or could not be mapped to a known code.\nThese are the remainder after Completed, In progress, Tender / LoA, Not started, and Held / dropped.',
+        hint: 'Projects whose status is blank or could not be mapped to a known code.\nThese are the remainder after Completed, In progress, Tender / LoA, Not started, Held / dropped, and Land issue.',
       },
     ];
   });
@@ -96,10 +102,7 @@ export class ReportsHubComponent implements OnInit {
     this.api.definitions().subscribe({
       next: (d) => this.reports.set(d.reports),
     });
-    this.api.seed().subscribe({
-      next: () => this.loadStats(),
-      error: () => this.loadStats(),
-    });
+    this.loadStats();
   }
 
   protected printDashboard(): void {

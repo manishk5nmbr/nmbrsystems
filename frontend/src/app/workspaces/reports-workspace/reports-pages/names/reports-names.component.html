@@ -12,6 +12,22 @@
   </div>
   @if (isAdmin) {
     <div class="fields-bar__actions">
+      <span
+        [title]="
+          unusedCount()
+            ? 'Remove every ' + copy().noun + ' with 0 projects'
+            : 'No unused ' + copy().noun + 's with 0 projects'
+        "
+      >
+        <app-btn
+          variant="secondary"
+          size="sm"
+          (click)="openBulkDelete()"
+          [disabled]="saving() || !unusedCount()"
+        >
+          Delete unused{{ unusedCount() ? ' (' + unusedCount() + ')' : '' }}
+        </app-btn>
+      </span>
       <app-btn size="sm" (click)="openCreate()">{{ copy().add }}</app-btn>
     </div>
   }
@@ -40,6 +56,17 @@
         @for (item of districts(); track item.id) {
           <option [value]="item.id">{{ item.name }}</option>
         }
+      </select>
+    </label>
+    <label>
+      Official list
+      <select
+        name="officialFilter"
+        [ngModel]="officialFilter()"
+        (ngModelChange)="officialFilter.set($event)"
+      >
+        <option value="all">All</option>
+        <option value="anomaly">Anomalies{{ anomalyCount() ? ' (' + anomalyCount() + ')' : '' }}</option>
       </select>
     </label>
   }
@@ -71,6 +98,7 @@
           }
           @if (needsDistrict()) {
             <th>District</th>
+            <th>Official list</th>
           }
           @if (kind() === 'schemes') {
             <th>Report</th>
@@ -78,7 +106,20 @@
           @if (kind() === 'facilities') {
             <th>Class</th>
           }
-          <th>Works</th>
+          <th
+            [attr.aria-sort]="
+              projectDir() === 'asc' ? 'ascending' : projectDir() === 'desc' ? 'descending' : 'none'
+            "
+          >
+            <button type="button" class="rg-sort" (click)="toggleProjectSort()">
+              Projects
+              @if (projectDir()) {
+                <span class="rg-sort__mark" aria-hidden="true">{{
+                  projectDir() === 'asc' ? '↑' : '↓'
+                }}</span>
+              }
+            </button>
+          </th>
           <th></th>
         </tr>
       </thead>
@@ -95,6 +136,18 @@
             }
             @if (needsDistrict()) {
               <td>{{ row.district || '—' }}</td>
+              <td>
+                @if (row.official?.ok) {
+                  <span class="official official--ok">Matches</span>
+                } @else if (row.official) {
+                  <div class="official official--warn" [title]="row.official.note">
+                    <span>{{ officialIssue(row) }}</span>
+                    <small>{{ officialSuggestion(row) }}</small>
+                  </div>
+                } @else {
+                  —
+                }
+              </td>
             }
             @if (kind() === 'schemes') {
               <td>{{ row.report_code || '—' }}</td>
@@ -178,10 +231,118 @@
         }
       </div>
       <footer class="edit-modal__foot">
-        <app-btn variant="ghost" (click)="closeEditor()" [disabled]="saving()">Cancel</app-btn>
-        <app-btn (click)="save()" [loading]="saving()" [disabled]="saving()">
-          {{ editing() ? 'Save' : 'Add' }}
-        </app-btn>
+        @if (isAdmin && editing()) {
+          <div class="edit-modal__danger">
+            @if (!deleteConfirmOpen) {
+              <span
+                [title]="
+                  canDelete()
+                    ? 'Remove this unused ' + copy().noun
+                    : 'Only unused records (0 projects) can be removed'
+                "
+              >
+                <app-btn
+                  variant="secondary"
+                  size="sm"
+                  (click)="openDelete()"
+                  [disabled]="saving() || !canDelete()"
+                >
+                  Delete {{ copy().noun }}
+                </app-btn>
+              </span>
+            } @else {
+              <label class="edit-modal__confirm">
+                Type <strong>DELETE</strong>
+                <input
+                  type="text"
+                  name="deleteConfirm"
+                  [(ngModel)]="deleteConfirmText"
+                  autocomplete="off"
+                  [disabled]="saving()"
+                />
+              </label>
+              <app-btn variant="ghost" size="sm" (click)="cancelDelete()" [disabled]="saving()">
+                Cancel
+              </app-btn>
+              <app-btn
+                variant="secondary"
+                size="sm"
+                (click)="deleteItem()"
+                [loading]="saving()"
+                [disabled]="saving() || deleteConfirmText.trim().toUpperCase() !== 'DELETE'"
+              >
+                {{ saving() ? 'Removing…' : 'Remove' }}
+              </app-btn>
+            }
+          </div>
+        }
+        <div class="edit-modal__foot-main">
+          <app-btn variant="ghost" (click)="closeEditor()" [disabled]="saving()">Cancel</app-btn>
+          <app-btn (click)="save()" [loading]="saving()" [disabled]="saving() || deleteConfirmOpen">
+            {{ editing() ? 'Save' : 'Add' }}
+          </app-btn>
+        </div>
+      </footer>
+    </div>
+  </div>
+}
+
+@if (bulkDeleteOpen) {
+  <div class="edit-modal" (click)="cancelBulkDelete()">
+    <div class="edit-modal__panel" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <header class="edit-modal__head">
+        <div>
+          <p class="edit-modal__kicker">Master Fields</p>
+          <h2>Delete unused {{ copy().noun }}s</h2>
+        </div>
+        <button type="button" class="edit-modal__close" (click)="cancelBulkDelete()" [disabled]="saving()">
+          Close
+        </button>
+      </header>
+      @if (error()) {
+        <p class="edit-modal__error">{{ error() }}</p>
+      }
+      <div class="edit-modal__body">
+        <p class="bulk-delete__copy">
+          This will remove
+          <strong>{{ unusedCount() }}</strong>
+          unused {{ copy().noun }}{{ unusedCount() === 1 ? '' : 's' }} with 0 projects{{
+            needsDistrict() && districtFilter() ? ' in the selected district' : ''
+          }}.
+          Records that still have projects are kept.
+          @if (kind() === 'districts') {
+            Official Bihar districts are kept so import can match the Excel file.
+            Unused blocks and Vidhan Sabhas in removable districts are also removed.
+          }
+        </p>
+        @if (q().trim()) {
+          <p class="bulk-delete__copy bulk-delete__copy--muted">
+            Search is ignored. Every unused record is removed, not only the visible rows.
+          </p>
+        }
+        <label class="rename-field">
+          Type DELETE to confirm
+          <input
+            type="text"
+            name="bulkDeleteConfirm"
+            [(ngModel)]="bulkDeleteText"
+            autocomplete="off"
+            [disabled]="saving()"
+          />
+        </label>
+      </div>
+      <footer class="edit-modal__foot">
+        <div class="edit-modal__foot-main">
+          <app-btn variant="ghost" (click)="cancelBulkDelete()" [disabled]="saving()">Cancel</app-btn>
+          <app-btn
+            variant="secondary"
+            (click)="deleteUnused()"
+            [loading]="saving()"
+            [disabled]="saving() || bulkDeleteText.trim().toUpperCase() !== 'DELETE'"
+          >
+            {{ saving() ? 'Removing…' : 'Remove unused' }}
+          </app-btn>
+        </div>
       </footer>
     </div>
   </div>

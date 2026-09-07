@@ -74,7 +74,7 @@
             (click)="chooseSheetBy(option.key)"
           >
             <strong>{{ option.label }}</strong>
-            <span>{{ option.key ? 'One sheet per value' : 'Keep every work on a single sheet' }}</span>
+            <span>{{ option.key ? 'One sheet per value' : 'Keep every project on a single sheet' }}</span>
           </button>
         }
       </div>
@@ -98,9 +98,16 @@
         </p>
       }
       <div class="wizard__meta">
-        <span class="pill" [class.pill--warn]="setup()?.too_many">{{
-          setupLoading() ? 'Counting sheets…' : setupSummary() || 'Choose filters'
-        }}</span>
+        <span
+          class="pill"
+          [class.pill--warn]="setup()?.too_many"
+          [class.pill--busy]="setupLoading()"
+          >{{
+            setupLoading() && !setup()
+              ? 'Counting sheets…'
+              : setupSummary() || 'Choose filters'
+          }}</span
+        >
         @if (setup()?.split_by_district) {
           <span class="pill pill--accent">One Excel per district (ZIP)</span>
         }
@@ -136,8 +143,21 @@
                           <button type="button" class="ghost" (click)="selectMatchingText(facet)">
                             Select matching
                           </button>
-                          <button type="button" class="ghost" (click)="clearTextFilter(facet.key, $event)">
+                          <button
+                            type="button"
+                            class="ghost"
+                            [class.ghost--active]="textFilterMode(facet.key) === 'all'"
+                            (click)="clearTextFilter(facet.key, $event)"
+                          >
                             All
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost"
+                            [class.ghost--active]="textFilterMode(facet.key) === 'none'"
+                            (click)="unselectAllText(facet.key, $event)"
+                          >
+                            None
                           </button>
                         </div>
                         <div class="filter-card__list" role="listbox" aria-multiselectable="true">
@@ -223,7 +243,7 @@
         <section class="picker-group">
           <header>
             <h3>{{ group.label }}</h3>
-            <div>
+            <div class="picker-group__actions">
               <button type="button" class="ghost" (click)="selectGroup(group.id, true)">All</button>
               <button type="button" class="ghost" (click)="selectGroup(group.id, false)">None</button>
             </div>
@@ -252,7 +272,7 @@
       <p>
         Sheets by <strong>{{ sheetByLabel() || 'one sheet' }}</strong>
         · {{ selectedCount() }} columns
-        · {{ allTotals().sanctioned }} works
+        · {{ allTotals().sanctioned }} projects
         @if (splitByDistrict()) {
           · ZIP by district
         }
@@ -438,7 +458,7 @@
     }
 
     <footer class="status-bar">
-      <span>{{ rows().length }} of {{ sourceRows().length }} works on this sheet</span>
+      <span>{{ rows().length }} of {{ sourceRows().length }} projects on this sheet</span>
       <span class="status-bar__hint">{{
         splitByDistrict()
           ? 'Download writes one Excel file per district, packed as a ZIP'

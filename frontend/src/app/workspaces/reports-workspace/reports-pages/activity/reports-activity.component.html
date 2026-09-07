@@ -85,8 +85,8 @@
               }
             </td>
             <td>{{ event.field_label }}</td>
-            <td class="clip" [title]="event.old_value">{{ event.old_value || '—' }}</td>
-            <td class="clip" [title]="event.new_value">{{ event.new_value || '—' }}</td>
+            <td class="value" [title]="event.old_value">{{ event.old_value || '—' }}</td>
+            <td class="value" [title]="event.new_value">{{ event.new_value || '—' }}</td>
             <td>
               @if (event.undone) {
                 <span class="muted">Undone</span>

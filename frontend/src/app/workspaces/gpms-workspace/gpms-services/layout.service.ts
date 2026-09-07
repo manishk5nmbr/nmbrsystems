@@ -1,9 +1,8 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
-import { GPMS_NAV_ITEMS } from '../gpms-config/navigation.config';
 import { REPORTS_NAV_ITEMS } from '../../reports-workspace/reports-config/navigation.config';
-import { NavItem } from '../gpms-models/project.model';
+import { NavItem } from '../../../shared/nav-item';
 
 @Injectable({ providedIn: 'root' })
 export class LayoutService {
@@ -15,7 +14,7 @@ export class LayoutService {
   readonly expandedNested = signal<Record<string, boolean>>({});
   readonly currentUrl = signal('');
   readonly inReports = signal(false);
-  readonly navItems = signal<NavItem[]>(GPMS_NAV_ITEMS);
+  readonly navItems = signal<NavItem[]>(REPORTS_NAV_ITEMS);
   readonly brandTitle = computed(() => 'BMSICL Reports');
   readonly brandSub = computed(() => 'Dashboard, data and templates');
 
@@ -30,11 +29,10 @@ export class LayoutService {
     this.currentUrl.set(url.split('?')[0]);
     const reports = url.startsWith('/reports');
     this.inReports.set(reports);
-    const items = reports ? REPORTS_NAV_ITEMS : GPMS_NAV_ITEMS;
-    this.navItems.set(items);
+    this.navItems.set(REPORTS_NAV_ITEMS);
     this.expandedGroups.update((state) => {
       const next = { ...state };
-      for (const item of items) {
+      for (const item of REPORTS_NAV_ITEMS) {
         const group = item.group;
         if (group && next[group] === undefined) {
           next[group] = true;
@@ -44,7 +42,7 @@ export class LayoutService {
     });
     this.expandedNested.update((state) => {
       const next = { ...state };
-      for (const item of items) {
+      for (const item of REPORTS_NAV_ITEMS) {
         if (item.children?.length && next[item.label] === undefined) {
           next[item.label] = true;
         }

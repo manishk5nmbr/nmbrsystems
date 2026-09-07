@@ -27,7 +27,6 @@ R1_SHEETS = [
 
 R1_COLUMNS = [
     ("sl_no", "Sl. No."),
-    ("region", "North/ South"),
     ("district", "District Name"),
     ("project_details", "Project Details"),
     ("aa_amount", "Amount of A.A (Rs. in Cr)"),
@@ -37,10 +36,6 @@ R1_COLUMNS = [
     ("physical_status", "Physical Status with %age."),
     ("financial_expenses", "Financial Expenses (Rs. in Cr)"),
     ("status", "Status"),
-    ("revised_ts", "Revised TS Amount"),
-    ("eot", "EOT (if any)"),
-    ("inaugurated", "Inaugurated/ Stone Laying"),
-    ("action_taken", "Action Taken"),
     ("remarks", "Remarks"),
 ]
 
@@ -52,10 +47,10 @@ UI_DATE_COLUMNS = [
 COMPLETED_STATUSES = {"COMPLETED", "HANDED_OVER"}
 
 R1_HOW = (
-    "Works classified as major projects are pulled out "
+    "Projects classified as major are pulled out "
     "and regrouped onto eight class sheets (Medical College GOI/GOB, Model Hospital, MCH, "
     "SDH, Other Major, Ayurvedic College, Sadar Hospital). Columns are reshaped for HQ "
-    "review: region, project details, AA, agency, agreement, start/completion, and physical "
+    "review: project details, AA, agency, agreement, start/completion, and physical "
     "status. Progress % / amount spent / status / remarks come from the latest Project "
     "Progression on or before the selected as-on date, over Project metadata."
 )
@@ -77,7 +72,6 @@ THIN = Border(
     bottom=Side(style="thin", color="D0D5DD"),
 )
 R1_COL_WIDTHS = {
-    "region": 12,
     "sl_no": 8,
     "district": 16,
     "project_details": 38,
@@ -88,10 +82,6 @@ R1_COL_WIDTHS = {
     "physical_status": 52,
     "financial_expenses": 16,
     "status": 14,
-    "revised_ts": 14,
-    "eot": 12,
-    "inaugurated": 16,
-    "action_taken": 22,
     "remarks": 28,
 }
 
@@ -229,7 +219,6 @@ def _r1_row(
         "id": project.id,
         "sheet_code": sheet_code,
         "sheet_name": sheet_name,
-        "region": project.district.region if project.district else "",
         "sl_no": sl_no,
         "district": project.district.name_en if project.district else "",
         "project_details": details,
@@ -240,10 +229,6 @@ def _r1_row(
         "physical_status": _physical_status(view),
         "financial_expenses": _spent_display(view),
         "status": _status_text_from_code(_row_status(project, progress)),
-        "revised_ts": "",
-        "eot": "",
-        "inaugurated": "",
-        "action_taken": "",
         "remarks": view.remarks_text if view else "",
         **_ui_dates(project),
     }
@@ -363,33 +348,33 @@ SCHEME_EXTRACTS = {
         "name": "PM-ABHIM",
         "schemes": ["PM-ABHIM"],
         "how": (
-            "Derived from Project metadata by keeping works whose source of fund is PM-ABHIM. "
+            "Derived from Project metadata by keeping projects whose source of fund is PM-ABHIM. "
             "Columns are reshaped to the SHS funder layout (project, village, block, district, "
             "scheme, AA, agreement, physical %, status, expected completion). Edit Project metadata "
             "to change this extract."
         ),
         "significance": (
             "PM-ABHIM progress pack for State Health Society. Used to report Ayushman Bharat "
-            "Health Infrastructure Mission works."
+            "Health Infrastructure Mission projects."
         ),
     },
     "R3": {
         "name": "XV-FC",
         "schemes": ["XV-FC"],
         "how": (
-            "Derived from Project metadata by keeping works whose source of fund is XV-FC / "
+            "Derived from Project metadata by keeping projects whose source of fund is XV-FC / "
             "15th Finance Commission. Same SHS column layout as the other funder extracts."
         ),
         "significance": (
             "15th Finance Commission health-infrastructure extract. Review meetings use this "
-            "list to track FC-tied works separately from state and NHM funding."
+            "list to track FC-tied projects separately from state and NHM funding."
         ),
     },
     "R4": {
         "name": "7-Nishchay Yojna",
         "schemes": ["7-NISHCHAY"],
         "how": (
-            "Derived from Project metadata by keeping 7-Nishchay Yojna works, plus nursing "
+            "Derived from Project metadata by keeping 7-Nishchay Yojna projects, plus nursing "
             "college facilities that sit on that programme even when the scheme tag differs. "
         ),
         "significance": (
@@ -400,7 +385,7 @@ SCHEME_EXTRACTS = {
         "name": "NHM Project",
         "schemes": ["NHM"],
         "how": (
-            "Derived from Project metadata by keeping works whose source of fund is NHM. "
+            "Derived from Project metadata by keeping projects whose source of fund is NHM. "
         ),
         "significance": (""),
     },
@@ -408,7 +393,7 @@ SCHEME_EXTRACTS = {
         "name": "Agriculture Department",
         "schemes": ["AGRI-DEPT"],
         "how": (
-            "Derived from Project metadata by keeping Agriculture Department works "
+            "Derived from Project metadata by keeping Agriculture Department projects "
             "(sub-divisional agriculture offices and related boundary walls). "
             "Matches R6 - Agriculture Department.xlsx."
         ),
@@ -456,22 +441,22 @@ SCHEME_EXTRACTS = {
         "name": "Health Dept Projects",
         "schemes": ["HEALTH-DEPT"],
         "how": (
-            "Derived from Project metadata by keeping works whose source of fund is Health Department. "
+            "Derived from Project metadata by keeping projects whose source of fund is Health Department. "
             "Matches R10 - Progress Report of Health Dept Projects.xlsx."
         ),
         "significance": (
-            "Health Department APHC, HWC, HSC, CHC and related works pack."
+            "Health Department APHC, HWC, HSC, CHC and related projects pack."
         ),
     },
     "R11": {
         "name": "SHS Projects",
         "schemes": ["SHS"],
         "how": (
-            "Derived from Project metadata by keeping State Health Society works. "
+            "Derived from Project metadata by keeping State Health Society projects. "
             "Matches R11 - SHS PROJECTS TILL DATE.xlsx."
         ),
         "significance": (
-            "SHS-funded CHC, APHC, UHWC, HWC, trauma, blood bank and related works."
+            "SHS-funded CHC, APHC, UHWC, HWC, trauma, blood bank and related projects."
         ),
     },
     "R12": {
@@ -480,11 +465,11 @@ SCHEME_EXTRACTS = {
         "facility_types": ["CHC", "APHC", "HWC"],
         "statuses": ["IN_PROGRESS", "NOT_STARTED"],
         "how": (
-            "Derived from Project metadata by keeping CHC, APHC and HWC works that are in progress "
+            "Derived from Project metadata by keeping CHC, APHC and HWC projects that are in progress "
             "or not started. Matches R12 - Vidhan Sabha (WIP_NS) projects.xlsx."
         ),
         "significance": (
-            "Vidhan Sabha review pack of works still open: in progress or not started."
+            "Vidhan Sabha review pack of projects still open: in progress or not started."
         ),
     },
     "R13": {
@@ -492,11 +477,11 @@ SCHEME_EXTRACTS = {
         "schemes": ["AYUSH"],
         "facility_types": ["AYUSH_COLLEGE"],
         "how": (
-            "Derived from Project metadata by keeping Ayush-funded works and Ayurvedic / Homeopathic "
+            "Derived from Project metadata by keeping Ayush-funded projects and Ayurvedic / Homeopathic "
             "colleges. Matches R13 - Ayush.xlsx."
         ),
         "significance": (
-            "Ayush (Ayurveda / Homeopathy / Unani) works pack for departmental review."
+            "Ayush (Ayurveda / Homeopathy / Unani) projects pack for departmental review."
         ),
     },
 }

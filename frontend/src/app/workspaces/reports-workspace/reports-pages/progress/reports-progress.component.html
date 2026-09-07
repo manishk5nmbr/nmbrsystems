@@ -1,6 +1,6 @@
 <app-page-header
   title="Progress"
-  subtitle="How many works received a monthly progression update, and where the gaps are."
+  subtitle="How many projects received a monthly progression update, and where the gaps are."
 />
 
 <app-reports-data-tabs />
@@ -35,7 +35,7 @@
   <div class="panel__head">
     <h2 class="panel__title">Projects updated by month</h2>
     <p>
-      Click a month to see district mix, status, and the works that were reported.
+      Click a month to see district mix, status, and the projects that were reported.
       {{ data()?.month?.label || '' }}
       @if (data()?.month?.current) {
         is the current month.
@@ -74,7 +74,7 @@
   <article class="panel gpms-card">
     <div class="panel__head">
       <h2 class="panel__title">Districts in {{ data()?.month?.label || 'this month' }}</h2>
-      <p>Works with at least one report in the selected month.</p>
+      <p>Projects with at least one report in the selected month.</p>
     </div>
     @if (loading()) {
       <div class="panel__wait">
@@ -130,8 +130,8 @@
 
 <section class="panel gpms-card">
   <div class="panel__head">
-    <h2 class="panel__title">Works reported in {{ data()?.month?.label || 'this month' }}</h2>
-    <p>Latest progression rows for the month. Open a work to see its full report history.</p>
+    <h2 class="panel__title">Projects reported in {{ data()?.month?.label || 'this month' }}</h2>
+    <p>Latest progression rows for the month. Open a project to see its full report history.</p>
   </div>
   @if (loading()) {
     <div class="panel__wait">

@@ -24,6 +24,7 @@ class ProjectStatus(models.TextChoices):
     TO_BE_DROPPED = "TO_BE_DROPPED"
     DROPPED = "DROPPED"
     ON_HOLD = "ON_HOLD"
+    LAND_ISSUE = "LAND_ISSUE"
 
 
 class Blocker(models.TextChoices):

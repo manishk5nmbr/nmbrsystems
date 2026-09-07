@@ -1,6 +1,6 @@
 <app-page-header
   title="Financial"
-  subtitle="HQ bill submissions for each work. Add or edit rows from Project metadata."
+  subtitle="HQ bill submissions for each project. Add or edit rows from Project metadata."
 />
 
 <app-reports-data-tabs />
@@ -69,7 +69,7 @@
 <section class="panel gpms-card">
   <div class="panel__head">
     <h2 class="panel__title">Project groups in {{ data()?.month?.label || 'this month' }}</h2>
-    <p>Click a group to filter the bill list. Group is taken from the work’s project group field.</p>
+    <p>Click a group to filter the bill list. Group is taken from the project group field.</p>
   </div>
   @if (loading()) {
     <div class="panel__wait">
@@ -107,7 +107,7 @@
         · {{ group() }}
       }
     </h2>
-    <p>Open a work to add, edit, or see its full bill history.</p>
+    <p>Open a project to add, edit, or see its full bill history.</p>
   </div>
   @if (loading()) {
     <div class="panel__wait">

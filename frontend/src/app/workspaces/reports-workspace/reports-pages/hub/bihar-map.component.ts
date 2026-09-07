@@ -9,6 +9,7 @@ type MapMetric =
   | 'tender'
   | 'not_started'
   | 'held'
+  | 'land_issue'
   | 'unknowns';
 
 interface DistrictShape {
@@ -43,6 +44,7 @@ export class BiharMapComponent {
     { id: 'tender', label: 'Tender / LoA' },
     { id: 'not_started', label: 'Not started' },
     { id: 'held', label: 'Held / dropped' },
+    { id: 'land_issue', label: 'Land issue' },
     { id: 'unknowns', label: 'Unknowns' },
   ];
 
@@ -62,6 +64,7 @@ export class BiharMapComponent {
         tender: row?.tender ?? 0,
         not_started: row?.not_started ?? 0,
         held: row?.held ?? 0,
+        land_issue: row?.land_issue ?? 0,
         unknowns: row ? this.unknownsOf(row) : 0,
         region: row?.region ?? '',
         division: row?.division ?? '',
@@ -109,6 +112,9 @@ export class BiharMapComponent {
     }
     if (metric === 'held') {
       return row.held;
+    }
+    if (metric === 'land_issue') {
+      return row.land_issue ?? 0;
     }
     if (metric === 'unknowns') {
       return this.unknownsOf(row);

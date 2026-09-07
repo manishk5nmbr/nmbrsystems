@@ -113,6 +113,7 @@ const FILTER_KEYS = [
   'completion_date',
   'physical_pct',
   'financial_pct',
+  'status_label',
   'current_status',
   'remarks',
   'expected_completion',
@@ -391,6 +392,14 @@ export const EXCEL_COLUMNS: ExcelColumn[] = [
     filter: true,
   },
   {
+    key: 'status_label',
+    label: 'Status',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
+  {
     key: 'current_status',
     label: 'Current Status',
     editable: true,
@@ -481,6 +490,8 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
   protected editError = '';
   protected editLoaFile: File | null = null;
   protected editLoaRemove = false;
+  protected deleteConfirmOpen = false;
+  protected deleteConfirmText = '';
 
   private lastQuery = '';
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -887,6 +898,8 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
     this.editError = '';
     this.editLoaFile = null;
     this.editLoaRemove = false;
+    this.deleteConfirmOpen = false;
+    this.deleteConfirmText = '';
   }
 
   protected saveEdit(): void {
@@ -949,6 +962,63 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
       error: (err) => {
         this.editSaving.set(false);
         this.editError = err?.error?.error || 'Could not save changes.';
+      },
+    });
+  }
+
+  protected openDelete(): void {
+    if (!this.isAdmin || this.editSaving() || !this.editProject()) {
+      return;
+    }
+    this.deleteConfirmText = '';
+    this.editError = '';
+    this.deleteConfirmOpen = true;
+  }
+
+  protected cancelDelete(): void {
+    if (this.editSaving()) {
+      return;
+    }
+    this.deleteConfirmOpen = false;
+    this.deleteConfirmText = '';
+  }
+
+  protected deleteProject(): void {
+    const project = this.editProject();
+    if (!this.isAdmin || !project || this.editSaving()) {
+      return;
+    }
+    if (this.deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
+      this.editError = 'Type DELETE to confirm removing this project.';
+      return;
+    }
+    this.editSaving.set(true);
+    this.editError = '';
+    this.api.deleteProject(project.id).subscribe({
+      next: () => {
+        this.editSaving.set(false);
+        this.deleteConfirmOpen = false;
+        this.deleteConfirmText = '';
+        this.editOpen.set(false);
+        this.editProject.set(null);
+        this.editDraft = {};
+        this.editLoaFile = null;
+        this.editLoaRemove = false;
+        if (this.focusId && Number(this.focusId) === project.id) {
+          this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { id: null },
+            queryParamsHandling: 'merge',
+          });
+        } else {
+          this.load();
+          this.loadFacets();
+          this.loadDistrictChips();
+        }
+      },
+      error: (err) => {
+        this.editSaving.set(false);
+        this.editError = err?.error?.error || 'Could not remove this project.';
       },
     });
   }
@@ -1041,13 +1111,13 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
           error: (err) => {
             this.creating.set(false);
             this.createError =
-              err?.error?.error || 'Work was added, but the LoA file could not be uploaded.';
+              err?.error?.error || 'Project was added, but the LoA file could not be uploaded.';
           },
         });
       },
       error: (err) => {
         this.creating.set(false);
-        this.createError = err?.error?.error || 'Could not add this work.';
+        this.createError = err?.error?.error || 'Could not add this project.';
       },
     });
   }

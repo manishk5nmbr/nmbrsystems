@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { LayoutService } from '../../gpms-services/layout.service';
-import { NavItem } from '../../gpms-models/project.model';
+import { NavItem } from '../../../../shared/nav-item';
 
 const SIDEBAR_ICON_PATHS: Record<string, string> = {
   dashboard: 'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z',
@@ -42,7 +42,7 @@ export class GpmsSidebarComponent {
   protected readonly railItems = computed(() => flattenNavItems(this.layout.navItems()));
 
   protected isExactRoute(route: string): boolean {
-    return route === '/dashboard' || route === '/reports';
+    return route === '/reports';
   }
 
   protected navTrack(item: NavItem): string {

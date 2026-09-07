@@ -4,9 +4,9 @@
     <div class="toolbar__title">
       <h1>{{ sheetTitle }}</h1>
       @if (focusId) {
-        <p>Opened from a report · use Edit to change this work</p>
+        <p>Opened from a report · use Edit to change this project</p>
       } @else {
-        <p>Search the register · use Edit to change a work · filter from any column</p>
+        <p>Search the register · use Edit to change a project · filter from any column</p>
       }
     </div>
     <label class="toolbar__search" [class.toolbar__search--on]="!!q">
@@ -38,7 +38,7 @@
         </app-btn>
         <button type="button" class="ghost" (click)="clearAll()">Clear all</button>
       }
-      <span [title]="isAdmin ? 'Add one work to Project metadata' : 'Only admins can add a project'">
+      <span [title]="isAdmin ? 'Add one project to Project metadata' : 'Only admins can add a project'">
         <app-btn size="sm" [disabled]="!isAdmin" (click)="openCreate()">Add project</app-btn>
       </span>
     </div>
@@ -130,7 +130,7 @@
                 loading()
                   ? 'Loading register…'
                   : focusId
-                    ? 'This work was not found in Project metadata.'
+                    ? 'This project was not found in Project metadata.'
                     : q
                       ? 'No records match this search.'
                       : 'No records match this sheet.'
@@ -179,6 +179,8 @@
                       <span class="pct__label">{{ cell(row, col.key) || '—' }}</span>
                     </span>
                   } @else if (col.key === 'fund' && cell(row, col.key)) {
+                    <span class="tag">{{ cell(row, col.key) }}</span>
+                  } @else if (col.key === 'status_label' && cell(row, col.key)) {
                     <span class="tag">{{ cell(row, col.key) }}</span>
                   } @else if (col.kind === 'file') {
                     @if (row.loa_issued_file_url) {
@@ -347,7 +349,7 @@
 
       <div class="edit-modal__body">
         <p class="edit-form__meta edit-form__meta--lead">
-          Adds one work to the register. District and project name are required.
+          Adds one project to the register. District and project name are required.
         </p>
         <app-project-metadata-fields
           mode="create"
@@ -381,7 +383,7 @@
       <header class="edit-modal__head">
         <div>
           <p class="edit-modal__kicker">Project metadata</p>
-          <h2 id="edit-record-title">{{ editProject()?.project_name || 'Edit work' }}</h2>
+          <h2 id="edit-record-title">{{ editProject()?.project_name || 'Edit project' }}</h2>
         </div>
         <button
           type="button"
@@ -489,16 +491,55 @@
       </div>
 
       <footer class="edit-modal__foot">
-        <app-btn variant="ghost" (click)="closeEdit()" [disabled]="editSaving()">Cancel</app-btn>
-        @if (isAdmin && editTab === 'metadata') {
-          <app-btn
-            (click)="saveEdit()"
-            [loading]="editSaving()"
-            [disabled]="editSaving() || !editProject()"
-          >
-            {{ editSaving() ? 'Saving…' : 'Save changes' }}
-          </app-btn>
+        @if (isAdmin) {
+          <div class="edit-modal__danger">
+            @if (!deleteConfirmOpen) {
+              <app-btn
+                variant="secondary"
+                size="sm"
+                (click)="openDelete()"
+                [disabled]="editSaving() || !editProject()"
+              >
+                Delete project
+              </app-btn>
+            } @else {
+              <label class="edit-modal__confirm">
+                Type <strong>DELETE</strong>
+                <input
+                  type="text"
+                  name="deleteConfirm"
+                  [(ngModel)]="deleteConfirmText"
+                  autocomplete="off"
+                  [disabled]="editSaving()"
+                />
+              </label>
+              <app-btn variant="ghost" size="sm" (click)="cancelDelete()" [disabled]="editSaving()">
+                Cancel
+              </app-btn>
+              <app-btn
+                variant="secondary"
+                size="sm"
+                (click)="deleteProject()"
+                [loading]="editSaving()"
+                [disabled]="editSaving() || deleteConfirmText.trim().toUpperCase() !== 'DELETE'"
+              >
+                {{ editSaving() ? 'Removing…' : 'Remove project' }}
+              </app-btn>
+            }
+          </div>
         }
+        <div class="edit-modal__foot-main">
+          <app-btn variant="ghost" (click)="closeEdit()" [disabled]="editSaving()">Cancel</app-btn>
+          @if (isAdmin && editTab === 'metadata' && !deleteConfirmOpen) {
+            <app-btn
+              (click)="saveEdit()"
+              [loading]="editSaving()"
+              [disabled]="editSaving() || !editProject()"
+            >
+              {{ editSaving() ? 'Saving…' : 'Save changes' }}
+            </app-btn>
+          }
+        </div>
       </footer>
     </div>
   </div>

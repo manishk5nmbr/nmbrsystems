@@ -13,27 +13,16 @@ from django.utils import timezone
 
 from .activity import record_activity
 from .classify import classify_facility
-from .models import (
-    ActivityEvent,
-    ActivitySource,
-    Agency,
-    AmountUnit,
-    Block,
-    Constituency,
-    Contract,
-    District,
-    FacilityType,
-    ImportBatch,
-    ImportBatchStatus,
-    ImportIssue,
-    IssueSeverity,
-    ProgressSnapshot,
-    Project,
-    ProjectProgression,
-    Scheme,
-)
+from .models import (ActivityEvent, ActivitySource, Agency, AmountUnit, Block,
+                     Constituency, Contract, District, FacilityType,
+                     ImportBatch, ImportBatchStatus, ImportIssue,
+                     IssueSeverity, ProgressSnapshot, Project,
+                     ProjectProgression, Scheme)
+from .official_geo import suggest_block, suggest_constituency
 from .parser import ParsedRow, parse_district_wise, slug
 from .seeds import DISTRICTS, FACILITY_TYPES, SCHEMES
+
+OFFICIAL_DISTRICT_KEYS = {name.casefold() for name, _, _ in DISTRICTS}
 
 CR_TO_RUPEES = Decimal("10000000")
 APPLY_CHUNK_SIZE = 250
@@ -155,6 +144,34 @@ def _append_unique(bucket: dict, key, project: Project):
         items.append(project)
 
 
+def _natural_key(
+    district_name: str, block: str, location: str, project_name: str
+) -> str:
+    return "|".join(
+        [slug(district_name), slug(block), slug(location), slug(project_name)]
+    )[:512]
+
+
+def _row_identity(row: ParsedRow, cache: _LookupCache) -> tuple[District | None, str]:
+    district = cache.get_or_create_district(row.district_raw, row.source_sheet)
+    label = (
+        district.name_en
+        if district
+        else (row.district_raw or row.source_sheet or "unknown")
+    )
+    return district, _natural_key(
+        label, row.block_raw, row.location_raw, row.project_name
+    )
+
+
+def _district_display_name(raw: str, sheet_name: str) -> str:
+    for candidate in (raw, sheet_name):
+        name = re.sub(r"\s+", " ", (candidate or "").strip())[:80]
+        if name:
+            return name
+    return ""
+
+
 def resolve_district(raw: str, sheet_name: str) -> District | None:
     for candidate in (raw, sheet_name):
         name = re.sub(r"\s+", " ", (candidate or "").strip())
@@ -166,6 +183,17 @@ def resolve_district(raw: str, sheet_name: str) -> District | None:
     return None
 
 
+def get_or_create_district(raw: str, sheet_name: str) -> District | None:
+    hit = resolve_district(raw, sheet_name)
+    if hit:
+        return hit
+    name = _district_display_name(raw, sheet_name)
+    if not name:
+        return None
+    obj, _created = District.objects.get_or_create(name_en=name)
+    return obj
+
+
 def resolve_scheme(raw: str) -> Scheme | None:
     name = re.sub(r"\s+", " ", (raw or "").strip())
     if not name:
@@ -174,6 +202,26 @@ def resolve_scheme(raw: str) -> Scheme | None:
         Scheme.objects.filter(code__iexact=name).first()
         or Scheme.objects.filter(name_en__iexact=name).first()
     )
+
+
+def _scheme_code(name: str) -> str:
+    code = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-").upper()[:32]
+    return code or "UNKNOWN"
+
+
+def get_or_create_scheme(raw: str) -> Scheme | None:
+    hit = resolve_scheme(raw)
+    if hit:
+        return hit
+    name = re.sub(r"\s+", " ", (raw or "").strip())[:120]
+    if not name:
+        return None
+    code = _scheme_code(name)
+    existing = Scheme.objects.filter(code__iexact=code).first()
+    if existing:
+        return existing
+    obj, _created = Scheme.objects.get_or_create(code=code, defaults={"name_en": name})
+    return obj
 
 
 def resolve_agency(raw: str) -> Agency | None:
@@ -213,20 +261,39 @@ def find_constituency(district: District | None, name: str) -> Constituency | No
     return None
 
 
-def _get_or_create_block(district: District, name: str) -> Block | None:
-    name = re.sub(r"\s+", " ", name.strip())
+def get_or_create_block(district: District | None, name: str) -> Block | None:
+    name = re.sub(r"\s+", " ", (name or "").strip())
     if not district or not name:
         return None
-    obj, _ = Block.objects.get_or_create(district=district, name_en=name)
+    hit = Block.objects.filter(district=district, name_en__iexact=name).first()
+    if hit:
+        return hit
+    obj, _ = Block.objects.get_or_create(district=district, name_en=name[:255])
     return obj
 
 
-def _get_or_create_constituency(district: District, name: str) -> Constituency | None:
-    name = re.sub(r"\s+", " ", name.strip())
+def get_or_create_constituency(
+    district: District | None, name: str
+) -> Constituency | None:
+    name = re.sub(r"\s+", " ", (name or "").strip())
     if not district or not name:
         return None
-    obj, _ = Constituency.objects.get_or_create(district=district, name_en=name)
+    hit = Constituency.objects.filter(district=district, name_en__iexact=name).first()
+    if hit:
+        return hit
+    obj, _ = Constituency.objects.get_or_create(district=district, name_en=name[:255])
     return obj
+
+
+def retain_geo_names(project: Project, district: District | None) -> None:
+    if project.constituency_id and district:
+        name = project.constituency.name_en
+        if project.constituency.district_id != district.id:
+            project.constituency = get_or_create_constituency(district, name)
+    if project.block_id and district:
+        name = project.block.name_en
+        if project.block.district_id != district.id:
+            project.block = get_or_create_block(district, name)
 
 
 def infer_status(text: str) -> str:
@@ -239,8 +306,8 @@ def infer_status(text: str) -> str:
         return "TO_BE_DROPPED"
     if "dropped" in t:
         return "DROPPED"
-    if "land" in t and ("not" in t or "issue" in t):
-        return "NOT_STARTED"
+    if re.search(r"(^|[^A-Za-z])land", t):
+        return "LAND_ISSUE"
     if "tender" in t:
         return "IN_TENDER"
     if "loa" in t or "agreement" in t:
@@ -275,6 +342,7 @@ def create_import_batch(
     for row in parsed_rows:
         district = resolve_district(row.district_raw, row.source_sheet)
         if district is None:
+            name = _district_display_name(row.district_raw, row.source_sheet)
             issues.append(
                 ImportIssue(
                     batch=batch,
@@ -283,7 +351,74 @@ def create_import_batch(
                     column_name="District Name",
                     raw_value=row.district_raw or row.source_sheet,
                     issue_type="UNKNOWN_DISTRICT_ALIAS",
-                    severity=IssueSeverity.BLOCKER,
+                    severity=IssueSeverity.WARN,
+                    suggested_value=name,
+                )
+            )
+        if row.fund_raw and resolve_scheme(row.fund_raw) is None:
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="Source of Fund",
+                    raw_value=row.fund_raw,
+                    issue_type="UNKNOWN_SCHEME",
+                    severity=IssueSeverity.WARN,
+                    suggested_value=_scheme_code(row.fund_raw),
+                )
+            )
+        district_label = (
+            district.name_en
+            if district
+            else _district_display_name(row.district_raw, row.source_sheet)
+        )
+        if row.block_raw and (
+            district is None or find_block(district, row.block_raw) is None
+        ):
+            match = suggest_block(district_label, row.block_raw)
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="Block",
+                    raw_value=row.block_raw,
+                    issue_type="UNKNOWN_BLOCK",
+                    severity=IssueSeverity.WARN,
+                    suggested_value=match.suggested
+                    or re.sub(r"\s+", " ", row.block_raw.strip()),
+                )
+            )
+        if row.constituency_raw and (
+            district is None
+            or find_constituency(district, row.constituency_raw) is None
+        ):
+            match = suggest_constituency(district_label, row.constituency_raw)
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="Vidhan Sabha",
+                    raw_value=row.constituency_raw,
+                    issue_type="UNKNOWN_CONSTITUENCY",
+                    severity=IssueSeverity.WARN,
+                    suggested_value=match.suggested
+                    or re.sub(r"\s+", " ", row.constituency_raw.strip()),
+                )
+            )
+        if row.agency_raw and find_agency(row.agency_raw) is None:
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="Name of Agency",
+                    raw_value=row.agency_raw,
+                    issue_type="UNKNOWN_AGENCY",
+                    severity=IssueSeverity.WARN,
+                    suggested_value=re.sub(r"\s+", " ", row.agency_raw.strip())[:255],
                 )
             )
         for issue in row.issues:
@@ -461,6 +596,9 @@ class _LookupCache:
         self.constituencies: dict[tuple[int, str], Constituency] = {}
         self._projects_loaded = False
         self.by_natural: dict[str, Project] = {}
+        self.by_natural_seq: dict[str, list[Project]] = {}
+        self.natural_used: dict[str, int] = {}
+        self._collision_seeded = False
         self.by_sanction: dict[str, Project] = {}
         self.by_name: dict[tuple[int, str], list[Project]] = {}
         self.by_name_loc: dict[tuple[int, str, str], list[Project]] = {}
@@ -495,12 +633,64 @@ class _LookupCache:
                 return hit
         return None
 
+    def get_or_create_district(self, raw: str, sheet_name: str) -> District | None:
+        self.ensure_loaded()
+        hit = self.resolve_district(raw, sheet_name)
+        if hit:
+            return hit
+        obj = get_or_create_district(raw, sheet_name)
+        if not obj:
+            return None
+        for candidate in (
+            _alias_key(raw),
+            _alias_key(sheet_name),
+            _alias_key(obj.name_en),
+        ):
+            if candidate:
+                self.districts_by_name[candidate] = obj
+        return obj
+
     def resolve_scheme(self, raw: str) -> Scheme | None:
         self.ensure_loaded()
         key = _alias_key(raw)
         if not key:
             return None
         return self.schemes_by_name.get(key)
+
+    def get_or_create_scheme(self, raw: str) -> Scheme | None:
+        self.ensure_loaded()
+        key = _alias_key(raw)
+        if not key:
+            return None
+        cached = self.schemes_by_name.get(key)
+        if cached:
+            return cached
+        obj = get_or_create_scheme(raw)
+        if not obj:
+            return None
+        self.schemes_by_name[_alias_key(obj.code)] = obj
+        self.schemes_by_name[_alias_key(obj.name_en)] = obj
+        self.schemes_by_name[key] = obj
+        return obj
+
+    def get_or_create_facility(self, code: str, major: str = "") -> FacilityType | None:
+        self.ensure_loaded()
+        if not code:
+            return None
+        cached = self.facilities.get(code)
+        if cached:
+            return cached
+        obj = FacilityType.objects.filter(code__iexact=code).first()
+        if obj is None:
+            obj, _created = FacilityType.objects.get_or_create(
+                code=code[:40],
+                defaults={
+                    "name_en": code[:120],
+                    "major_project_class": (major or "")[:32],
+                },
+            )
+        self.facilities[obj.code] = obj
+        return obj
 
     def resolve_agency(self, raw: str) -> Agency | None:
         self.ensure_loaded()
@@ -516,7 +706,7 @@ class _LookupCache:
         self.agencies[key] = agency
         return agency
 
-    def get_or_create_block(self, district: District, name: str) -> Block | None:
+    def get_or_create_block(self, district: District | None, name: str) -> Block | None:
         self.ensure_loaded()
         name = re.sub(r"\s+", " ", name.strip())
         if not district or not name:
@@ -530,7 +720,7 @@ class _LookupCache:
         return obj
 
     def get_or_create_constituency(
-        self, district: District, name: str
+        self, district: District | None, name: str
     ) -> Constituency | None:
         self.ensure_loaded()
         name = re.sub(r"\s+", " ", name.strip())
@@ -552,12 +742,38 @@ class _LookupCache:
             self.index_project(project)
         self._projects_loaded = True
 
+    def next_collision_seq(self, natural_key: str) -> int:
+        seq = self.natural_used.get(natural_key, 0)
+        self.natural_used[natural_key] = seq + 1
+        return seq
+
+    def find_by_natural_seq(self, natural_key: str, seq: int) -> Project | None:
+        for item in self.by_natural_seq.get(natural_key) or []:
+            if (item.natural_key_collision_seq or 0) == seq:
+                return item
+        return None
+
+    def seed_collision_counts(self, rows: list[ParsedRow]):
+        if self._collision_seeded:
+            return
+        self._collision_seeded = True
+        for row in rows:
+            _district, natural_key = _row_identity(row, self)
+            self.natural_used[natural_key] = self.natural_used.get(natural_key, 0) + 1
+
     def index_project(self, project: Project):
         key = project.natural_key
+        seq = getattr(project, "natural_key_collision_seq", 0) or 0
+        bucket = self.by_natural_seq.setdefault(key, [])
+        for i, item in enumerate(bucket):
+            if item is project or (item.natural_key_collision_seq or 0) == seq:
+                bucket[i] = project
+                break
+        else:
+            bucket.append(project)
         current = self.by_natural.get(key)
         if current is None or (
-            getattr(current, "natural_key_collision_seq", 0)
-            and not getattr(project, "natural_key_collision_seq", 0)
+            getattr(current, "natural_key_collision_seq", 0) and not seq
         ):
             self.by_natural[key] = project
         sanction = _clean_sanction(project.project_letter_num or "")
@@ -574,17 +790,25 @@ class _LookupCache:
         _append_unique(self.by_name_block, (district_id, name, block), project)
 
     def find_project(
-        self, district: District, row: ParsedRow, natural_key: str
+        self,
+        district: District | None,
+        row: ParsedRow,
+        natural_key: str,
+        seq: int = 0,
     ) -> Project | None:
         self.ensure_projects_loaded()
         sanction = _clean_sanction(row.sanction_raw)
         if sanction:
             hit = self.by_sanction.get(_alias_key(sanction))
             if hit:
-                return hit
-        hit = self.by_natural.get(natural_key)
+                hit_seq = getattr(hit, "natural_key_collision_seq", 0) or 0
+                if seq == 0 or (hit.natural_key == natural_key and hit_seq == seq):
+                    return hit
+        hit = self.find_by_natural_seq(natural_key, seq)
         if hit:
             return hit
+        if seq or not district:
+            return None
         name = slug(row.project_name)
         loc = slug(row.location_raw)
         block = slug(row.block_raw)
@@ -619,49 +843,41 @@ class _LookupCache:
         return None
 
     def take_natural_key(self, project: Project, natural_key: str):
-        occupied = self.by_natural.get(natural_key)
-        if occupied is not None and occupied is not project:
-            return
-        old = project.natural_key
-        if old in self.by_natural and self.by_natural[old] is project:
-            del self.by_natural[old]
-        project.natural_key = natural_key
-        self.by_natural[natural_key] = project
+        seq = getattr(project, "natural_key_collision_seq", 0) or 0
+        if seq == 0:
+            occupied = self.by_natural.get(natural_key)
+            if occupied is not None and occupied is not project:
+                return
+            old = project.natural_key
+            if old in self.by_natural and self.by_natural[old] is project:
+                del self.by_natural[old]
+            project.natural_key = natural_key
+            self.by_natural[natural_key] = project
+        else:
+            project.natural_key = natural_key
+        self.index_project(project)
 
 
-def _apply_rows(batch: ImportBatch, rows: list[ParsedRow], cache: _LookupCache) -> dict:
+def _apply_rows(
+    batch: ImportBatch,
+    rows: list[ParsedRow],
+    cache: _LookupCache,
+    prior_rows: list[ParsedRow] | None = None,
+) -> dict:
     cache.ensure_loaded()
-    blocker_rows = {
-        (issue.source_sheet, issue.source_row)
-        for issue in batch.issues.filter(
-            severity=IssueSeverity.BLOCKER, resolved_value=""
-        )
-    }
+    cache.seed_collision_counts(prior_rows or [])
     skipped = 0
-    prepared: list[tuple[ParsedRow, str, dict]] = []
+    prepared: list[tuple[ParsedRow, str, int, dict, District | None]] = []
     for row in rows:
-        if (row.source_sheet, row.source_row) in blocker_rows:
-            skipped += 1
-            continue
-        district = cache.resolve_district(row.district_raw, row.source_sheet)
-        if district is None:
-            skipped += 1
-            continue
+        district, natural_key = _row_identity(row, cache)
         facility_code, major = classify_facility(row.project_name, row.location_raw)
-        facility = cache.facilities.get(facility_code)
-        scheme = cache.resolve_scheme(row.fund_raw)
+        facility = cache.get_or_create_facility(facility_code, major)
+        scheme = cache.get_or_create_scheme(row.fund_raw)
         block = cache.get_or_create_block(district, row.block_raw[:255])
         constituency = cache.get_or_create_constituency(
             district, row.constituency_raw[:255]
         )
-        natural_key = "|".join(
-            [
-                slug(district.name_en),
-                slug(row.block_raw),
-                slug(row.location_raw),
-                slug(row.project_name),
-            ]
-        )[:512]
+        seq = cache.next_collision_seq(natural_key)
         defaults = {
             "facility_type": facility,
             "scheme": scheme,
@@ -694,18 +910,17 @@ def _apply_rows(batch: ImportBatch, rows: list[ParsedRow], cache: _LookupCache) 
             "source_sheet": row.source_sheet[:80],
             "source_row": row.source_row,
         }
-        prepared.append((row, natural_key, defaults, district))
+        prepared.append((row, natural_key, seq, defaults, district))
 
     cache.ensure_projects_loaded()
     now = timezone.now()
     to_create: list[Project] = []
     to_update: list[Project] = []
-    seen: dict[str, Project] = {}
+    seen: dict[tuple[str, int], Project] = {}
     update_ids: set[int] = set()
-    for row, natural_key, defaults, district in prepared:
-        project = seen.get(natural_key) or cache.find_project(
-            district, row, natural_key
-        )
+    for row, natural_key, seq, defaults, district in prepared:
+        slot = (natural_key, seq)
+        project = seen.get(slot) or cache.find_project(district, row, natural_key, seq)
         incoming = _clean_sanction(row.sanction_raw)
         if project:
             owner = cache.by_sanction.get(_alias_key(incoming)) if incoming else None
@@ -721,17 +936,19 @@ def _apply_rows(batch: ImportBatch, rows: list[ParsedRow], cache: _LookupCache) 
             if project.pk and project.pk not in update_ids:
                 to_update.append(project)
                 update_ids.add(project.pk)
-            seen[natural_key] = project
+            seen[slot] = project
         else:
             if incoming and cache.by_sanction.get(_alias_key(incoming)):
                 incoming = None
             defaults["project_letter_num"] = incoming
             project = Project(
-                natural_key=natural_key, natural_key_collision_seq=0, **defaults
+                natural_key=natural_key,
+                natural_key_collision_seq=seq,
+                **defaults,
             )
             to_create.append(project)
             cache.index_project(project)
-            seen[natural_key] = project
+            seen[slot] = project
 
     if to_create:
         Project.objects.bulk_create(to_create, batch_size=200)
@@ -769,8 +986,8 @@ def _apply_rows(batch: ImportBatch, rows: list[ParsedRow], cache: _LookupCache) 
     snap_seen: set[int] = set()
     progression_seen: set[int] = set()
 
-    for row, natural_key, _defaults, _district in prepared:
-        project = seen[natural_key]
+    for row, natural_key, seq, _defaults, _district in prepared:
+        project = seen[(natural_key, seq)]
         agency = cache.resolve_agency(row.agency_raw)
         contract_fields = {
             "agency": agency,
@@ -918,7 +1135,12 @@ def apply_import_batch_chunk(
                         _parsed_row_from_dict(item)
                         for item in payload[offset : offset + chunk_size]
                     ]
-                    stats = _apply_rows(locked, chunk, cache)
+                    prior_rows = []
+                    if offset and not cache._collision_seeded:
+                        prior_rows = [
+                            _parsed_row_from_dict(item) for item in payload[:offset]
+                        ]
+                    stats = _apply_rows(locked, chunk, cache, prior_rows=prior_rows)
                     locked.processed_count = offset + len(chunk)
                     locked.created_count += stats["created"]
                     locked.updated_count += stats["updated"]

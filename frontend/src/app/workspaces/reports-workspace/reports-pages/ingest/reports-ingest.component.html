@@ -42,111 +42,265 @@
     </div>
   </form>
 
-  @if (batch(); as current) {
-    <section class="panel gpms-card">
+  <section class="import-shell gpms-card">
+    <div class="import-tabs" role="tablist" aria-label="Import views">
+      <button
+        type="button"
+        role="tab"
+        [class.is-active]="importPane() === 'summary'"
+        [attr.aria-selected]="importPane() === 'summary'"
+        (click)="setImportPane('summary')"
+      >
+        Summary
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [class.is-active]="importPane() === 'issues'"
+        [attr.aria-selected]="importPane() === 'issues'"
+        (click)="setImportPane('issues')"
+      >
+        Issue Rows
+        <span class="import-tabs__count">{{ issueRows().length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [class.is-active]="importPane() === 'history'"
+        [attr.aria-selected]="importPane() === 'history'"
+        (click)="setImportPane('history')"
+      >
+        Previous Imports
+        <span class="import-tabs__count">{{ history().length }}</span>
+      </button>
+    </div>
+
+    @if (importPane() === 'summary') {
+      @if (batch(); as current) {
+        <div class="panel__head">
+          <h2 class="panel__title">
+            {{ current.source_filename || 'Batch ' + current.id }}
+            <span class="badge" [attr.data-status]="current.status">{{
+              statusLabel(current.status)
+            }}</span>
+          </h2>
+          @if (current.status !== 'APPLIED' && current.status !== 'REJECTED') {
+            <app-btn (click)="apply()" [loading]="busy()" [disabled]="clearing()">{{
+              applyLabel()
+            }}</app-btn>
+          }
+        </div>
+        @if (current.status === 'APPLYING' || (busy() && current.status !== 'APPLIED')) {
+          <div
+            class="rg-progress"
+            role="progressbar"
+            [attr.aria-valuenow]="progressPct()"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
+            <div class="rg-progress__bar" [style.width.%]="progressPct()"></div>
+          </div>
+        }
+        @if (applyResult()) {
+          <p class="rg-ok">{{ applyResult() }}</p>
+        }
+        <div class="import-stats">
+          @if (current.status === 'APPLIED') {
+            <article class="stat">
+              <span class="stat__value">{{ current.processed_count || 0 }}</span>
+              <span class="stat__label">Written</span>
+            </article>
+            <article class="stat stat--warn">
+              <span class="stat__value">{{ current.skipped_count || 0 }}</span>
+              <span class="stat__label">Skipped</span>
+            </article>
+          } @else {
+            <article class="stat">
+              <span class="stat__value">{{ current.row_count }}</span>
+              <span class="stat__label">Parsed</span>
+            </article>
+            <article class="stat">
+              <span class="stat__value">{{ willImport() }}</span>
+              <span class="stat__label">Will import</span>
+            </article>
+            <article class="stat stat--warn">
+              <span class="stat__value">{{ willSkip() }}</span>
+              <span class="stat__label">Will skip</span>
+            </article>
+          }
+          <article class="stat stat--warn">
+            <span class="stat__value">{{ current.warning_count }}</span>
+            <span class="stat__label">Issues</span>
+          </article>
+        </div>
+        <p class="panel__lead">
+          As-on {{ current.as_on_date }}
+          @if (current.imported_by) {
+            · {{ current.imported_by }}
+          }
+          @if (current.status !== 'APPLIED' && current.status !== 'REJECTED') {
+            · Issues are kept for review. Apply writes every parsed row, and missing
+            districts, schemes, blocks, Vidhan Sabhas, and agencies are created from the file.
+          }
+        </p>
+        @if (issues().length) {
+          <div class="panel__head panel__head--sub">
+            <h3 class="panel__title">Issues</h3>
+          </div>
+          <div class="rg-table-wrap">
+            <table class="rg-table">
+              <thead>
+                <tr>
+                  <th>Sheet</th>
+                  <th>Row</th>
+                  <th>Type</th>
+                  <th>Value</th>
+                  <th>Official</th>
+                  <th>Outcome</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (issue of issues(); track issue.id) {
+                  <tr [class.is-skip]="!issue.will_import">
+                    <td>{{ issue.source_sheet }}</td>
+                    <td>{{ issue.source_row }}</td>
+                    <td>{{ issue.issue_type }}</td>
+                    <td class="clip" [title]="issue.raw_value">{{ issue.raw_value }}</td>
+                    <td>{{ issue.suggested_value || '—' }}</td>
+                    <td>
+                      <span class="badge" [attr.data-status]="issue.will_import ? 'APPLIED' : 'FAILED'">
+                        {{ outcomeLabel(issue.will_import) }}
+                      </span>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="panel__empty">No issues on this parse.</p>
+        }
+      } @else {
+        <p class="panel__empty">Parse a workbook or open a previous import to see the summary.</p>
+      }
+    }
+
+    @if (importPane() === 'issues') {
       <div class="panel__head">
-        <h2 class="panel__title">
-          {{ current.source_filename || 'Batch ' + current.id }}
-          <span class="badge" [attr.data-status]="current.status">{{
-            statusLabel(current.status)
-          }}</span>
-        </h2>
-        @if (current.status !== 'APPLIED' && current.status !== 'REJECTED') {
-          <app-btn (click)="apply()" [loading]="busy()" [disabled]="clearing()">{{
-            applyLabel()
-          }}</app-btn>
+        <h2 class="panel__title">Issue rows</h2>
+        @if (issueRows().length) {
+          <div class="panel__tools">
+            <select
+              name="issueRowFilter"
+              [ngModel]="issueRowFilter()"
+              (ngModelChange)="setIssueRowFilter($event)"
+            >
+              <option value="all">All issue rows ({{ issueRows().length }})</option>
+              <option value="import">{{ batch()?.status === 'APPLIED' ? 'Imported' : 'Will import' }}</option>
+              <option value="skip">{{ batch()?.status === 'APPLIED' ? 'Skipped' : 'Will skip' }}</option>
+            </select>
+          </div>
         }
       </div>
-      @if (current.status === 'APPLYING' || (busy() && current.status !== 'APPLIED')) {
-        <div
-          class="rg-progress"
-          role="progressbar"
-          [attr.aria-valuenow]="progressPct()"
-          aria-valuemin="0"
-          aria-valuemax="100"
-        >
-          <div class="rg-progress__bar" [style.width.%]="progressPct()"></div>
+      <p class="panel__lead">Excel rows that have an issue, for review before Apply.</p>
+      @if (!issueRows().length) {
+        <p class="panel__empty">No issue rows yet. Parse a workbook to review flagged rows here.</p>
+      } @else if (!visibleIssueRows().length) {
+        <p class="panel__empty">No rows match this filter.</p>
+      } @else {
+        <div class="rg-table-wrap">
+          <table class="rg-table">
+            <thead>
+              <tr>
+                <th>Sheet</th>
+                <th>Row</th>
+                <th>Outcome</th>
+                <th>Issues</th>
+                <th>District</th>
+                <th>Project</th>
+                <th>Location</th>
+                <th>Fund</th>
+                <th>A.A.</th>
+                <th>Agency</th>
+                <th>Agreement</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of visibleIssueRows(); track row.source_sheet + ':' + row.source_row) {
+                <tr [class.is-skip]="!row.will_import">
+                  <td>{{ row.source_sheet }}</td>
+                  <td>{{ row.source_row }}</td>
+                  <td>
+                    <span class="badge" [attr.data-status]="row.will_import ? 'APPLIED' : 'FAILED'">
+                      {{ outcomeLabel(row.will_import) }}
+                    </span>
+                  </td>
+                  <td class="clip" [title]="issueTypesLabel(row.issue_types)">
+                    {{ issueTypesLabel(row.issue_types) }}
+                  </td>
+                  <td class="clip" [title]="row.district">{{ row.district || '—' }}</td>
+                  <td class="clip" [title]="row.project_name">{{ row.project_name || '—' }}</td>
+                  <td class="clip" [title]="row.location">{{ row.location || '—' }}</td>
+                  <td class="clip" [title]="row.fund">{{ row.fund || '—' }}</td>
+                  <td class="clip" [title]="row.aa_amount">{{ row.aa_amount || '—' }}</td>
+                  <td class="clip" [title]="row.agency">{{ row.agency || '—' }}</td>
+                  <td class="clip" [title]="row.agreement_amount">{{ row.agreement_amount || '—' }}</td>
+                  <td class="clip" [title]="row.status">{{ row.status || '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
         </div>
       }
-      @if (applyResult()) {
-        <p class="rg-ok">{{ applyResult() }}</p>
-      }
-      <p>
-        As-on {{ current.as_on_date }} · {{ current.processed_count || 0 }} /
-        {{ current.row_count }} rows written · {{ current.warning_count }} issues
-        @if (current.imported_by) {
-          · {{ current.imported_by }}
-        }
-      </p>
-      @if (issues().length) {
-        <table class="rg-table">
-          <thead>
-            <tr>
-              <th>Sheet</th>
-              <th>Row</th>
-              <th>Type</th>
-              <th>Value</th>
-              <th>Official</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (issue of issues(); track issue.id) {
-              <tr>
-                <td>{{ issue.source_sheet }}</td>
-                <td>{{ issue.source_row }}</td>
-                <td>{{ issue.issue_type }}</td>
-                <td>{{ issue.raw_value }}</td>
-                <td>{{ issue.suggested_value || '—' }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      }
-    </section>
-  }
+    }
 
-  <section class="panel gpms-card">
-    <div class="panel__head">
-      <h2 class="panel__title">Previous imports</h2>
-    </div>
-    @if (historyLoading() && !history().length) {
-      <div class="panel__loading">
-        <app-spinner />
-        Loading imports…
+    @if (importPane() === 'history') {
+      <div class="panel__head">
+        <h2 class="panel__title">Previous imports</h2>
       </div>
-    } @else if (!history().length) {
-      <p class="panel__empty">No imports yet. Parse an Excel file to start the list.</p>
-    } @else {
-      <table class="rg-table rg-table--click">
-        <thead>
-          <tr>
-            <th>When</th>
-            <th>File</th>
-            <th>As-on</th>
-            <th>Status</th>
-            <th>Rows</th>
-            <th>Written</th>
-            <th>Who</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (item of history(); track item.id) {
-            <tr [class.is-active]="batch()?.id === item.id" (click)="openBatch(item)">
-              <td>{{ formatWhen(item.created_date) }}</td>
-              <td>{{ item.source_filename || 'Batch ' + item.id }}</td>
-              <td>{{ item.as_on_date }}</td>
-              <td>
-                <span class="badge" [attr.data-status]="item.status">{{
-                  statusLabel(item.status)
-                }}</span>
-              </td>
-              <td>{{ item.row_count }}</td>
-              <td>{{ item.processed_count || 0 }}</td>
-              <td>{{ item.imported_by || '—' }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      @if (historyLoading() && !history().length) {
+        <div class="panel__loading">
+          <app-spinner />
+          Loading imports…
+        </div>
+      } @else if (!history().length) {
+        <p class="panel__empty">No imports yet. Parse an Excel file to start the list.</p>
+      } @else {
+        <p class="panel__lead">Open a batch to load it into Summary and Issue Rows.</p>
+        <div class="rg-table-wrap">
+          <table class="rg-table rg-table--click">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>File</th>
+                <th>As-on</th>
+                <th>Status</th>
+                <th>Rows</th>
+                <th>Written</th>
+                <th>Who</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of history(); track item.id) {
+                <tr [class.is-active]="batch()?.id === item.id" (click)="openBatch(item)">
+                  <td>{{ formatWhen(item.created_date) }}</td>
+                  <td>{{ item.source_filename || 'Batch ' + item.id }}</td>
+                  <td>{{ item.as_on_date }}</td>
+                  <td>
+                    <span class="badge" [attr.data-status]="item.status">{{
+                      statusLabel(item.status)
+                    }}</span>
+                  </td>
+                  <td>{{ item.row_count }}</td>
+                  <td>{{ item.processed_count || 0 }}</td>
+                  <td>{{ item.imported_by || '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
     }
   </section>
 }
@@ -170,7 +324,7 @@
             }
           </select>
           <span class="form__hint"
-            >Counts blanks, unique values, and likely spelling variants across every work.</span
+            >Counts blanks, unique values, and likely spelling variants across every project.</span
           >
         </div>
       </div>
@@ -188,7 +342,7 @@
     <section class="stats-row">
       <article class="stat gpms-card">
         <span class="stat__value">{{ stats.total }}</span>
-        <span class="stat__label">Works</span>
+        <span class="stat__label">Projects</span>
       </article>
       <article class="stat gpms-card">
         <span class="stat__value">{{ stats.filled }}</span>
@@ -218,7 +372,7 @@
           <h2 class="panel__title">Merge values</h2>
         </div>
         <p class="panel__lead">
-          Change every work currently using the “from” value to the “to” value.
+          Change every project currently using the “from” value to the “to” value.
           @if (selectedColumn()?.master) {
             The target must already exist under Master Fields.
           }
@@ -290,7 +444,7 @@
           <thead>
             <tr>
               <th>Value</th>
-              <th>Works</th>
+              <th>Projects</th>
               <th>%</th>
               @if (selectedColumn()?.can_merge) {
                 <th></th>
@@ -341,8 +495,9 @@
   <section class="panel panel--danger gpms-card">
     <h2 class="panel__title">Clear all current data</h2>
     <p>
-      Removes {{ projectCount() }} work{{ projectCount() === 1 ? '' : 's' }} from Project metadata,
-      plus import batches and generated R1–R13 files. Districts, blocks, and schemes are kept.
+      Removes {{ projectCount() }} project{{ projectCount() === 1 ? '' : 's' }} from Project metadata,
+      generated R1–R13 files, and unused master-field records (agencies, blocks, Vidhan Sabhas, schemes,
+      facility types, and extra districts). Official districts, import history, and activity are kept.
       This cannot be undone.
     </p>
     @if (!isAdmin) {

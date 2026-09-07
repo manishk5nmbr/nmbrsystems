@@ -27,7 +27,9 @@ def header_row_index(rows: list[tuple], scan: int = 8) -> int:
     return best_i
 
 
-def find_col(headers: list[str], *parts: str, exclude: tuple[str, ...] = ()) -> int | None:
+def find_col(
+    headers: list[str], *parts: str, exclude: tuple[str, ...] = ()
+) -> int | None:
     needles = [p.lower() for p in parts]
     skips = [e.lower() for e in exclude]
     for i, header in enumerate(headers):
@@ -78,6 +80,38 @@ def slug(value: str) -> str:
     return value or "blank"
 
 
+def _merged_value_overlay(ws) -> dict[tuple[int, int], object]:
+    overlay: dict[tuple[int, int], object] = {}
+    merged = getattr(ws, "merged_cells", None)
+    ranges = list(getattr(merged, "ranges", []) or [])
+    for rng in ranges:
+        value = ws.cell(rng.min_row, rng.min_col).value
+        if value in (None, ""):
+            continue
+        for row in range(rng.min_row, rng.max_row + 1):
+            for col in range(rng.min_col, rng.max_col + 1):
+                overlay[(row, col)] = value
+    return overlay
+
+
+def _sheet_rows_with_merges(ws) -> list[tuple]:
+    overlay = _merged_value_overlay(ws)
+    max_fill_col = max((col for _, col in overlay), default=0)
+    rows: list[tuple] = []
+    for excel_row, raw in enumerate(ws.iter_rows(values_only=True), start=1):
+        if not overlay:
+            rows.append(tuple(raw))
+            continue
+        width = max(len(raw), max_fill_col)
+        cells = list(raw) + [None] * (width - len(raw))
+        for col in range(1, width + 1):
+            fill = overlay.get((excel_row, col))
+            if fill is not None and cells[col - 1] in (None, ""):
+                cells[col - 1] = fill
+        rows.append(tuple(cells))
+    return rows
+
+
 @dataclass
 class ParsedIssue:
     column_name: str
@@ -125,15 +159,18 @@ class ParsedRow:
 
 
 def parse_district_wise(path) -> list[ParsedRow]:
-    wb = load_workbook(path, data_only=True, read_only=True)
+    wb = load_workbook(path, data_only=True)
     rows: list[ParsedRow] = []
     try:
         for sheet_name in wb.sheetnames:
             ws = wb[sheet_name]
-            preview = list(ws.iter_rows(min_row=1, max_row=8, values_only=True))
             if re.fullmatch(r"sheet\d+", sheet_name.strip().lower()):
                 continue
-            if not preview or not any(any(c not in (None, "") for c in r) for r in preview):
+            sheet_rows = _sheet_rows_with_merges(ws)
+            preview = sheet_rows[:8]
+            if not preview or not any(
+                any(c not in (None, "") for c in r) for r in preview
+            ):
                 continue
             hr = header_row_index(preview)
             headers = [cell_text(c) for c in preview[hr]]
@@ -178,7 +215,7 @@ def parse_district_wise(path) -> list[ParsedRow]:
             i_rem = find_col(headers, "remarks")
             i_exp = find_col(headers, "expected")
             excel_row = hr + 1
-            for raw in ws.iter_rows(min_row=hr + 2, values_only=True):
+            for raw in sheet_rows[hr + 1 :]:
                 excel_row += 1
                 project_name = col_text(raw, i_proj)
                 if not project_name:
@@ -187,7 +224,9 @@ def parse_district_wise(path) -> list[ParsedRow]:
                     raw[i_aa] if i_aa is not None and i_aa < len(raw) else None
                 )
                 rev_aa_value, rev_aa_raw = parse_number(
-                    raw[i_rev_aa] if i_rev_aa is not None and i_rev_aa < len(raw) else None
+                    raw[i_rev_aa]
+                    if i_rev_aa is not None and i_rev_aa < len(raw)
+                    else None
                 )
                 rev_amt_value, rev_amt_raw = parse_number(
                     raw[i_rev_amt]
@@ -236,7 +275,12 @@ def parse_district_wise(path) -> list[ParsedRow]:
                 )
                 if "package" in parsed.agreement_raw.lower():
                     parsed.issues.append(
-                        ParsedIssue("Agreement Amount", parsed.agreement_raw, "PACKAGE_AMOUNT", "WARN")
+                        ParsedIssue(
+                            "Agreement Amount",
+                            parsed.agreement_raw,
+                            "PACKAGE_AMOUNT",
+                            "WARN",
+                        )
                     )
                 rows.append(parsed)
     finally:

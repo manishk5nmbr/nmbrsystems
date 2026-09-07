@@ -112,6 +112,30 @@
   }
 }
 
+.rg-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--gpms-text);
+  }
+}
+
+.rg-sort__mark {
+  font-size: 0.75rem;
+  color: var(--gpms-text);
+}
+
 .rg-error {
   color: #b42318;
   margin: 0 0 0.75rem;
@@ -208,6 +232,8 @@
 
 .edit-modal__foot {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 0.65rem;
   padding: 0.85rem 1.15rem 1rem;
@@ -215,8 +241,74 @@
   background: #f6f7fb;
 }
 
+.edit-modal__danger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-right: auto;
+}
+
+.edit-modal__confirm {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--gpms-text-muted);
+
+  input {
+    width: 8.5rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--gpms-border-strong, #d0d5dd);
+    border-radius: var(--gpms-radius);
+    font: inherit;
+    font-weight: 500;
+  }
+}
+
+.edit-modal__foot-main {
+  display: flex;
+  gap: 0.65rem;
+  margin-left: auto;
+}
+
+.bulk-delete__copy {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--gpms-text);
+
+  &--muted {
+    color: var(--gpms-text-muted);
+    font-size: 0.82rem;
+  }
+}
+
+.official {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+
+  small {
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--gpms-text-muted);
+  }
+
+  &--ok {
+    color: #067647;
+  }
+
+  &--warn {
+    color: #b54708;
+  }
+}
+
 @media (min-width: 720px) {
   .filters {
-    grid-template-columns: minmax(16rem, 1fr) minmax(12rem, 14rem);
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   }
 }
