@@ -35,7 +35,7 @@ DISTRICTS = {
     "Buxar": (83.98, 25.56),
     "Darbhanga": (85.9, 26.15),
     "East Champaran": (85.0, 26.65),
-    "Gaya": (85.0, 24.8),
+    "Gaya Ji": (85.0, 24.8),
     "Gopalganj": (84.15, 26.47),
     "Jamui": (86.22, 24.92),
     "Jehanabad": (84.99, 25.21),

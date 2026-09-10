@@ -205,6 +205,7 @@ class Project(BaseModel):
         max_length=8, choices=AmountUnit.choices, blank=True
     )
     aa_amount_raw = models.TextField(blank=True)
+    aa_amount_comments = models.TextField(blank=True)
     revised_aa_amount_rupees = models.DecimalField(
         max_digits=18, decimal_places=2, null=True, blank=True
     )
@@ -256,10 +257,12 @@ class Contract(BaseModel):
         on_delete=models.SET_NULL,
         related_name="contracts",
     )
+    agency_notes = models.TextField(blank=True)
     agreement_amount_rupees = models.DecimalField(
         max_digits=18, decimal_places=2, null=True, blank=True
     )
     agreement_amount_raw = models.TextField(blank=True)
+    agreement_amount_comments = models.TextField(blank=True)
     revised_amount_rupees = models.DecimalField(
         max_digits=18, decimal_places=2, null=True, blank=True
     )
@@ -495,6 +498,8 @@ class ImportBatch(BaseModel):
     )
     error_message = models.TextField(blank=True)
     parsed_rows = models.JSONField(default=list, blank=True)
+    column_map = models.JSONField(default=dict, blank=True)
+    mapping_confirmed = models.BooleanField(default=False)
     upload = models.FileField(upload_to="report_gen/imports/", blank=True)
 
     class Meta:
@@ -545,6 +550,28 @@ class ReportRun(BaseModel):
     class Meta:
         db_table = "rg_report_runs"
         ordering = ["-id"]
+
+
+class InteractivePreset(BaseModel):
+    title = models.CharField(max_length=160)
+    description = models.TextField(blank=True)
+    sheet_by = models.CharField(max_length=64, blank=True)
+    columns = models.JSONField(default=list)
+    setup_filters = models.JSONField(default=dict, blank=True)
+    created_by = models.ForeignKey(
+        "authentication.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="rg_interactive_presets",
+    )
+
+    class Meta:
+        db_table = "rg_interactive_presets"
+        ordering = ["-updated_date", "-id"]
+
+    def __str__(self):
+        return self.title
 
 
 class ActivitySource(models.TextChoices):

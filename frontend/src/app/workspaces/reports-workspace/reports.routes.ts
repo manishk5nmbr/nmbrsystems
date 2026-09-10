@@ -5,6 +5,7 @@ import { ReportsFinancialComponent } from './reports-pages/financial/reports-fin
 import { ReportsProgressComponent } from './reports-pages/progress/reports-progress.component';
 import { ReportsProjectsComponent } from './reports-pages/projects/reports-projects.component';
 import { ReportsInteractiveComponent } from './reports-pages/interactive/reports-interactive.component';
+import { ReportsAbstractComponent } from './reports-pages/abstract/reports-abstract.component';
 import { ReportsR1Component } from './reports-pages/r1/reports-r1.component';
 
 export const REPORTS_ROUTES: Routes = [
@@ -18,6 +19,8 @@ export const REPORTS_ROUTES: Routes = [
   { path: 'financial', component: ReportsFinancialComponent },
   { path: 'projects', redirectTo: 'districts', pathMatch: 'full' },
   { path: 'interactive', component: ReportsInteractiveComponent },
+  { path: 'abstract', component: ReportsAbstractComponent },
   { path: 'generate', redirectTo: 'generate/R1', pathMatch: 'full' },
+  { path: 'generate/ABS', redirectTo: '/reports/abstract', pathMatch: 'full' },
   { path: 'generate/:code', component: ReportsR1Component },
 ];

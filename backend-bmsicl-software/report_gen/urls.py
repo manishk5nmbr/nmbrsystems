@@ -115,12 +115,14 @@ urlpatterns = [
     path("activity/", views.activity_list, name="activity_list"),
     path("activity/<int:event_id>/undo/", views.activity_undo, name="activity_undo"),
     path("ingest/", views.ingest_upload, name="ingest_upload"),
+    path("ingest/template/", views.ingest_template, name="ingest_template"),
     path("ingest/clear/", views.ingest_clear, name="ingest_clear"),
     path("cleanup/", views.cleanup_profile, name="cleanup_profile"),
     path("cleanup/merge/", views.cleanup_merge, name="cleanup_merge"),
     path(
         "ingest/<int:batch_id>/", views.ingest_batch_detail, name="ingest_batch_detail"
     ),
+    path("ingest/<int:batch_id>/map/", views.ingest_remap, name="ingest_remap"),
     path("ingest/<int:batch_id>/apply/", views.ingest_apply, name="ingest_apply"),
     path("preview/<str:code>/", views.report_preview, name="report_preview"),
     path("preview/<str:code>/export/", views.preview_export, name="preview_export"),
@@ -139,6 +141,21 @@ urlpatterns = [
         "interactive/export/",
         views.interactive_export,
         name="interactive_export",
+    ),
+    path(
+        "interactive/presets/",
+        views.interactive_presets,
+        name="interactive_presets",
+    ),
+    path(
+        "interactive/presets/<int:preset_id>/",
+        views.interactive_preset_item,
+        name="interactive_preset_item",
+    ),
+    path(
+        "interactive/presets/<int:preset_id>/delete/",
+        views.interactive_preset_delete,
+        name="interactive_preset_delete",
     ),
     path("generate/", views.generate, name="generate"),
     path("runs/", views.run_list, name="run_list"),

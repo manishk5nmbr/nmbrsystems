@@ -1,20 +1,36 @@
 <section class="about gpms-card">
   <div class="about__copy">
-    <h1>Interactive Report</h1>
-    @if (step() === 4 && how()) {
+    @if (activePreset(); as saved) {
+      <h1>{{ saved.title }}</h1>
+      @if (saved.description) {
+        <p>{{ saved.description }}</p>
+      } @else if (step() !== 4) {
+        <p>Change the sheet split, filters, or columns, then update this saved report.</p>
+      }
+      @if (step() === 4 && how()) {
+        <details>
+          <summary>How this report is built</summary>
+          <p>{{ how() }}</p>
+          <p>{{ significance() }}</p>
+        </details>
+      }
+    } @else if (step() === 4 && how()) {
+      <h1>Interactive Report</h1>
       <details>
         <summary>How this report is built</summary>
         <p>{{ how() }}</p>
         <p>{{ significance() }}</p>
       </details>
     } @else {
+      <h1>Interactive Report</h1>
       <p>
         Build any Excel from Project metadata. Choose how sheets are grouped, filter the
-        register (districts, amounts, dates), pick columns, then download.
+        register (districts, amounts, dates), pick columns, then download. Save a setup to
+        reuse it later.
       </p>
     }
   </div>
-  @if (step() !== 1) {
+  @if (step() !== 1 || (activePreset() && homeTab() === 'new')) {
     <div class="about__actions">
       <label>
         As-on date
@@ -31,6 +47,9 @@
           }}
         </app-btn>
       }
+      <app-btn variant="secondary" (click)="openSave()" [disabled]="!selectedCount()">
+        {{ activePreset() ? 'Update saved report' : 'Save this setup' }}
+      </app-btn>
     </div>
   }
 </section>
@@ -40,25 +59,153 @@
 }
 
 <section class="wizard gpms-card">
-  <ol class="wizard__steps" aria-label="Report setup">
-    <li [class.is-active]="step() === 1" [class.is-done]="step() > 1">1 · Sheets</li>
-    <li [class.is-active]="step() === 2" [class.is-done]="step() > 2">2 · Filters</li>
-    <li [class.is-active]="step() === 3" [class.is-done]="step() > 3">3 · Columns</li>
-    <li [class.is-active]="step() === 4">4 · Preview &amp; download</li>
-  </ol>
-
   @if (metaLoading()) {
     <div class="wizard__wait">
       <app-spinner />
       Loading column options…
     </div>
   } @else if (step() === 1) {
-    <div class="wizard__body">
-      <h2>What should each Excel sheet represent?</h2>
-      <p>
-        Every distinct value in the column you pick becomes one sheet. Blank values go on a
-        <em>(Blank)</em> sheet.
-      </p>
+    <div class="home-tabs" role="tablist" aria-label="Interactive report start">
+      <button
+        type="button"
+        role="tab"
+        [class.is-active]="homeTab() === 'saved'"
+        [attr.aria-selected]="homeTab() === 'saved'"
+        (click)="setHomeTab('saved')"
+      >
+        Saved Reports
+        <span class="home-tabs__count">{{ presets().length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [class.is-active]="homeTab() === 'new'"
+        [attr.aria-selected]="homeTab() === 'new'"
+        (click)="setHomeTab('new')"
+      >
+        New Report
+      </button>
+    </div>
+    @if (homeTab() === 'saved') {
+      <div class="saved">
+        <header class="saved__head">
+          <div>
+            <h2>Saved reports</h2>
+            <p>Reuse a stored sheet split, filters, and columns without setting them up again.</p>
+          </div>
+          <div class="saved__tools">
+            <label class="wizard__search saved__search">
+              Search saved
+              <input
+                type="search"
+                [ngModel]="presetSearch()"
+                (ngModelChange)="presetSearch.set($event)"
+                placeholder="Title, district, fund…"
+              />
+            </label>
+          </div>
+        </header>
+        @if (!presets().length) {
+          <p class="saved__empty">
+            No saved reports yet.
+            <button type="button" class="ghost" (click)="startNew()">Create a new report</button>
+          </p>
+        } @else if (!visiblePresets().length) {
+          <p class="saved__empty">No saved reports match that search.</p>
+        } @else {
+          <div class="saved-list">
+            @for (item of visiblePresets(); track item.id) {
+              <article class="saved-card" [class.saved-card--on]="activePreset()?.id === item.id">
+                <div class="saved-card__top">
+                  <div class="saved-card__copy">
+                    <div class="saved-card__title">
+                      <span class="saved-card__sn">{{ presetSerial(item) }}</span>
+                      <strong>{{ item.title }}</strong>
+                    </div>
+                    @if (item.description) {
+                      <p>{{ item.description }}</p>
+                    }
+                  </div>
+                  <div class="saved-card__actions">
+                    <app-btn size="sm" (click)="usePreset(item)">Use</app-btn>
+                    <app-btn variant="secondary" size="sm" (click)="editPreset(item)">Edit</app-btn>
+                    <button
+                      type="button"
+                      class="ghost"
+                      [class.ghost--danger]="deletingPresetId === item.id"
+                      (click)="confirmDeletePreset(item, $event)"
+                    >
+                      {{ deletingPresetId === item.id ? 'Confirm delete' : 'Delete' }}
+                    </button>
+                  </div>
+                </div>
+                <dl class="saved-card__meta">
+                  <div>
+                    <dt>Sheets</dt>
+                    <dd>
+                      {{ item.sheet_by_label || 'One sheet (no grouping)' }}
+                      <span class="saved-card__note">{{
+                        item.sheet_by ? 'One Excel sheet per value' : 'All projects on a single sheet'
+                      }}</span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Filters</dt>
+                    <dd>
+                      @if (!presetFilters(item).length) {
+                        <span class="saved-card__muted">No filters</span>
+                      } @else {
+                        <ul class="saved-filters">
+                          @for (filter of presetFilters(item); track filter.key) {
+                            <li>
+                              <em>{{ filter.label }}</em>
+                              @if (filter.type === 'text') {
+                                <div class="saved-chips">
+                                  @for (value of filter.values || []; track value === '' ? '(blank)' : value) {
+                                    <span class="saved-chip">{{ filterValueLabel(value) }}</span>
+                                  }
+                                  @if (!(filter.values || []).length) {
+                                    <span class="saved-card__muted">None</span>
+                                  }
+                                </div>
+                              } @else {
+                                <span class="saved-chip saved-chip--rule">{{ filter.summary }}</span>
+                              }
+                            </li>
+                          }
+                        </ul>
+                      }
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Columns · {{ presetColumns(item).length }}</dt>
+                    <dd>
+                      <div class="saved-chips">
+                        @for (col of presetColumns(item); track col.key) {
+                          <span class="saved-chip">{{ col.label }}</span>
+                        }
+                      </div>
+                    </dd>
+                  </div>
+                </dl>
+              </article>
+            }
+          </div>
+        }
+      </div>
+    } @else {
+      <ol class="wizard__steps" aria-label="Report setup">
+        <li class="is-active">1 · Sheets</li>
+        <li>2 · Filters</li>
+        <li>3 · Columns</li>
+        <li>4 · Preview &amp; download</li>
+      </ol>
+      <div class="wizard__body">
+        <h2>What should each Excel sheet represent?</h2>
+        <p>
+          Every distinct value in the column you pick becomes one sheet. Blank values go on a
+          <em>(Blank)</em> sheet.
+        </p>
       <label class="wizard__search">
         Search columns
         <input type="search" [(ngModel)]="groupSearch" placeholder="District, fund, agency…" />
@@ -81,8 +228,15 @@
       <footer class="wizard__foot">
         <app-btn (click)="goToFilters()">Next · filter the register</app-btn>
       </footer>
-    </div>
+      </div>
+    }
   } @else if (step() === 2) {
+    <ol class="wizard__steps" aria-label="Report setup">
+      <li class="is-done">1 · Sheets</li>
+      <li class="is-active">2 · Filters</li>
+      <li>3 · Columns</li>
+      <li>4 · Preview &amp; download</li>
+    </ol>
     <div class="wizard__body">
       <h2>Narrow the register before sheets are built</h2>
       <p>
@@ -90,7 +244,11 @@
         <strong>≥</strong> and <strong>≤</strong>. Filtering here controls how many Excel sheets
         are created.
       </p>
-      @if (needsDistrictHint()) {
+      @if (setup()?.too_many) {
+        <p class="wizard__callout wizard__callout--block" role="status">
+          {{ setup()?.message || nextBlockedReason() }}
+        </p>
+      } @else if (needsDistrictHint()) {
         <p class="wizard__callout">
           Grouping by <strong>{{ sheetByLabel() }}</strong> can exceed
           {{ maxSheets() }} sheets. Pick one or more districts so you only get blocks for those
@@ -198,8 +356,8 @@
                     </select>
                     @if (facet.type === 'number') {
                       <input
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputmode="decimal"
                         [name]="'num-' + facet.key"
                         [ngModel]="numberRule(facet.key).value"
                         (ngModelChange)="setNumberValue(facet.key, $event)"
@@ -221,13 +379,28 @@
         }
       }
       <footer class="wizard__foot">
-        <app-btn variant="ghost" (click)="goToSheets()">Back</app-btn>
-        <app-btn (click)="goToColumns()" [disabled]="!!setup()?.too_many || setupLoading()">
-          Next · choose columns
-        </app-btn>
+        @if (nextBlockedReason(); as reason) {
+          <p class="wizard__block" id="next-block-reason" role="status">{{ reason }}</p>
+        }
+        <div class="wizard__actions">
+          <app-btn variant="ghost" (click)="goToSheets()">Back</app-btn>
+          <app-btn
+            (click)="goToColumns()"
+            [disabled]="!!setup()?.too_many || setupLoading()"
+            [attr.aria-describedby]="nextBlockedReason() ? 'next-block-reason' : null"
+          >
+            Next · choose columns
+          </app-btn>
+        </div>
       </footer>
     </div>
   } @else if (step() === 3) {
+    <ol class="wizard__steps" aria-label="Report setup">
+      <li class="is-done">1 · Sheets</li>
+      <li class="is-done">2 · Filters</li>
+      <li class="is-active">3 · Columns</li>
+      <li>4 · Preview &amp; download</li>
+    </ol>
     <div class="wizard__body">
       <h2>Which columns should appear on each sheet?</h2>
       <p>
@@ -263,11 +436,28 @@
         </section>
       }
       <footer class="wizard__foot">
-        <app-btn variant="ghost" (click)="goBackToFilters()">Back</app-btn>
-        <app-btn (click)="buildReport()" [disabled]="!selectedCount()">Build preview</app-btn>
+        @if (previewBlockedReason(); as reason) {
+          <p class="wizard__block" id="preview-block-reason" role="status">{{ reason }}</p>
+        }
+        <div class="wizard__actions">
+          <app-btn variant="ghost" (click)="goBackToFilters()">Back</app-btn>
+          <app-btn
+            (click)="buildReport()"
+            [disabled]="!selectedCount()"
+            [attr.aria-describedby]="previewBlockedReason() ? 'preview-block-reason' : null"
+          >
+            Build preview
+          </app-btn>
+        </div>
       </footer>
     </div>
   } @else {
+    <ol class="wizard__steps" aria-label="Report setup">
+      <li class="is-done">1 · Sheets</li>
+      <li class="is-done">2 · Filters</li>
+      <li class="is-done">3 · Columns</li>
+      <li class="is-active">4 · Preview &amp; download</li>
+    </ol>
     <div class="wizard__summary">
       <p>
         Sheets by <strong>{{ sheetByLabel() || 'one sheet' }}</strong>
@@ -465,5 +655,69 @@
           : 'Download Excel writes one worksheet per group'
       }}</span>
     </footer>
+  </div>
+}
+
+@if (saveOpen()) {
+  <div class="edit-modal" (click)="closeSave()">
+    <div class="edit-modal__panel" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <header class="edit-modal__head">
+        <div>
+          <p class="edit-modal__kicker">Interactive Report</p>
+          <h2>{{ activePreset() && !saveAsNew() ? 'Update saved report' : 'Save this setup' }}</h2>
+        </div>
+        <button type="button" class="edit-modal__close" (click)="closeSave()" [disabled]="savingPreset()">
+          Close
+        </button>
+      </header>
+      @if (saveError) {
+        <p class="edit-modal__error">{{ saveError }}</p>
+      }
+      <div class="edit-modal__body">
+        <p class="edit-modal__hint">
+          Stores the current sheet grouping, filters, and columns so you can use them again.
+        </p>
+        <label class="rename-field">
+          Title
+          <input
+            name="saveTitle"
+            [(ngModel)]="saveTitle"
+            [disabled]="savingPreset()"
+            (keydown.enter)="savePreset()"
+            placeholder="North district health projects"
+          />
+        </label>
+        <label class="rename-field">
+          Description
+          <textarea
+            name="saveDesc"
+            rows="3"
+            [(ngModel)]="saveDesc"
+            [disabled]="savingPreset()"
+            placeholder="Optional note about who this report is for"
+          ></textarea>
+        </label>
+        @if (activePreset()) {
+          <label class="save-as-new">
+            <input type="checkbox" [ngModel]="saveAsNew()" (ngModelChange)="saveAsNew.set($event)" />
+            Save as a new report instead of updating "{{ activePreset()?.title }}"
+          </label>
+        }
+      </div>
+      <footer class="edit-modal__foot">
+        <div class="edit-modal__foot-main">
+          <app-btn variant="ghost" (click)="closeSave()" [disabled]="savingPreset()">Cancel</app-btn>
+          <app-btn (click)="savePreset()" [loading]="savingPreset()" [disabled]="savingPreset() || !saveTitle.trim()">
+            {{
+              savingPreset()
+                ? 'Saving…'
+                : activePreset() && !saveAsNew()
+                  ? 'Update'
+                  : 'Save'
+            }}
+          </app-btn>
+        </div>
+      </footer>
+    </div>
   </div>
 }

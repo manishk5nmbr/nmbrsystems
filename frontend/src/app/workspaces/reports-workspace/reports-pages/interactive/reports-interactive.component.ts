@@ -4,6 +4,9 @@ import { Btn } from '../../../../shared/components/btn/btn';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
 import {
   InteractiveMeta,
+  InteractivePreset,
+  InteractivePresetFilterItem,
+  InteractivePresetPayload,
   InteractiveSetup,
   ReportColumn,
   ReportPreviewRow,
@@ -14,6 +17,7 @@ import {
   SetupFilters,
   excelFilename,
   localIsoDate,
+  compareMixedText,
 } from '../../reports-services/reports-api.service';
 import { EXCEL_COLUMNS } from '../projects/reports-projects.component';
 
@@ -49,6 +53,7 @@ const FILTER_GROUPS = [
 ] as const;
 
 type WizardStep = 1 | 2 | 3 | 4;
+type HomeTab = 'saved' | 'new';
 
 @Component({
   selector: 'app-reports-interactive',
@@ -94,11 +99,24 @@ export class ReportsInteractiveComponent {
   protected readonly exportDistricts = signal<string[]>([]);
   protected readonly filterOps = signal<[string, string][]>([]);
   protected readonly maxSheets = signal(300);
+  protected readonly presets = signal<InteractivePreset[]>([]);
+  protected readonly activePreset = signal<InteractivePreset | null>(null);
+  protected readonly homeTab = signal<HomeTab>('saved');
+  protected readonly saveOpen = signal(false);
+  protected readonly saveAsNew = signal(false);
+  protected readonly savingPreset = signal(false);
   protected textSelected: Record<string, string[]> = {};
   protected numberRules: Record<string, { op: string; value: string }> = {};
   protected dateRules: Record<string, { op: string; value: string }> = {};
   protected openTextKey: string | null = 'district';
   protected textSearch = '';
+  protected saveTitle = '';
+  protected saveDesc = '';
+  protected saveError = '';
+  protected deletingPresetId: number | null = null;
+  protected readonly presetSearch = signal('');
+  private defaultSheetBy = 'district';
+  private defaultColumns: string[] = [];
   private setupTimer: ReturnType<typeof setTimeout> | null = null;
   private setupSeq = 0;
 
@@ -148,9 +166,7 @@ export class ReportsInteractiveComponent {
     });
     if (sortKey && sortKey !== 'sl_no') {
       list = [...list].sort((a, b) => {
-        const left = this.cell(a, sortKey).toLowerCase();
-        const right = this.cell(b, sortKey).toLowerCase();
-        const cmp = left.localeCompare(right, undefined, { numeric: true });
+        const cmp = compareMixedText(this.cell(a, sortKey), this.cell(b, sortKey));
         return dir === 'desc' ? -cmp : cmp;
       });
     }
@@ -192,6 +208,43 @@ export class ReportsInteractiveComponent {
     const projects = setup.row_count;
     return `${projects} project${projects === 1 ? '' : 's'} · ${sheets} sheet${sheets === 1 ? '' : 's'}`;
   });
+  protected readonly nextBlockedReason = computed(() => {
+    if (this.setupLoading()) {
+      return this.setup()
+        ? 'Updating the sheet count for these filters…'
+        : 'Counting how many Excel sheets these filters would create…';
+    }
+    const setup = this.setup();
+    if (setup?.too_many) {
+      return (
+        setup.message ||
+        `This grouping would create more than ${this.maxSheets()} Excel sheets. Narrow the filters first.`
+      );
+    }
+    return '';
+  });
+  protected readonly previewBlockedReason = computed(() =>
+    this.selectedCount() ? '' : 'Select at least one column to build the preview.',
+  );
+  protected readonly visiblePresets = computed(() => {
+    const search = this.presetSearch().trim().toLowerCase();
+    const items = this.presets();
+    if (!search) {
+      return items;
+    }
+    return items.filter((item) => {
+      const hay = [
+        item.title,
+        item.description || '',
+        item.sheet_by_label || '',
+        ...this.presetColumns(item).map((col) => col.label),
+        ...this.presetFilters(item).map((filter) => `${filter.label} ${filter.summary}`),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(search);
+    });
+  });
 
   constructor() {
     this.api.interactiveMeta().subscribe({
@@ -201,6 +254,7 @@ export class ReportsInteractiveComponent {
         this.metaLoading.set(false);
       },
     });
+    this.loadPresets();
   }
 
   private applyMeta(meta: InteractiveMeta): void {
@@ -208,6 +262,8 @@ export class ReportsInteractiveComponent {
     this.dataColumns.set(meta.columns);
     this.sheetBy.set(meta.defaults.sheet_by);
     this.selectedKeys.set([...meta.defaults.columns]);
+    this.defaultSheetBy = meta.defaults.sheet_by;
+    this.defaultColumns = [...meta.defaults.columns];
     this.sheetByLabel.set(
       meta.sheet_by.find((item) => item.key === meta.defaults.sheet_by)?.label || 'District Name',
     );
@@ -223,6 +279,10 @@ export class ReportsInteractiveComponent {
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
+    if (this.saveOpen()) {
+      this.closeSave();
+      return;
+    }
     this.openFilter = null;
   }
 
@@ -298,6 +358,7 @@ export class ReportsInteractiveComponent {
 
   protected goToSheets(): void {
     this.step.set(1);
+    this.homeTab.set('new');
   }
 
   protected goBackToFilters(): void {
@@ -306,6 +367,7 @@ export class ReportsInteractiveComponent {
 
   protected changeSetup(): void {
     this.step.set(1);
+    this.homeTab.set('new');
     this.openFilter = null;
   }
 
@@ -339,14 +401,16 @@ export class ReportsInteractiveComponent {
     }
     const number: Record<string, { op: string; value: string }> = {};
     for (const [key, rule] of Object.entries(this.numberRules)) {
-      if (rule.value.trim()) {
-        number[key] = { op: rule.op, value: rule.value.trim() };
+      const value = this.ruleText(rule.value);
+      if (value) {
+        number[key] = { op: rule.op, value };
       }
     }
     const date: Record<string, { op: string; value: string }> = {};
     for (const [key, rule] of Object.entries(this.dateRules)) {
-      if (rule.value.trim()) {
-        date[key] = { op: rule.op, value: rule.value.trim() };
+      const value = this.ruleText(rule.value);
+      if (value) {
+        date[key] = { op: rule.op, value };
       }
     }
     return { text, number, date };
@@ -376,9 +440,7 @@ export class ReportsInteractiveComponent {
           this.maxSheets.set(res.max_sheets || 300);
           this.setupLoading.set(false);
           this.restoreListScroll(listScroll);
-          if (this.step() === 2 && res.too_many) {
-            this.error.set(res.message);
-          } else if (this.step() === 2) {
+          if (this.step() === 2 && !res.too_many) {
             this.error.set('');
           }
         },
@@ -536,24 +598,28 @@ export class ReportsInteractiveComponent {
     return this.dateRules[key] || { op: 'gte', value: '' };
   }
 
+  private ruleText(value: string | number | null | undefined): string {
+    return value === null || value === undefined ? '' : String(value).trim();
+  }
+
   protected setNumberOp(key: string, op: string): void {
     const current = this.numberRule(key);
     this.numberRules[key] = { ...current, op };
-    if (current.value.trim()) {
+    if (this.ruleText(current.value)) {
       this.onSetupFiltersChanged();
     }
   }
 
-  protected setNumberValue(key: string, value: string): void {
+  protected setNumberValue(key: string, value: string | number | null): void {
     const current = this.numberRule(key);
-    this.numberRules[key] = { op: current.op, value };
+    this.numberRules[key] = { op: current.op, value: this.ruleText(value) };
     this.onSetupFiltersChanged();
   }
 
   protected setDateOp(key: string, op: string): void {
     const current = this.dateRule(key);
     this.dateRules[key] = { ...current, op };
-    if (current.value.trim()) {
+    if (this.ruleText(current.value)) {
       this.onSetupFiltersChanged();
     }
   }
@@ -612,6 +678,10 @@ export class ReportsInteractiveComponent {
         this.loading.set(false);
         this.sheets.set([]);
         this.allRows.set([]);
+        if (this.step() === 4) {
+          this.step.set(2);
+          this.loadSetup();
+        }
       },
     });
   }
@@ -660,7 +730,15 @@ export class ReportsInteractiveComponent {
         values.push(value);
       }
     }
-    return values.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    return values.sort((a, b) => {
+      if (a === '' && b !== '') {
+        return -1;
+      }
+      if (b === '' && a !== '') {
+        return 1;
+      }
+      return compareMixedText(a, b);
+    });
   }
 
   protected matchingCount(key: string): number {
@@ -788,6 +866,208 @@ export class ReportsInteractiveComponent {
       error: (err) => {
         this.busy.set(false);
         this.error.set(err?.error?.error || 'Download failed.');
+      },
+    });
+  }
+
+  private loadPresets(): void {
+    this.api.interactivePresets().subscribe({
+      next: (res) => this.presets.set(res.items || []),
+      error: () => this.presets.set([]),
+    });
+  }
+
+  protected setHomeTab(tab: HomeTab): void {
+    this.homeTab.set(tab);
+    this.deletingPresetId = null;
+  }
+
+  protected presetSerial(item: InteractivePreset): number {
+    return this.presets().findIndex((row) => row.id === item.id) + 1;
+  }
+
+  protected presetColumns(item: InteractivePreset): ReportColumn[] {
+    if (item.column_items?.length) {
+      return item.column_items;
+    }
+    const lookup = new Map(this.dataColumns().map((col) => [col.key, col.label]));
+    return (item.columns || []).map((key) => ({ key, label: lookup.get(key) || key }));
+  }
+
+  protected presetFilters(item: InteractivePreset): InteractivePresetFilterItem[] {
+    if (item.filter_items) {
+      return item.filter_items;
+    }
+    const filters = item.setup_filters;
+    if (!filters) {
+      return [];
+    }
+    const lookup = new Map(this.dataColumns().map((col) => [col.key, col.label]));
+    const opLabel = (op: string) => this.filterOps().find((pair) => pair[0] === op)?.[1] || op;
+    const items: InteractivePresetFilterItem[] = [];
+    for (const [key, values] of Object.entries(filters.text || {})) {
+      items.push({
+        key,
+        label: lookup.get(key) || key,
+        type: 'text',
+        values,
+        summary: values.map((value) => this.filterValueLabel(value)).join(', ') || 'None',
+      });
+    }
+    for (const kind of ['number', 'date'] as const) {
+      for (const [key, rule] of Object.entries(filters[kind] || {})) {
+        items.push({
+          key,
+          label: lookup.get(key) || key,
+          type: kind,
+          op: rule.op,
+          op_label: opLabel(rule.op),
+          value: rule.value,
+          summary: `${opLabel(rule.op)} ${rule.value}`.trim(),
+        });
+      }
+    }
+    return items;
+  }
+
+  protected filterValueLabel(value: string): string {
+    return value ? value : '(Blank)';
+  }
+
+  private applySavedFilters(filters?: SetupFilters | null): void {
+    const text: Record<string, string[]> = {};
+    for (const [key, values] of Object.entries(filters?.text || {})) {
+      text[key] = [...values];
+    }
+    const number: Record<string, { op: string; value: string }> = {};
+    for (const [key, rule] of Object.entries(filters?.number || {})) {
+      number[key] = { ...rule };
+    }
+    const date: Record<string, { op: string; value: string }> = {};
+    for (const [key, rule] of Object.entries(filters?.date || {})) {
+      date[key] = { ...rule };
+    }
+    this.textSelected = text;
+    this.numberRules = number;
+    this.dateRules = date;
+  }
+
+  protected startNew(): void {
+    this.activePreset.set(null);
+    this.deletingPresetId = null;
+    this.textSelected = {};
+    this.numberRules = {};
+    this.dateRules = {};
+    this.setup.set(null);
+    this.chooseSheetBy(this.defaultSheetBy);
+    this.selectedKeys.set([...this.defaultColumns]);
+    this.step.set(1);
+    this.homeTab.set('new');
+    this.error.set('');
+    this.groupSearch = '';
+  }
+
+  private applyPreset(item: InteractivePreset): void {
+    this.deletingPresetId = null;
+    this.error.set('');
+    this.chooseSheetBy(item.sheet_by);
+    const known = new Set(this.dataColumns().map((col) => col.key));
+    const columns = (item.columns || []).filter((key) => known.has(key));
+    this.selectedKeys.set(this.orderedKeys(columns.length ? columns : this.defaultColumns));
+    this.applySavedFilters(item.setup_filters);
+    this.activePreset.set(item);
+  }
+
+  protected usePreset(item: InteractivePreset): void {
+    this.applyPreset(item);
+    this.step.set(4);
+    this.loadPreview();
+  }
+
+  protected editPreset(item: InteractivePreset): void {
+    this.applyPreset(item);
+    this.openFilter = null;
+    this.groupSearch = '';
+    this.step.set(1);
+    this.homeTab.set('new');
+  }
+
+  protected openSave(): void {
+    const current = this.activePreset();
+    this.saveTitle = current?.title || '';
+    this.saveDesc = current?.description || '';
+    this.saveAsNew.set(!current);
+    this.saveError = '';
+    this.saveOpen.set(true);
+  }
+
+  protected closeSave(): void {
+    if (this.savingPreset()) {
+      return;
+    }
+    this.saveOpen.set(false);
+    this.saveError = '';
+  }
+
+  private selectionPayload(): InteractivePresetPayload {
+    return {
+      title: this.saveTitle.trim(),
+      description: this.saveDesc.trim(),
+      sheet_by: this.sheetBy(),
+      columns: this.orderedKeys(this.selectedKeys()),
+      setup_filters: this.buildSetupFilters(),
+    };
+  }
+
+  protected savePreset(): void {
+    if (!this.saveTitle.trim()) {
+      this.saveError = 'Give this saved report a title.';
+      return;
+    }
+    if (!this.selectedKeys().length) {
+      this.saveError = 'Select at least one column before saving.';
+      return;
+    }
+    this.savingPreset.set(true);
+    this.saveError = '';
+    const payload = this.selectionPayload();
+    const current = this.activePreset();
+    const req =
+      current && !this.saveAsNew()
+        ? this.api.updateInteractivePreset(current.id, payload)
+        : this.api.saveInteractivePreset(payload);
+    req.subscribe({
+      next: (res) => {
+        const item = res.item;
+        this.presets.update((list) => [item, ...list.filter((row) => row.id !== item.id)]);
+        this.activePreset.set(item);
+        this.savingPreset.set(false);
+        this.saveOpen.set(false);
+      },
+      error: (err) => {
+        this.savingPreset.set(false);
+        this.saveError = err?.error?.error || 'Could not save this report.';
+      },
+    });
+  }
+
+  protected confirmDeletePreset(item: InteractivePreset, event: Event): void {
+    event.stopPropagation();
+    if (this.deletingPresetId !== item.id) {
+      this.deletingPresetId = item.id;
+      return;
+    }
+    this.api.deleteInteractivePreset(item.id).subscribe({
+      next: () => {
+        this.presets.update((list) => list.filter((row) => row.id !== item.id));
+        if (this.activePreset()?.id === item.id) {
+          this.activePreset.set(null);
+        }
+        this.deletingPresetId = null;
+      },
+      error: (err) => {
+        this.error.set(err?.error?.error || 'Could not delete this saved report.');
+        this.deletingPresetId = null;
       },
     });
   }

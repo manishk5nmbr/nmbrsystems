@@ -28,12 +28,16 @@ R1_SHEETS = [
 R1_COLUMNS = [
     ("sl_no", "Sl. No."),
     ("district", "District Name"),
-    ("project_details", "Project Details"),
+    ("project_name", "Name of Project"),
+    ("location", "Location"),
     ("aa_amount", "Amount of A.A (Rs. in Cr)"),
     ("agency", "Agency Name"),
-    ("agreement", "Agreement Amount and Date"),
-    ("start_completion", "Date of Start./Date of Completion."),
-    ("physical_status", "Physical Status with %age."),
+    ("agreement_amount", "Agreement Amount (Cr.)"),
+    ("agreement_date", "Agreement Date"),
+    ("start_date", "Date of Start"),
+    ("completion_date", "Date of Completion"),
+    ("physical_pct", "Physical (%) Progress"),
+    ("current_status", "Current Status"),
     ("financial_expenses", "Financial Expenses (Rs. in Cr)"),
     ("status", "Status"),
     ("remarks", "Remarks"),
@@ -49,10 +53,11 @@ COMPLETED_STATUSES = {"COMPLETED", "HANDED_OVER"}
 R1_HOW = (
     "Projects classified as major are pulled out "
     "and regrouped onto eight class sheets (Medical College GOI/GOB, Model Hospital, MCH, "
-    "SDH, Other Major, Ayurvedic College, Sadar Hospital). Columns are reshaped for HQ "
-    "review: project details, AA, agency, agreement, start/completion, and physical "
-    "status. Progress % / amount spent / status / remarks come from the latest Project "
-    "Progression on or before the selected as-on date, over Project metadata."
+    "SDH, Other Major, Ayurvedic College, Sadar Hospital). Each source field stays on its "
+    "own column (project, location, AA, agency, agreement amount, agreement date, start, "
+    "completion, physical %, current status). Progress % / amount spent / status / remarks "
+    "come from the latest Project Progression on or before the selected as-on date, over "
+    "Project metadata."
 )
 
 R1_SIGNIFICANCE = (
@@ -74,12 +79,16 @@ THIN = Border(
 R1_COL_WIDTHS = {
     "sl_no": 8,
     "district": 16,
-    "project_details": 38,
+    "project_name": 38,
+    "location": 22,
     "aa_amount": 14,
     "agency": 24,
-    "agreement": 18,
-    "start_completion": 20,
-    "physical_status": 52,
+    "agreement_amount": 16,
+    "agreement_date": 16,
+    "start_date": 16,
+    "completion_date": 16,
+    "physical_pct": 14,
+    "current_status": 28,
     "financial_expenses": 16,
     "status": 14,
     "remarks": 28,
@@ -153,13 +162,13 @@ def _spent_display(view):
     return view.amount_spent_raw or ""
 
 
-def _physical_status(view):
-    if not view:
+def _pct_display(value):
+    if value is None:
         return ""
-    physical = view.current_status_text or ""
-    if view.physical_pct is not None and str(view.physical_pct) not in physical:
-        physical = f"{physical}\nPhysical progress: {view.physical_pct}%".strip()
-    return physical
+    number = float(value)
+    if number == int(number):
+        return f"{int(number)}%"
+    return f"{number}%"
 
 
 def _aa_cr(project: Project):
@@ -206,14 +215,6 @@ def _r1_row(
 ):
     contract = next((c for c in project.contracts.all() if c.is_active), None)
     view = progress.get(project.id)
-    details = project.description or project.project_name
-    if project.location_text and project.location_text not in details:
-        details = f"{details}, {project.location_text}"
-    start_end = ""
-    if contract:
-        start_end = " / ".join(
-            x for x in [contract.start_date_raw, contract.scheduled_completion_raw] if x
-        )
     aa = _aa_cr(project)
     return {
         "id": project.id,
@@ -221,12 +222,16 @@ def _r1_row(
         "sheet_name": sheet_name,
         "sl_no": sl_no,
         "district": project.district.name_en if project.district else "",
-        "project_details": details,
+        "project_name": project.project_name,
+        "location": project.location_text or "",
         "aa_amount": "" if aa is None else aa,
         "agency": contract.agency.name if contract and contract.agency else "",
-        "agreement": contract.agreement_amount_raw if contract else "",
-        "start_completion": start_end,
-        "physical_status": _physical_status(view),
+        "agreement_amount": contract.agreement_amount_raw if contract else "",
+        "agreement_date": contract.agreement_date_raw if contract else "",
+        "start_date": contract.start_date_raw if contract else "",
+        "completion_date": contract.scheduled_completion_raw if contract else "",
+        "physical_pct": _pct_display(view.physical_pct) if view else "",
+        "current_status": view.current_status_text if view else "",
         "financial_expenses": _spent_display(view),
         "status": _status_text_from_code(_row_status(project, progress)),
         "remarks": view.remarks_text if view else "",
@@ -336,7 +341,7 @@ SCHEME_COLUMNS = [
     ("scheme", "Name of Scheme"),
     ("aa_amount", "A/A Amount"),
     ("dpr_amount", "DPR Amount"),
-    ("agreement", "Agreement amount"),
+    ("agreement_amount", "Agreement amount"),
     ("physical_pct", "Physical (%)"),
     ("current_status", "Current Status"),
     ("expected_completion", "If not completed, expected date of completion"),
@@ -535,7 +540,7 @@ def _scheme_row(project: Project, sl_no: int, progress: dict):
         "scheme": project.scheme.code if project.scheme else "",
         "aa_amount": project.aa_amount_raw or (_aa_cr(project) or ""),
         "dpr_amount": "",
-        "agreement": contract.agreement_amount_raw if contract else "",
+        "agreement_amount": contract.agreement_amount_raw if contract else "",
         "physical_pct": physical,
         "current_status": view.current_status_text if view else "",
         "expected_completion": project.expected_completion_raw,
@@ -607,6 +612,10 @@ def build_report_preview(code: str, as_on_date=None):
     code = (code or "").upper()
     if code == "R1":
         return build_r1_preview(as_on_date)
+    if code in {"ABS", "ABSTRACT", "R14"}:
+        from .abstract import build_abstract_preview
+
+        return build_abstract_preview(as_on_date)
     if code in SCHEME_EXTRACTS:
         return build_scheme_preview(code, as_on_date)
     raise ValueError(f"Unknown report code {code}")
@@ -627,6 +636,10 @@ def generate_report(code: str, as_on_date, user=None) -> ReportRun:
     code = code.upper()
     if code == "R1":
         return generate_r1(as_on_date, user)
+    if code in {"ABS", "ABSTRACT", "R14"}:
+        from .abstract import generate_abstract
+
+        return generate_abstract(as_on_date, user)
     if code in SCHEME_EXTRACTS:
         return generate_scheme_extract(code, as_on_date, user)
     raise ValueError(f"Unknown report code {code}")

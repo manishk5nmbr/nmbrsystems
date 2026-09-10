@@ -10,6 +10,7 @@ import {
   ReportProject,
   ReportsApiService,
   excelFilename,
+  compareMixedText,
 } from '../../reports-services/reports-api.service';
 import { ProjectActivityLog } from './project-activity-log.component';
 import { ProjectFinancialForecasts } from './project-financial-forecasts.component';
@@ -90,6 +91,7 @@ const FILTER_KEYS = [
   'description',
   'project_letter_num',
   'aa_amount',
+  'aa_amount_comments',
   'revised_aa_amount',
   'aa_amount_revision_date',
   'revised_aa_comments',
@@ -103,7 +105,9 @@ const FILTER_KEYS = [
   'loa_issued_file',
   'loa_issued_note',
   'agency',
+  'agency_notes',
   'agreement_amount',
+  'agreement_amount_comments',
   'revised_amount',
   'agreement_date',
   'work_order_date',
@@ -195,6 +199,15 @@ export const EXCEL_COLUMNS: ExcelColumn[] = [
     label: 'A. A Amount (Cr)',
     editable: true,
     align: 'center',
+    filter: true,
+    group: 'approvals',
+  },
+  {
+    key: 'aa_amount_comments',
+    label: 'A.A. Amount Comments',
+    editable: true,
+    align: 'left',
+    wrap: true,
     filter: true,
     group: 'approvals',
   },
@@ -314,10 +327,28 @@ export const EXCEL_COLUMNS: ExcelColumn[] = [
     group: 'execution',
   },
   {
+    key: 'agency_notes',
+    label: 'Agency Notes',
+    editable: true,
+    align: 'left',
+    wrap: true,
+    filter: true,
+    group: 'execution',
+  },
+  {
     key: 'agreement_amount',
     label: 'Agreement Amount (Cr.)',
     editable: true,
     align: 'center',
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'agreement_amount_comments',
+    label: 'Agreement Amount Comments',
+    editable: true,
+    align: 'left',
+    wrap: true,
     filter: true,
     group: 'execution',
   },
@@ -649,10 +680,20 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
       key === 'district' && this.districts().length
         ? this.districts().map((item) => item.name)
         : this.facets()[key] || [];
-    return source.filter((value) => {
-      const label = value === '' ? '(blanks)' : value;
-      return !search || label.toLowerCase().includes(search);
-    });
+    return source
+      .filter((value) => {
+        const label = value === '' ? '(blanks)' : value;
+        return !search || label.toLowerCase().includes(search);
+      })
+      .sort((a, b) => {
+        if (a === '' && b !== '') {
+          return -1;
+        }
+        if (b === '' && a !== '') {
+          return 1;
+        }
+        return compareMixedText(a, b);
+      });
   }
 
   protected isDistrictChipActive(name: string): boolean {

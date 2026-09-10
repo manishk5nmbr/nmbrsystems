@@ -47,6 +47,8 @@ Copy `deployment/nginx/conf.d/prod-django.conf` onto the host nginx `conf.d` (an
 sudo nginx -t && sudo service nginx restart
 ```
 
+`/api/` proxy timeouts are 600s so large Excel ingest does not 504. After changing `django-entrypoint.sh` gunicorn `--timeout`, rebuild/reboot the API container too (`bash backend-bmsicl-software/build-backend.sh` or `sudo bash backend-bmsicl-software/scripts/prod-reboot_ba.sh`).
+
 ## First-time machine
 
 ```bash

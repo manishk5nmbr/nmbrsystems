@@ -8,6 +8,7 @@ from pathlib import Path
 
 DISTRICT_ALIASES = {
     "purnia": "purnea",
+    "gaya": "gayaji",
 }
 
 RESERVATION_MARK = re.compile(r"\s*\((sc|st)\)\s*", re.I)
@@ -62,7 +63,7 @@ def official_blocks() -> tuple[tuple[str, str], ...]:
 
 def official_geo_payload() -> dict:
     return {
-        "district_aliases": {"Purnia": "Purnea"},
+        "district_aliases": {"Purnia": "Purnea", "Gaya": "Gaya Ji"},
         "constituencies": [
             {"district": district, "name": name}
             for district, name in official_constituencies()

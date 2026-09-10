@@ -1,6 +1,6 @@
 <app-page-header
   title="Dashboard"
-  subtitle="Data holds the project register, monthly progress, and financial reports. R1–R13 are generated extracts."
+  subtitle="Data holds the project register, monthly progress, and financial reports. Abstract Summary and Interactive Report are generated from that register."
 >
   <app-btn actions variant="secondary" size="sm" (click)="printDashboard()">Print dashboard</app-btn>
 </app-page-header>
@@ -145,6 +145,10 @@
       <span class="quick-action__label">Interactive Report</span>
       <span class="quick-action__desc">Build a custom Excel: sheets, filters, columns</span>
     </a>
+    <a routerLink="/reports/abstract" class="quick-action gpms-card">
+      <span class="quick-action__label">Abstract Summary</span>
+      <span class="quick-action__desc">Project type, scheme, and district counters</span>
+    </a>
     <a routerLink="/reports/generate/R1" class="quick-action gpms-card">
       <span class="quick-action__label">Report Templates</span>
       <span class="quick-action__desc">Generate R1–R13 from Project metadata</span>
@@ -163,7 +167,13 @@
         <span>Choose sheets, filter the register, pick columns, then download</span>
       </a>
     </li>
-    @for (report of reports(); track report.code) {
+    <li>
+      <a routerLink="/reports/abstract">
+        <strong>Abstract Summary</strong> — Portfolio counters
+        <span>Project type, scheme, and district rollups from Project metadata</span>
+      </a>
+    </li>
+    @for (report of extractReports(); track report.code) {
       <li>
         <a [routerLink]="['/reports/generate', report.code]">
           <strong>{{ report.code }}</strong> — {{ report.name }}

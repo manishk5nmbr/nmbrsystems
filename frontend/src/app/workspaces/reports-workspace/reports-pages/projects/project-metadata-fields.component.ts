@@ -92,7 +92,10 @@ const NOTE_KEYS = new Set(['loa_issued_note']);
 const TEXTAREA_KEYS = new Set([
   'project_name',
   'description',
+  'aa_amount_comments',
   'revised_aa_comments',
+  'agency_notes',
+  'agreement_amount_comments',
   'current_status',
   'remarks',
 ]);
@@ -134,7 +137,10 @@ export const FORM_SECTIONS: FormSection[] = [
     id: 'aa',
     title: 'Administrative approval',
     hint: 'Sanctioned amount, then revision if any',
-    rows: [[{ key: 'aa_amount', label: 'A.A. amount (Cr)' }]],
+    rows: [
+      [{ key: 'aa_amount', label: 'A.A. amount (Cr)' }],
+      [{ key: 'aa_amount_comments', label: 'Comments' }],
+    ],
     clusters: [
       {
         title: 'Revised A.A.',
@@ -199,10 +205,12 @@ export const FORM_SECTIONS: FormSection[] = [
     hint: 'Agency, amounts and dates',
     rows: [
       [{ key: 'agency', label: 'Name of agency' }],
+      [{ key: 'agency_notes', label: 'Notes' }],
       [
         { key: 'agreement_amount', label: 'Agreement amount (Cr)' },
         { key: 'revised_amount', label: 'Revised amount (Cr)' },
       ],
+      [{ key: 'agreement_amount_comments', label: 'Comments' }],
       [
         { key: 'agreement_date', label: 'Agreement date' },
         { key: 'work_order_date', label: 'Work order date' },

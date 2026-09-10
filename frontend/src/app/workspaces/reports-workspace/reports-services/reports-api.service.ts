@@ -174,6 +174,7 @@ export interface ReportProject {
   description?: string;
   project_letter_num?: string;
   aa_amount: string;
+  aa_amount_comments?: string;
   revised_aa_amount?: string;
   aa_amount_revision_date?: string;
   revised_aa_comments?: string;
@@ -188,7 +189,9 @@ export interface ReportProject {
   loa_issued_file_url?: string;
   loa_issued_note?: string;
   agency: string;
+  agency_notes?: string;
   agreement_amount: string;
+  agreement_amount_comments?: string;
   revised_amount?: string;
   agreement_date?: string;
   work_order_date?: string;
@@ -272,6 +275,35 @@ export interface ImportIssueRow {
   status: string;
 }
 
+export interface ImportColumnField {
+  key: string;
+  label: string;
+  family?: string;
+  group?: string;
+  group_label?: string;
+}
+
+export interface ImportMappedColumn {
+  map_key: string;
+  header: string;
+  index: number;
+  suggested_key: string;
+  confidence: string;
+  reason: string;
+  candidates: string[];
+  needs_user: boolean;
+  samples?: string[];
+  sheets?: string[];
+}
+
+export interface ImportColumnMapping {
+  needs_mapping: boolean;
+  fields: ImportColumnField[];
+  columns: ImportMappedColumn[];
+  visible_columns: ImportMappedColumn[];
+  suggested_map: Record<string, string>;
+}
+
 export interface IngestPreview {
   batch?: ImportBatch;
   issues?: ImportIssue[];
@@ -279,6 +311,7 @@ export interface IngestPreview {
   will_import?: number;
   will_skip?: number;
   message?: string;
+  mapping?: ImportColumnMapping;
 }
 
 export interface ImportBatch {
@@ -296,6 +329,8 @@ export interface ImportBatch {
   error_message?: string;
   created_date?: string | null;
   imported_by?: string;
+  column_map?: Record<string, string>;
+  mapping_confirmed?: boolean;
 }
 
 export interface ActivityEvent {
@@ -411,6 +446,7 @@ export interface ProjectListParams {
   description?: string;
   project_letter_num?: string;
   aa_amount?: string;
+  aa_amount_comments?: string;
   revised_aa_amount?: string;
   aa_amount_revision_date?: string;
   revised_aa_comments?: string;
@@ -424,7 +460,9 @@ export interface ProjectListParams {
   loa_issued_file?: string;
   loa_issued_note?: string;
   agency?: string;
+  agency_notes?: string;
   agreement_amount?: string;
+  agreement_amount_comments?: string;
   revised_amount?: string;
   agreement_date?: string;
   work_order_date?: string;
@@ -451,6 +489,9 @@ export interface ReportSheet {
   sanctioned: number;
   completed: number;
   progress: number;
+  has_cost?: boolean;
+  kind?: string;
+  row_count?: number;
 }
 
 export interface ReportPreviewRow {
@@ -458,9 +499,21 @@ export interface ReportPreviewRow {
   sheet_code: string;
   sheet_name: string;
   sl_no: number;
+  name?: string;
   district?: string;
   remarks?: string;
   [key: string]: string | number | undefined;
+}
+
+export interface AbstractLegendItem {
+  column: string;
+  description: string;
+}
+
+export interface AbstractStatusMap {
+  bucket: string;
+  key: string;
+  statuses: string;
 }
 
 export interface ReportPreview {
@@ -468,10 +521,16 @@ export interface ReportPreview {
   name: string;
   how: string;
   significance: string;
-  sheet_axis?: 'class' | 'district';
+  sheet_axis?: 'class' | 'district' | 'abstract';
   sheet_by?: string;
   sheet_by_label?: string;
   columns: ReportColumn[];
+  count_columns?: ReportColumn[];
+  legend?: AbstractLegendItem[];
+  status_map?: AbstractStatusMap[];
+  grouping?: string;
+  cost_rule?: string;
+  as_on_rule?: string;
   sheets: ReportSheet[];
   rows: ReportPreviewRow[];
   total: number;
@@ -531,6 +590,37 @@ export interface InteractiveQuery {
   setup_filters?: SetupFilters;
   sort?: string;
   dir?: string;
+}
+
+export interface InteractivePresetPayload {
+  title: string;
+  description?: string;
+  sheet_by: string;
+  columns: string[];
+  setup_filters?: SetupFilters;
+}
+
+export interface InteractivePresetFilterItem {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'date';
+  values?: string[];
+  op?: string;
+  op_label?: string;
+  value?: string;
+  summary: string;
+}
+
+export interface InteractivePreset extends InteractivePresetPayload {
+  id: number;
+  sheet_by_label: string;
+  column_count: number;
+  filter_count: number;
+  column_items?: ReportColumn[];
+  filter_items?: InteractivePresetFilterItem[];
+  created_by: string;
+  created_date: string;
+  updated_date: string;
 }
 
 export interface CleanupColumn {
@@ -857,11 +947,26 @@ export class ReportsApiService {
     });
   }
 
+  remapBatch(id: number, columnMap: Record<string, string>) {
+    return this.http.post<IngestPreview>(
+      `${this.apiUrl}/ingest/${id}/map/`,
+      { column_map: columnMap },
+      { withCredentials: true },
+    );
+  }
+
   upload(file: File, asOnDate: string) {
     const body = new FormData();
     body.append('file', file);
     body.append('as_on_date', asOnDate);
     return this.http.post<IngestPreview>(`${this.apiUrl}/ingest/`, body, { withCredentials: true });
+  }
+
+  downloadImportTemplate() {
+    return this.http.get(`${this.apiUrl}/ingest/template/`, {
+      responseType: 'blob',
+      withCredentials: true,
+    });
   }
 
   apply(batchId: number) {
@@ -1019,6 +1124,36 @@ export class ReportsApiService {
     });
   }
 
+  interactivePresets() {
+    return this.http.get<{ items: InteractivePreset[] }>(`${this.apiUrl}/interactive/presets/`, {
+      withCredentials: true,
+    });
+  }
+
+  saveInteractivePreset(payload: InteractivePresetPayload) {
+    return this.http.post<{ item: InteractivePreset }>(
+      `${this.apiUrl}/interactive/presets/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  updateInteractivePreset(id: number, payload: InteractivePresetPayload) {
+    return this.http.post<{ item: InteractivePreset }>(
+      `${this.apiUrl}/interactive/presets/${id}/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  deleteInteractivePreset(id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/interactive/presets/${id}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
   saveBlob(blob: Blob, filename: string) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1126,4 +1261,32 @@ export function excelFilename(reportName: string, isoDate?: string | null): stri
   }
   const dated = year && month && day ? `${day}-${month}-${year}` : isoDate || '';
   return `${reportName}-${dated}.xlsx`;
+}
+
+const MIXED_UNIT_NUMBER = /([-+]?(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?|[-+]?\.\d+)\s*(?:crores?|crs?|lakhs?|lacs?|%)\b/i;
+const MIXED_DATE_TOKEN =
+  /\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b|\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/g;
+const MIXED_PLAIN_NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)/;
+
+export function parseMixedNumber(value: string): number | null {
+  const masked = String(value || '').replace(MIXED_DATE_TOKEN, ' ');
+  const unit = masked.match(MIXED_UNIT_NUMBER);
+  const raw = (unit?.[1] || masked.replace(/,/g, '').match(MIXED_PLAIN_NUMBER)?.[0] || '').replace(
+    /,/g,
+    '',
+  );
+  if (!raw) {
+    return null;
+  }
+  const amount = Number(raw);
+  return Number.isFinite(amount) ? amount : null;
+}
+
+export function compareMixedText(left: string, right: string): number {
+  const a = parseMixedNumber(left);
+  const b = parseMixedNumber(right);
+  if (a !== null && b !== null && a !== b) {
+    return a < b ? -1 : 1;
+  }
+  return left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
 }

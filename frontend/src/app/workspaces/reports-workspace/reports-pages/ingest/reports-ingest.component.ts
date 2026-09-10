@@ -13,10 +13,13 @@ import {
   CleanupProfile,
   CleanupValue,
   ImportBatch,
+  ImportColumnMapping,
   ImportIssue,
   ImportIssueRow,
+  ImportMappedColumn,
   IngestPreview,
   ReportsApiService,
+  excelFilename,
 } from '../../reports-services/reports-api.service';
 
 const TABS = [
@@ -80,6 +83,8 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
   protected confirmText = '';
   protected readonly file = signal<File | null>(null);
   protected readonly busy = signal(false);
+  protected readonly uploading = signal(false);
+  protected readonly templateBusy = signal(false);
   protected readonly clearing = signal(false);
   protected readonly confirmOpen = signal(false);
   protected readonly projectCount = signal(0);
@@ -95,6 +100,10 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
   protected readonly history = signal<ImportBatch[]>([]);
   protected readonly historyLoading = signal(false);
   protected readonly importPane = signal<'summary' | 'issues' | 'history'>('summary');
+  protected readonly mapping = signal<ImportColumnMapping | null>(null);
+  protected readonly mappingDraft: Record<string, string> = {};
+  protected readonly mappingBusy = signal(false);
+  protected readonly mappingOpen = signal(false);
 
   protected readonly cleanupColumns = signal<CleanupColumn[]>([]);
   protected readonly cleanupLoading = signal(false);
@@ -135,19 +144,26 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
       return [];
     }
     const search = this.valueSearch.trim().toLowerCase();
-    return profile.values.filter((row) => {
-      if (this.aliasesOnly && !row.alias && !row.blank) {
-        return false;
-      }
-      if (!search) {
-        return true;
-      }
-      return (
-        row.label.toLowerCase().includes(search) ||
-        row.value.toLowerCase().includes(search) ||
-        (row.aliases || []).some((name) => name.toLowerCase().includes(search))
-      );
-    });
+    return profile.values
+      .filter((row) => {
+        if (this.aliasesOnly && !row.alias && !row.blank) {
+          return false;
+        }
+        if (!search) {
+          return true;
+        }
+        return (
+          row.label.toLowerCase().includes(search) ||
+          row.value.toLowerCase().includes(search) ||
+          (row.aliases || []).some((name) => name.toLowerCase().includes(search))
+        );
+      })
+      .sort((a, b) => {
+        if (a.blank !== b.blank) {
+          return a.blank ? -1 : 1;
+        }
+        return 0;
+      });
   }
 
   protected mergeChoices(): CleanupValue[] {
@@ -157,7 +173,7 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
     }
     return [...profile.values].sort((a, b) => {
       if (a.blank !== b.blank) {
-        return a.blank ? 1 : -1;
+        return a.blank ? -1 : 1;
       }
       return a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
     });
@@ -205,6 +221,61 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
     return 'Apply to register';
   });
 
+  protected mappingRows(): ImportMappedColumn[] {
+    return this.mapping()?.columns || [];
+  }
+
+  protected mappingFieldLabel(key: string): string {
+    if (!key) {
+      return 'Ignore this column';
+    }
+    return this.mapping()?.fields.find((item) => item.key === key)?.label || key;
+  }
+
+  protected mappingChoiceGroups(row: ImportMappedColumn) {
+    const fields = this.mapping()?.fields || [];
+    const preferred = new Set(row.candidates || []);
+    const order = [
+      'project',
+      'project_report',
+      'financial_report',
+      'financial_forecast',
+    ] as const;
+    const labels: Record<(typeof order)[number], string> = {
+      project: 'Project',
+      project_report: 'Project report',
+      financial_report: 'Financial report',
+      financial_forecast: 'Financial forecast',
+    };
+    const buckets = new Map<string, { label: string; fields: typeof fields }>();
+    for (const id of order) {
+      buckets.set(id, { label: labels[id], fields: [] });
+    }
+    const sortFields = (items: typeof fields) =>
+      [...items].sort((a, b) => {
+        const aPref = preferred.has(a.key) ? 0 : 1;
+        const bPref = preferred.has(b.key) ? 0 : 1;
+        if (aPref !== bPref) {
+          return aPref - bPref;
+        }
+        return a.label.localeCompare(b.label);
+      });
+    for (const field of fields) {
+      const id = (field.group || 'project') as (typeof order)[number];
+      const bucket = buckets.get(id) || buckets.get('project')!;
+      if (field.group_label) {
+        bucket.label = field.group_label;
+      }
+      bucket.fields.push(field);
+    }
+    return order
+      .map((id) => {
+        const bucket = buckets.get(id)!;
+        return { id, label: bucket.label, fields: sortFields(bucket.fields) };
+      })
+      .filter((group) => group.fields.length);
+  }
+
   ngOnInit(): void {
     this.route.paramMap.subscribe((params) => {
       if (params.get('kind')) {
@@ -230,18 +301,41 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
     this.file.set(input.files?.[0] ?? null);
   }
 
+  protected downloadSample(): void {
+    if (this.templateBusy() || this.busy() || this.clearing()) {
+      return;
+    }
+    this.templateBusy.set(true);
+    this.error.set('');
+    this.api.downloadImportTemplate().subscribe({
+      next: (blob) => {
+        this.templateBusy.set(false);
+        this.api.saveBlob(blob, excelFilename('Import sample'));
+      },
+      error: () => {
+        this.templateBusy.set(false);
+        this.error.set('Could not download the sample file.');
+      },
+    });
+  }
+
   protected upload(): void {
     const chosen = this.file();
     if (!chosen) {
       this.error.set('Choose the District-wise Excel file first.');
       return;
     }
+    if (this.uploading() || this.busy() || this.clearing()) {
+      return;
+    }
+    this.uploading.set(true);
     this.busy.set(true);
     this.error.set('');
     this.message.set('');
     this.applyResult.set('');
     this.api.upload(chosen, this.asOnDate).subscribe({
       next: (res) => {
+        this.uploading.set(false);
         this.busy.set(false);
         this.applyPreview(res);
         this.importPane.set('summary');
@@ -249,10 +343,19 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
         this.loadHistory();
       },
       error: (err) => {
+        this.uploading.set(false);
         this.busy.set(false);
         this.error.set(err?.error?.error || 'Upload failed. Sign in and try again.');
       },
     });
+  }
+
+  protected uploadLabel(): string {
+    const name = this.file()?.name;
+    if (!name) {
+      return 'Sending workbook to the server…';
+    }
+    return `Sending ${name} to the server…`;
   }
 
   protected openBatch(item: ImportBatch): void {
@@ -527,6 +630,68 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
     this.willImport.set(res.will_import ?? rowCount);
     this.willSkip.set(0);
     this.issueRowFilter.set('all');
+    this.mapping.set(res.mapping ?? null);
+    this.hydrateMappingDraft(res.mapping);
+  }
+
+  private hydrateMappingDraft(mapping: ImportColumnMapping | null | undefined): void {
+    for (const key of Object.keys(this.mappingDraft)) {
+      delete this.mappingDraft[key];
+    }
+    if (!mapping) {
+      this.mappingOpen.set(false);
+      return;
+    }
+    const source = mapping.columns || [];
+    for (const item of source) {
+      this.mappingDraft[item.map_key] = item.suggested_key || '';
+    }
+    this.mappingOpen.set(!!mapping.needs_mapping);
+  }
+
+  protected toggleMappingPanel(): void {
+    this.mappingOpen.update((open) => !open);
+  }
+
+  protected mappingCheckCount(): number {
+    return (this.mapping()?.columns || []).filter((row) => row.needs_user).length;
+  }
+
+  protected isMappingIgnored(row: ImportMappedColumn): boolean {
+    return !(this.mappingDraft[row.map_key] || '').trim();
+  }
+
+  protected mappingIgnoredCount(): number {
+    return this.mappingRows().filter((row) => this.isMappingIgnored(row)).length;
+  }
+
+  protected applyMapping(): void {
+    const current = this.batch();
+    if (!current || this.mappingBusy() || this.busy()) {
+      return;
+    }
+    const mapping = this.mapping();
+    const columnMap = { ...(current.column_map || mapping?.suggested_map || {}) };
+    for (const row of this.mappingRows()) {
+      columnMap[row.map_key] = this.mappingDraft[row.map_key] || '';
+    }
+    this.mappingBusy.set(true);
+    this.error.set('');
+    this.api.remapBatch(current.id, columnMap).subscribe({
+      next: (res) => {
+        this.mappingBusy.set(false);
+        this.applyPreview(res);
+        this.message.set('Column mapping updated. Review the parse, then Apply.');
+      },
+      error: (err) => {
+        this.mappingBusy.set(false);
+        this.error.set(err?.error?.error || 'Could not apply that column mapping.');
+      },
+    });
+  }
+
+  protected sampleLabel(row: ImportMappedColumn): string {
+    return (row.samples || []).filter(Boolean).join(' · ') || '—';
   }
 
   private parseSummary(batch: ImportBatch | undefined, willImport?: number, willSkip?: number): string {

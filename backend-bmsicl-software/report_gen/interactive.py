@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -20,7 +19,7 @@ from .generators import (
     excel_filename,
 )
 from .models import Project
-from .parser import parse_number, slug
+from .parser import parse_date, parse_number, slug
 
 MAX_SHEETS = 300
 BLANK_SHEET = "(Blank)"
@@ -112,7 +111,6 @@ NUMBER_OPS = [
     ("lt", "<"),
     ("lte", "≤"),
 ]
-DATE_FORMATS = ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%Y/%m/%d")
 
 
 def _column_catalog():
@@ -324,18 +322,6 @@ def _compare(op, left, right):
     return True
 
 
-def _parse_filter_date(value):
-    text = str(value or "").strip()
-    if not text:
-        return None
-    for fmt in DATE_FORMATS:
-        try:
-            return datetime.strptime(text[:10], fmt).date()
-        except ValueError:
-            continue
-    return None
-
-
 def _apply_setup_filters(rows, filters):
     text = filters.get("text") or {}
     numbers = filters.get("number") or {}
@@ -351,7 +337,7 @@ def _apply_setup_filters(rows, filters):
         number_rules.append((key, rule["op"], amount))
     date_rules = []
     for key, rule in dates.items():
-        parsed = _parse_filter_date(rule["value"])
+        parsed = parse_date(rule["value"])
         if parsed is None:
             continue
         date_rules.append((key, rule["op"], parsed))
@@ -372,7 +358,7 @@ def _apply_setup_filters(rows, filters):
         if not keep:
             continue
         for key, op, target in date_rules:
-            parsed = _parse_filter_date(_cell(row, key))
+            parsed = parse_date(_cell(row, key))
             if parsed is None or not _compare(op, parsed, target):
                 keep = False
                 break
@@ -450,7 +436,7 @@ def _text_facet_values(rows, key):
         counts[value] = counts.get(value, 0) + 1
     values = []
     for value, count in sorted(
-        counts.items(), key=lambda item: (item[0] == "", item[0].casefold())
+        counts.items(), key=lambda item: (item[0] != "", item[0].casefold())
     ):
         values.append(
             {
@@ -802,3 +788,121 @@ def interactive_filename(as_on_date, sheet_by_label="", district=""):
     if district:
         parts.append(district)
     return excel_filename("-".join(parts), as_on_date)
+
+
+def _sheet_by_label(key):
+    return next(
+        (label for item_key, label in SHEET_BY_OPTIONS if item_key == key),
+        "One sheet (no grouping)",
+    )
+
+
+def _filter_count(filters):
+    data = filters if isinstance(filters, dict) else {}
+    return (
+        len(data.get("text") or {})
+        + len(data.get("number") or {})
+        + len(data.get("date") or {})
+    )
+
+
+def _facet_label(key):
+    for catalog in (FILTER_TEXT, FILTER_NUMBER, FILTER_DATE):
+        for item_key, label, _group in catalog:
+            if item_key == key:
+                return label
+    return _column_lookup().get(key) or key
+
+
+def _op_label(op):
+    return next((label for key, label in NUMBER_OPS if key == op), op or "")
+
+
+def _preset_column_items(columns):
+    lookup = _column_lookup()
+    return [{"key": key, "label": lookup.get(key) or key} for key in columns]
+
+
+def _preset_filter_items(filters):
+    data = filters if isinstance(filters, dict) else {}
+    items = []
+    for key, values in (data.get("text") or {}).items():
+        picked = list(values or [])
+        labels = ["(Blank)" if not value else value for value in picked]
+        items.append(
+            {
+                "key": key,
+                "label": _facet_label(key),
+                "type": "text",
+                "values": picked,
+                "summary": ", ".join(labels) if labels else "None",
+            }
+        )
+    for kind in ("number", "date"):
+        for key, rule in (data.get(kind) or {}).items():
+            if not isinstance(rule, dict):
+                continue
+            op = str(rule.get("op") or "").strip()
+            value = str(rule.get("value") or "").strip()
+            items.append(
+                {
+                    "key": key,
+                    "label": _facet_label(key),
+                    "type": kind,
+                    "op": op,
+                    "op_label": _op_label(op),
+                    "value": value,
+                    "summary": f"{_op_label(op)} {value}".strip(),
+                }
+            )
+    return items
+
+
+def preset_config_from_payload(payload):
+    data = payload if isinstance(payload, dict) else {}
+    title = str(data.get("title") or "").strip()
+    if not title:
+        raise ValueError("Give this saved report a title.")
+    if len(title) > 160:
+        raise ValueError("Title must be 160 characters or fewer.")
+    description = str(data.get("description") or "").strip()
+    if len(description) > 2000:
+        raise ValueError("Description must be 2000 characters or fewer.")
+    sheet_by = _resolve_sheet_by(data.get("sheet_by"))
+    columns = [col["key"] for col in _resolve_columns(data.get("columns") or [])]
+    filters = _normalize_setup_filters(data.get("setup_filters"))
+    return {
+        "title": title,
+        "description": description,
+        "sheet_by": sheet_by,
+        "columns": columns,
+        "setup_filters": filters,
+    }
+
+
+def serialize_preset(row):
+    actor = ""
+    if getattr(row, "created_by_id", None) and row.created_by:
+        actor = row.created_by.get_full_name() or row.created_by.username
+    filters = row.setup_filters if isinstance(row.setup_filters, dict) else {}
+    columns = row.columns if isinstance(row.columns, list) else []
+    return {
+        "id": row.id,
+        "title": row.title,
+        "description": row.description or "",
+        "sheet_by": row.sheet_by or "",
+        "sheet_by_label": _sheet_by_label(row.sheet_by or ""),
+        "columns": columns,
+        "column_count": len(columns),
+        "setup_filters": {
+            "text": filters.get("text") or {},
+            "number": filters.get("number") or {},
+            "date": filters.get("date") or {},
+        },
+        "filter_count": _filter_count(filters),
+        "column_items": _preset_column_items(columns),
+        "filter_items": _preset_filter_items(filters),
+        "created_by": actor,
+        "created_date": row.created_date,
+        "updated_date": row.updated_date,
+    }

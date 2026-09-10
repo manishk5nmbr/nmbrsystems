@@ -1,0 +1,154 @@
+<section class="about gpms-card">
+  <div class="about__copy">
+    <h1>{{ title() }}</h1>
+    <details open>
+      <summary>How this report is built</summary>
+      <p>{{ how() }}</p>
+      @if (significance()) {
+        <p>{{ significance() }}</p>
+      }
+      @if (legend().length) {
+        <h2>Columns</h2>
+        <table class="legend">
+          <thead>
+            <tr>
+              <th>Column</th>
+              <th>How it is made</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of legend(); track item.column) {
+              <tr>
+                <td>{{ item.column }}</td>
+                <td>{{ item.description }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+      @if (statusMap().length) {
+        <h2>Status buckets</h2>
+        <table class="legend">
+          <thead>
+            <tr>
+              <th>Bucket</th>
+              <th>Counted from Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of statusMap(); track item.key) {
+              <tr>
+                <td>{{ item.bucket }}</td>
+                <td>{{ item.statuses }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+      @if (grouping()) {
+        <p>{{ grouping() }}</p>
+      }
+      @if (costRule()) {
+        <p>{{ costRule() }}</p>
+      }
+      @if (asOnRule()) {
+        <p>{{ asOnRule() }}</p>
+      }
+    </details>
+  </div>
+  <div class="about__actions">
+    <label>
+      As-on date
+      <input type="date" name="asOn" [(ngModel)]="asOnDate" (ngModelChange)="onAsOnChange()" />
+    </label>
+    <app-btn (click)="download()" [loading]="busy()">
+      {{ busy() ? 'Preparing Excel…' : 'Download Excel' }}
+    </app-btn>
+  </div>
+</section>
+
+@if (error()) {
+  <p class="rg-error">{{ error() }}</p>
+}
+
+<div class="workbook">
+  <header class="toolbar">
+    <div class="toolbar__title">
+      <h1>{{ activeSheet()?.name || title() }}</h1>
+      <p>Runtime rollup of Project metadata · nothing is stored</p>
+    </div>
+    <div class="toolbar__meta">
+      <span class="pill">{{ activeSheet()?.sanctioned || 0 }} sanctioned</span>
+      <span class="pill pill--accent">{{ activeSheet()?.completed || 0 }} completed</span>
+      <span class="pill">{{ rows().length }} rows</span>
+    </div>
+  </header>
+
+  <div class="chip-row" role="tablist" aria-label="Abstract views">
+    @for (item of overviewSheets(); track item.code) {
+      <button
+        type="button"
+        class="chip"
+        [class.chip--active]="sheet() === item.code"
+        (click)="selectSheet(item.code)"
+      >
+        {{ item.name }}
+        <span class="chip__count">{{ item.sanctioned }}</span>
+      </button>
+    }
+  </div>
+  @if (districtSheets().length) {
+    <div class="chip-row chip-row--districts" role="tablist" aria-label="District sheets">
+      @for (item of districtSheets(); track item.code) {
+        <button
+          type="button"
+          class="chip"
+          [class.chip--active]="sheet() === item.code"
+          (click)="selectSheet(item.code)"
+        >
+          {{ item.name }}
+          <span class="chip__count">{{ item.sanctioned }}</span>
+        </button>
+      }
+    </div>
+  }
+
+  <div class="sheet-scroll">
+    @if (loading()) {
+      <div class="sheet-loading">
+        <app-spinner />
+        Loading Abstract Summary…
+      </div>
+    }
+    <table class="sheet">
+      <thead>
+        <tr>
+          @for (col of displayColumns(); track col.key) {
+            <th [class.wrap]="wrap(col.key)" [class.center]="center(col.key)">
+              {{ col.label }}
+            </th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @if (!loading() && !rows().length) {
+          <tr>
+            <td class="sheet-empty" [attr.colspan]="displayColumns().length">
+              No projects to summarise. Import Project metadata first.
+            </td>
+          </tr>
+        } @else {
+          @for (row of rows(); track row.sheet_code + '-' + row.name + '-' + row.sl_no) {
+            <tr [class.is-total]="isTotal(row)">
+              @for (col of displayColumns(); track col.key) {
+                <td [class.wrap]="wrap(col.key)" [class.center]="center(col.key)">
+                  {{ cell(row, col.key) }}
+                </td>
+              }
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+</div>

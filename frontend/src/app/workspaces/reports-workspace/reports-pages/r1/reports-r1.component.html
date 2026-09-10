@@ -182,17 +182,17 @@
                   <div class="nested-stack">
                     <app-project-progressions
                       layout="nested"
-                      [projectId]="row.id"
+                      [projectId]="row.id ?? null"
                       (changed)="reloadPreview()"
                     />
                     <app-project-financial-reports
                       layout="nested"
-                      [projectId]="row.id"
+                      [projectId]="row.id ?? null"
                       (changed)="reloadPreview()"
                     />
                     <app-project-financial-forecasts
                       layout="nested"
-                      [projectId]="row.id"
+                      [projectId]="row.id ?? null"
                       (changed)="reloadPreview()"
                     />
                   </div>

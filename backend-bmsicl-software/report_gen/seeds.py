@@ -9,7 +9,7 @@ DISTRICTS = [
     ("Buxar", "Patna", "South"),
     ("Darbhanga", "Darbhanga", "North"),
     ("East Champaran", "Tirhut", "North"),
-    ("Gaya", "Magadh", "South"),
+    ("Gaya Ji", "Magadh", "South"),
     ("Gopalganj", "Saran", "North"),
     ("Jamui", "Munger", "South"),
     ("Jehanabad", "Magadh", "South"),

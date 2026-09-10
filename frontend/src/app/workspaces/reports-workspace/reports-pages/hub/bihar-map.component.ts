@@ -22,6 +22,16 @@ interface DistrictShape {
 
 const SHAPES = biharMap.districts as DistrictShape[];
 
+const DISTRICT_ALIASES: Record<string, string> = {
+  gaya: 'gayaji',
+  purnia: 'purnea',
+};
+
+function districtKey(name: string): string {
+  const key = (name || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  return DISTRICT_ALIASES[key] || key;
+}
+
 @Component({
   selector: 'app-bihar-map',
   templateUrl: './bihar-map.component.html',
@@ -50,14 +60,22 @@ export class BiharMapComponent {
 
   protected readonly regions = computed(() => {
     const metric = this.metric();
-    const rows = new Map(this.districts().map((row) => [row.name, row]));
+    const rows = new Map<string, DistrictSummaryRow>();
+    for (const row of this.districts()) {
+      const key = districtKey(row.name);
+      const current = rows.get(key);
+      if (!current || (row.projects ?? 0) >= (current.projects ?? 0)) {
+        rows.set(key, row);
+      }
+    }
     const max = Math.max(1, ...this.districts().map((row) => this.value(row, metric)));
     return SHAPES.map((shape) => {
-      const row = rows.get(shape.name);
+      const row = rows.get(districtKey(shape.name));
       const count = row ? this.value(row, metric) : 0;
       const t = count / max;
       return {
         ...shape,
+        name: row?.name ?? shape.name,
         projects: row?.projects ?? 0,
         completed: row?.completed ?? 0,
         in_progress: row?.in_progress ?? 0,

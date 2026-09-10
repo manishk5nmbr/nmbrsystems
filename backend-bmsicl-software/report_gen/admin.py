@@ -5,8 +5,9 @@ from utility.models import TimestampAdmin
 from .models import (ActivityEvent, Agency, Block, Constituency, Contract,
                      District, FacilityType, FinancialForecast,
                      FinancialReport, ImportBatch, ImportIssue,
-                     ProgressionFile, ProgressionPhoto, ProgressSnapshot,
-                     Project, ProjectProgression, ReportRun, Scheme)
+                     InteractivePreset, ProgressionFile, ProgressionPhoto,
+                     ProgressSnapshot, Project, ProjectProgression, ReportRun,
+                     Scheme)
 
 
 @admin.register(District)
@@ -139,6 +140,13 @@ class ImportIssueAdmin(TimestampAdmin):
 class ReportRunAdmin(TimestampAdmin):
     list_display = ["id", "code", "as_on_date", "row_count"]
     list_filter = ["code", "as_on_date"]
+
+
+@admin.register(InteractivePreset)
+class InteractivePresetAdmin(TimestampAdmin):
+    list_display = ["id", "title", "sheet_by", "created_by"]
+    search_fields = ["title", "description"]
+    list_filter = ["sheet_by"]
 
 
 @admin.register(ActivityEvent)

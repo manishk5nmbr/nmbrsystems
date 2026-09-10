@@ -23,7 +23,20 @@ python3 manage.py createadmin
 echo "Starting server"
 #exec newrelic-admin run-program gunicorn BMSICL.wsgi:application --bind 0.0.0.0:3001 --workers 9 --worker-class=gthread --log-level=info --timeout 90
 
-exec newrelic-admin run-program gunicorn BMSICL.wsgi:application --bind 0.0.0.0:3001 --workers $((2 * $(nproc) + 1)) --worker-class=gthread --threads 4 --max-requests 1200 --max-requests-jitter 200 --timeout 90 --log-level=info --keep-alive 5
+exec newrelic-admin run-program gunicorn BMSICL.wsgi:application \
+  --bind 0.0.0.0:3001 \
+  --workers $((2 * $(nproc) + 1)) \
+  --worker-class=gthread \
+  --threads 4 \
+  --max-requests 1200 \
+  --max-requests-jitter 200 \
+  --timeout 600 \
+  --keep-alive 5 \
+  --log-level=info \
+  --access-logfile - \
+  --error-logfile - \
+  --capture-output
+
 
 #exec newrelic-admin run-program gunicorn BMSICL.wsgi:application \
 #    --bind 0.0.0.0:3001 \
@@ -32,7 +45,7 @@ exec newrelic-admin run-program gunicorn BMSICL.wsgi:application --bind 0.0.0.0:
 #    --threads 4 \  # Optimal for I/O-bound applications
 #    --max-requests 1200 \
 #    --max-requests-jitter 200 \  # Recycling between 1000-1400 requests
-#    --timeout 90 \
+#    --timeout 600 \  # Large district-wise Excel parse/apply can exceed 90s
 #    --log-level=info \
 #    --keep-alive 5  # Helps with connection reuse
 #    --backlog 2048  # Increased for better connection handling

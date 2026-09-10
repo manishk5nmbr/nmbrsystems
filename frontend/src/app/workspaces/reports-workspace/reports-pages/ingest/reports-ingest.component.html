@@ -26,21 +26,67 @@
       <div class="form__grid">
         <div class="form__field">
           <label for="asOn">As-on date *</label>
-          <input id="asOn" type="date" name="asOn" [(ngModel)]="asOnDate" required />
+          <input
+            id="asOn"
+            type="date"
+            name="asOn"
+            [(ngModel)]="asOnDate"
+            required
+            [disabled]="uploading() || busy() || clearing()"
+          />
           <span class="form__hint">District-wise register date. A later date adds that month’s progress.</span>
+        </div>
+        <div class="form__field">
+          <span class="form__label">Sample file</span>
+          <app-btn
+            variant="secondary"
+            type="button"
+            [loading]="templateBusy()"
+            [disabled]="busy() || clearing() || templateBusy()"
+            (click)="downloadSample()"
+          >
+            {{ templateBusy() ? 'Preparing sample…' : 'Download sample Excel' }}
+          </app-btn>
+          <span class="form__hint">
+            Headers match the project metadata form. Replace the example row before importing. After
+            parse, use Column mapping to review or change how Excel headers map to fields. LoA files
+            are attached in the form, not in Excel.
+          </span>
         </div>
         <div class="form__field form__field--wide">
           <label for="file">Excel (.xlsx) *</label>
-          <input id="file" type="file" accept=".xlsx" (change)="onFile($event)" />
+          <input
+            id="file"
+            type="file"
+            accept=".xlsx"
+            [disabled]="uploading() || busy() || clearing()"
+            (change)="onFile($event)"
+          />
         </div>
       </div>
     </section>
     <div class="form__footer">
-      <app-btn type="submit" [loading]="busy() && !batch()" [disabled]="busy() || clearing()">
-        Parse upload
+      <app-btn
+        type="submit"
+        [loading]="uploading()"
+        [disabled]="uploading() || busy() || clearing()"
+      >
+        {{ uploading() ? 'Sending file…' : 'Parse upload' }}
       </app-btn>
     </div>
   </form>
+
+  @if (uploading()) {
+    <section class="upload-progress gpms-card" aria-live="polite" aria-busy="true">
+      <div class="panel__loading">
+        <app-spinner />
+        <div class="upload-progress__copy">
+          <strong>{{ uploadLabel() }}</strong>
+          <span>The workbook is going to the backend for header mapping and row parsing.</span>
+        </div>
+      </div>
+    </section>
+  }
 
   <section class="import-shell gpms-card">
     <div class="import-tabs" role="tablist" aria-label="Import views">
@@ -85,7 +131,11 @@
             }}</span>
           </h2>
           @if (current.status !== 'APPLIED' && current.status !== 'REJECTED') {
-            <app-btn (click)="apply()" [loading]="busy()" [disabled]="clearing()">{{
+            <app-btn
+              (click)="apply()"
+              [loading]="busy()"
+              [disabled]="clearing() || !!mapping()?.needs_mapping"
+            >{{
               applyLabel()
             }}</app-btn>
           }
@@ -143,6 +193,106 @@
             districts, schemes, blocks, Vidhan Sabhas, and agencies are created from the file.
           }
         </p>
+        @if (mapping() && current.status !== 'APPLIED' && current.status !== 'REJECTED') {
+          <section class="mapping" [class.mapping--open]="mappingOpen()">
+            <button
+              type="button"
+              class="mapping__toggle"
+              [attr.aria-expanded]="mappingOpen()"
+              (click)="toggleMappingPanel()"
+            >
+              <span class="mapping__toggle-copy">
+                <h3 class="panel__title">Column mapping</h3>
+                <span class="mapping__toggle-meta">
+                  {{ mapping()?.columns?.length || 0 }} columns
+                  @if (mappingCheckCount()) {
+                    · {{ mappingCheckCount() }} need review
+                  } @else {
+                    · all matched
+                  }
+                  @if (mappingIgnoredCount()) {
+                    · {{ mappingIgnoredCount() }} ignored
+                  }
+                </span>
+              </span>
+              <span class="mapping__chevron" aria-hidden="true">{{ mappingOpen() ? '▾' : '▸' }}</span>
+            </button>
+            @if (mappingOpen()) {
+              <div class="mapping__body">
+                <p class="panel__lead mapping__lead">
+                  @if (mapping()?.needs_mapping) {
+                    Some headers could belong to more than one field — especially comments, amounts,
+                    and dates. Confirm where they go, then use this mapping before Apply.
+                  } @else {
+                    All Excel headers are listed below. Maps to options are grouped under Project,
+                    Project report, Financial report, and Financial forecast.
+                  }
+                </p>
+                @if (!mappingRows().length) {
+                  <p class="panel__empty">No columns to map on this file.</p>
+                } @else {
+                  <div class="rg-table-wrap">
+                    <table class="rg-table">
+                      <thead>
+                        <tr>
+                          <th>Excel header</th>
+                          <th>Sample</th>
+                          <th>Maps to</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (row of mappingRows(); track row.map_key) {
+                          <tr
+                            [class.is-dupe]="row.needs_user && !isMappingIgnored(row)"
+                            [class.is-ignored]="isMappingIgnored(row)"
+                          >
+                            <td>
+                              {{ row.header }}
+                              @if (isMappingIgnored(row)) {
+                                <span class="badge" data-status="REJECTED">Ignored</span>
+                              } @else if (row.needs_user) {
+                                <span class="badge" data-status="APPLYING">Check</span>
+                              }
+                              @if (row.reason) {
+                                <span class="alias-hint">{{ row.reason }}</span>
+                              }
+                            </td>
+                            <td class="clip" [title]="sampleLabel(row)">{{ sampleLabel(row) }}</td>
+                            <td>
+                              <select
+                                [name]="'map-' + row.map_key"
+                                [(ngModel)]="mappingDraft[row.map_key]"
+                                [class.select--ignored]="isMappingIgnored(row)"
+                              >
+                                <option value="">Ignore this column</option>
+                                @for (group of mappingChoiceGroups(row); track group.id) {
+                                  <optgroup [label]="group.label">
+                                    @for (field of group.fields; track field.key) {
+                                      <option [value]="field.key">{{ field.label }}</option>
+                                    }
+                                  </optgroup>
+                                }
+                              </select>
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="panel__actions">
+                    <app-btn
+                      (click)="applyMapping()"
+                      [loading]="mappingBusy()"
+                      [disabled]="mappingBusy() || busy() || clearing()"
+                    >
+                      {{ mappingBusy() ? 'Updating…' : 'Use this mapping' }}
+                    </app-btn>
+                  </div>
+                }
+              </div>
+            }
+          </section>
+        }
         @if (issues().length) {
           <div class="panel__head panel__head--sub">
             <h3 class="panel__title">Issues</h3>

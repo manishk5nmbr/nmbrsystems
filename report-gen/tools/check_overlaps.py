@@ -61,7 +61,7 @@ print(f"  duplicate keys WITHIN HWC: {len(dupes)} (e.g. {dupes[:3]})")
 print("\n### District canonicalisation proposal")
 CANON = {
     "east chamaparan": "East Champaran", "east champaran": "East Champaran",
-    "gaya ji": "Gaya", "gaya": "Gaya",
+    "gaya ji": "Gaya Ji", "gaya": "Gaya Ji",
     "jahanabad": "Jehanabad", "jehanabad": "Jehanabad", "jehanabad.": "Jehanabad",
     "kaimur": "Kaimur", "kaimur (bhabua)": "Kaimur", "kamiur": "Kaimur",
     "purnea": "Purnea", "purnia": "Purnea",

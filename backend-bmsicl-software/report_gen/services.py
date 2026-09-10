@@ -15,11 +15,11 @@ from .activity import record_activity
 from .classify import classify_facility
 from .models import (ActivityEvent, ActivitySource, Agency, AmountUnit, Block,
                      Constituency, Contract, District, FacilityType,
-                     ImportBatch, ImportBatchStatus, ImportIssue,
-                     IssueSeverity, ProgressSnapshot, Project,
-                     ProjectProgression, Scheme)
-from .official_geo import suggest_block, suggest_constituency
-from .parser import ParsedRow, parse_district_wise, slug
+                     FinancialForecast, FinancialReport, ImportBatch,
+                     ImportBatchStatus, ImportIssue, IssueSeverity,
+                     ProgressSnapshot, Project, ProjectProgression, Scheme)
+from .official_geo import district_key, suggest_block, suggest_constituency
+from .parser import ParsedRow, parse_date, parse_district_wise, parse_month, slug
 from .seeds import DISTRICTS, FACILITY_TYPES, SCHEMES
 
 OFFICIAL_DISTRICT_KEYS = {name.casefold() for name, _, _ in DISTRICTS}
@@ -43,11 +43,21 @@ PROJECT_UPDATE_FIELDS = [
     "project_letter_num",
     "revised_aa_amount_rupees",
     "revised_aa_amount_raw",
+    "project_group_name",
+    "description",
+    "aa_amount_revision_date",
+    "aa_amount_comments",
+    "revised_aa_comments",
     "nit_publish_date_raw",
+    "nit_publish_comment",
     "tec_completed_raw",
+    "tec_completed_comment",
     "financial_complete_raw",
+    "financial_complete_comment",
     "loa_issued_raw",
+    "loa_issued_note",
     "duration_tentative_raw",
+    "duration_actual_raw",
     "status",
     "expected_completion_raw",
     "source_file",
@@ -58,7 +68,9 @@ PROJECT_UPDATE_FIELDS = [
 ]
 CONTRACT_UPDATE_FIELDS = [
     "agency",
+    "agency_notes",
     "agreement_amount_raw",
+    "agreement_amount_comments",
     "revised_amount_rupees",
     "revised_amount_raw",
     "agreement_date_raw",
@@ -88,6 +100,25 @@ PROGRESSION_UPDATE_FIELDS = [
     "comments",
     "updated_date",
 ]
+FINANCE_REPORT_UPDATE_FIELDS = [
+    "bill_submitted_date",
+    "bill_date",
+    "bill_reimbursed_date",
+    "bill_amount_hq_rupees",
+    "bill_amount_hq_raw",
+    "remarks",
+    "updated_date",
+]
+FINANCE_FORECAST_UPDATE_FIELDS = [
+    "fund_required_month",
+    "fund_requirement_rupees",
+    "fund_requirement_raw",
+    "expenditure_as_of_month",
+    "expenditure_rupees",
+    "expenditure_raw",
+    "remarks",
+    "updated_date",
+]
 BATCH_PROGRESS_FIELDS = [
     "status",
     "processed_count",
@@ -101,6 +132,12 @@ BATCH_PROGRESS_FIELDS = [
 
 
 def seed_reference_data() -> dict:
+    gaya = District.objects.filter(name_en__iexact="Gaya").first()
+    gaya_ji = District.objects.filter(name_en__iexact="Gaya Ji").first()
+    if gaya and not gaya_ji:
+        gaya.name_en = "Gaya Ji"
+        gaya.save(update_fields=["name_en"])
+
     for name, division, region in DISTRICTS:
         District.objects.get_or_create(
             name_en=name, defaults={"division": division, "region": region}
@@ -173,14 +210,28 @@ def _district_display_name(raw: str, sheet_name: str) -> str:
 
 
 def resolve_district(raw: str, sheet_name: str) -> District | None:
+    names = []
     for candidate in (raw, sheet_name):
         name = re.sub(r"\s+", " ", (candidate or "").strip())
-        if not name:
-            continue
-        hit = District.objects.filter(name_en__iexact=name).first()
-        if hit:
-            return hit
-    return None
+        if name:
+            names.append(name)
+    if not names:
+        return None
+    keys = {district_key(name) for name in names if district_key(name)}
+    name_keys = {name.casefold() for name in names}
+    exact = None
+    folded = None
+    official = None
+    for district in District.objects.all():
+        label = (district.name_en or "").casefold()
+        if exact is None and label in name_keys:
+            exact = district
+        if keys and district_key(district.name_en) in keys:
+            if folded is None:
+                folded = district
+            if label in OFFICIAL_DISTRICT_KEYS:
+                official = district
+    return official or folded or exact
 
 
 def get_or_create_district(raw: str, sheet_name: str) -> District | None:
@@ -312,6 +363,8 @@ def infer_status(text: str) -> str:
         return "IN_TENDER"
     if "loa" in t or "agreement" in t:
         return "LOA_ISSUED"
+    if "not started" in t or "yet to start" in t or "not yet start" in t:
+        return "NOT_STARTED"
     if t:
         return "IN_PROGRESS"
     return ""
@@ -324,6 +377,7 @@ def create_import_batch(
     user,
     parsed_rows: list[ParsedRow],
     source_filename: str | None = None,
+    column_map: dict | None = None,
 ) -> ImportBatch:
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     filename = source_filename or path.name
@@ -334,6 +388,8 @@ def create_import_batch(
         imported_by=user if getattr(user, "is_authenticated", False) else None,
         row_count=len(parsed_rows),
         status=ImportBatchStatus.PENDING,
+        column_map=column_map or {},
+        mapping_confirmed=False,
     )
     with path.open("rb") as fh:
         batch.upload.save(filename, ContentFile(fh.read()), save=True)
@@ -433,11 +489,18 @@ def create_import_batch(
                     severity=issue.severity,
                 )
             )
+    _store_parsed_rows(batch, parsed_rows, issues)
+    return batch
+
+
+def _store_parsed_rows(
+    batch: ImportBatch, parsed_rows: list[ParsedRow], issues: list[ImportIssue]
+) -> None:
     ImportIssue.objects.bulk_create(issues, batch_size=500)
     batch.warning_count = batch.issues.count()
     batch.parsed_rows = [_parsed_row_to_dict(row) for row in parsed_rows]
-    batch.save(update_fields=["warning_count", "parsed_rows"])
-    return batch
+    batch.row_count = len(parsed_rows)
+    batch.save(update_fields=["warning_count", "parsed_rows", "row_count"])
 
 
 def _json_decimal(value) -> str | None:
@@ -489,6 +552,31 @@ def _parsed_row_to_dict(row: ParsedRow) -> dict:
         "agreement_date_raw": row.agreement_date_raw,
         "work_order_date_raw": row.work_order_date_raw,
         "duration_months_raw": row.duration_months_raw,
+        "project_group_raw": row.project_group_raw,
+        "description_raw": row.description_raw,
+        "revised_aa_date_raw": row.revised_aa_date_raw,
+        "revised_aa_comments": row.revised_aa_comments,
+        "aa_amount_comments": row.aa_amount_comments,
+        "nit_publish_comment": row.nit_publish_comment,
+        "tec_completed_comment": row.tec_completed_comment,
+        "financial_complete_comment": row.financial_complete_comment,
+        "loa_issued_note": row.loa_issued_note,
+        "duration_actual_raw": row.duration_actual_raw,
+        "agency_notes": row.agency_notes,
+        "agreement_amount_comments": row.agreement_amount_comments,
+        "bill_submitted_date_raw": row.bill_submitted_date_raw,
+        "bill_date_raw": row.bill_date_raw,
+        "bill_reimbursed_date_raw": row.bill_reimbursed_date_raw,
+        "bill_amount_hq_raw": row.bill_amount_hq_raw,
+        "bill_amount_hq_value": _json_decimal(row.bill_amount_hq_value),
+        "bill_remarks": row.bill_remarks,
+        "expenditure_raw": row.expenditure_raw,
+        "expenditure_value": _json_decimal(row.expenditure_value),
+        "expenditure_as_of_month_raw": row.expenditure_as_of_month_raw,
+        "fund_requirement_raw": row.fund_requirement_raw,
+        "fund_requirement_value": _json_decimal(row.fund_requirement_value),
+        "fund_required_month_raw": row.fund_required_month_raw,
+        "forecast_remarks": row.forecast_remarks,
     }
 
 
@@ -526,6 +614,31 @@ def _parsed_row_from_dict(data: dict) -> ParsedRow:
         agreement_date_raw=data.get("agreement_date_raw") or "",
         work_order_date_raw=data.get("work_order_date_raw") or "",
         duration_months_raw=data.get("duration_months_raw") or "",
+        project_group_raw=data.get("project_group_raw") or "",
+        description_raw=data.get("description_raw") or "",
+        revised_aa_date_raw=data.get("revised_aa_date_raw") or "",
+        revised_aa_comments=data.get("revised_aa_comments") or "",
+        aa_amount_comments=data.get("aa_amount_comments") or "",
+        nit_publish_comment=data.get("nit_publish_comment") or "",
+        tec_completed_comment=data.get("tec_completed_comment") or "",
+        financial_complete_comment=data.get("financial_complete_comment") or "",
+        loa_issued_note=data.get("loa_issued_note") or "",
+        duration_actual_raw=data.get("duration_actual_raw") or "",
+        agency_notes=data.get("agency_notes") or "",
+        agreement_amount_comments=data.get("agreement_amount_comments") or "",
+        bill_submitted_date_raw=data.get("bill_submitted_date_raw") or "",
+        bill_date_raw=data.get("bill_date_raw") or "",
+        bill_reimbursed_date_raw=data.get("bill_reimbursed_date_raw") or "",
+        bill_amount_hq_raw=data.get("bill_amount_hq_raw") or "",
+        bill_amount_hq_value=_parse_decimal(data.get("bill_amount_hq_value")),
+        bill_remarks=data.get("bill_remarks") or "",
+        expenditure_raw=data.get("expenditure_raw") or "",
+        expenditure_value=_parse_decimal(data.get("expenditure_value")),
+        expenditure_as_of_month_raw=data.get("expenditure_as_of_month_raw") or "",
+        fund_requirement_raw=data.get("fund_requirement_raw") or "",
+        fund_requirement_value=_parse_decimal(data.get("fund_requirement_value")),
+        fund_required_month_raw=data.get("fund_required_month_raw") or "",
+        forecast_remarks=data.get("forecast_remarks") or "",
     )
 
 
@@ -537,7 +650,7 @@ def _ensure_parsed_rows(batch: ImportBatch) -> list:
     path = upload.path if upload else ""
     if not path or not Path(path).exists():
         raise ValueError("Import file is missing. Re-upload the workbook.")
-    parsed = parse_district_wise(path)
+    parsed = parse_district_wise(path, column_map=batch.column_map or None)
     payload = [_parsed_row_to_dict(row) for row in parsed]
     batch.parsed_rows = payload
     batch.row_count = len(parsed)
@@ -609,6 +722,9 @@ class _LookupCache:
             return
         for district in District.objects.all():
             self.districts_by_name[_alias_key(district.name_en)] = district
+            folded = district_key(district.name_en)
+            if folded:
+                self.districts_by_name[folded] = district
         for scheme in Scheme.objects.all():
             self.schemes_by_name[_alias_key(scheme.code)] = scheme
             self.schemes_by_name[_alias_key(scheme.name_en)] = scheme
@@ -625,12 +741,17 @@ class _LookupCache:
 
     def resolve_district(self, raw: str, sheet_name: str) -> District | None:
         self.ensure_loaded()
-        for candidate in (_alias_key(raw), _alias_key(sheet_name)):
-            if not candidate:
-                continue
-            hit = self.districts_by_name.get(candidate)
-            if hit:
-                return hit
+        for source in (raw, sheet_name):
+            folded = district_key(source)
+            if folded:
+                hit = self.districts_by_name.get(folded)
+                if hit:
+                    return hit
+            alias = _alias_key(source)
+            if alias:
+                hit = self.districts_by_name.get(alias)
+                if hit:
+                    return hit
         return None
 
     def get_or_create_district(self, raw: str, sheet_name: str) -> District | None:
@@ -645,6 +766,9 @@ class _LookupCache:
             _alias_key(raw),
             _alias_key(sheet_name),
             _alias_key(obj.name_en),
+            district_key(raw),
+            district_key(sheet_name),
+            district_key(obj.name_en),
         ):
             if candidate:
                 self.districts_by_name[candidate] = obj
@@ -910,6 +1034,27 @@ def _apply_rows(
             "source_sheet": row.source_sheet[:80],
             "source_row": row.source_row,
         }
+        if row.project_group_raw:
+            defaults["project_group_name"] = row.project_group_raw[:255]
+        if row.description_raw:
+            defaults["description"] = row.description_raw
+        revision_date = parse_date(row.revised_aa_date_raw)
+        if revision_date:
+            defaults["aa_amount_revision_date"] = revision_date
+        if row.revised_aa_comments:
+            defaults["revised_aa_comments"] = row.revised_aa_comments
+        if row.aa_amount_comments:
+            defaults["aa_amount_comments"] = row.aa_amount_comments
+        if row.nit_publish_comment:
+            defaults["nit_publish_comment"] = row.nit_publish_comment
+        if row.tec_completed_comment:
+            defaults["tec_completed_comment"] = row.tec_completed_comment
+        if row.financial_complete_comment:
+            defaults["financial_complete_comment"] = row.financial_complete_comment
+        if row.loa_issued_note:
+            defaults["loa_issued_note"] = row.loa_issued_note[:255]
+        if row.duration_actual_raw:
+            defaults["duration_actual_raw"] = row.duration_actual_raw[:80]
         prepared.append((row, natural_key, seq, defaults, district))
 
     cache.ensure_projects_loaded()
@@ -976,22 +1121,39 @@ def _apply_rows(
             project_id__in=project_ids, report_date=batch.as_on_date
         )
     }
+    finance_reports_by_key = {
+        (row.project_id, row.bill_submitted_date): row
+        for row in FinancialReport.objects.filter(project_id__in=project_ids)
+    }
+    default_fund_month = batch.as_on_date.replace(day=1)
+    forecasts_by_key = {
+        (row.project_id, row.fund_required_month): row
+        for row in FinancialForecast.objects.filter(project_id__in=project_ids)
+    }
     contracts_create: list[Contract] = []
     contracts_update: list[Contract] = []
     snaps_create: list[ProgressSnapshot] = []
     snaps_update: list[ProgressSnapshot] = []
     progressions_create: list[ProjectProgression] = []
     progressions_update: list[ProjectProgression] = []
+    finance_reports_create: list[FinancialReport] = []
+    finance_reports_update: list[FinancialReport] = []
+    forecasts_create: list[FinancialForecast] = []
+    forecasts_update: list[FinancialForecast] = []
     contract_seen: set[int] = set()
     snap_seen: set[int] = set()
     progression_seen: set[int] = set()
+    finance_report_seen: set[tuple[int, date]] = set()
+    forecast_seen: set[tuple[int, date]] = set()
 
     for row, natural_key, seq, _defaults, _district in prepared:
         project = seen[(natural_key, seq)]
         agency = cache.resolve_agency(row.agency_raw)
         contract_fields = {
             "agency": agency,
+            "agency_notes": row.agency_notes or "",
             "agreement_amount_raw": row.agreement_raw,
+            "agreement_amount_comments": row.agreement_amount_comments or "",
             "revised_amount_raw": row.revised_amount_raw,
             "revised_amount_rupees": (
                 (row.revised_amount_value * CR_TO_RUPEES)
@@ -1080,6 +1242,107 @@ def _apply_rows(
             for field, value in prog_fields.items():
                 setattr(existing_prog, field, value)
 
+        submitted_date = parse_date(row.bill_submitted_date_raw) or (
+            batch.as_on_date
+            if row.bill_date_raw
+            or row.bill_reimbursed_date_raw
+            or row.bill_amount_hq_raw
+            or row.bill_amount_hq_value is not None
+            or row.bill_remarks
+            else None
+        )
+        if submitted_date and project.id:
+            report_fields = {
+                "bill_submitted_date": submitted_date,
+                "bill_date": parse_date(row.bill_date_raw),
+                "bill_reimbursed_date": parse_date(row.bill_reimbursed_date_raw),
+                "bill_amount_hq_raw": row.bill_amount_hq_raw or "",
+                "bill_amount_hq_rupees": (
+                    (row.bill_amount_hq_value * CR_TO_RUPEES)
+                    if row.bill_amount_hq_value is not None
+                    else None
+                ),
+                "remarks": row.bill_remarks or "",
+            }
+            report_key = (project.id, submitted_date)
+            report = finance_reports_by_key.get(report_key)
+            if report:
+                for field, value in report_fields.items():
+                    setattr(report, field, value)
+                report.updated_date = now
+                if report_key not in finance_report_seen:
+                    finance_reports_update.append(report)
+                    finance_report_seen.add(report_key)
+            elif report_key not in finance_report_seen:
+                created_report = FinancialReport(
+                    project=project,
+                    created_by=batch.imported_by,
+                    **report_fields,
+                )
+                finance_reports_create.append(created_report)
+                finance_reports_by_key[report_key] = created_report
+                finance_report_seen.add(report_key)
+            else:
+                existing_report = finance_reports_by_key[report_key]
+                for field, value in report_fields.items():
+                    setattr(existing_report, field, value)
+
+        has_forecast = bool(
+            row.fund_requirement_raw
+            or row.fund_requirement_value is not None
+            or row.fund_required_month_raw
+            or row.expenditure_raw
+            or row.expenditure_value is not None
+            or row.expenditure_as_of_month_raw
+            or row.forecast_remarks
+        )
+        if project.id and has_forecast:
+            fund_month = (
+                parse_month(row.fund_required_month_raw) or default_fund_month
+            )
+            exp_month = (
+                parse_month(row.expenditure_as_of_month_raw) or fund_month
+            )
+            forecast_fields = {
+                "fund_required_month": fund_month,
+                "fund_requirement_raw": row.fund_requirement_raw or "",
+                "fund_requirement_rupees": (
+                    (row.fund_requirement_value * CR_TO_RUPEES)
+                    if row.fund_requirement_value is not None
+                    else None
+                ),
+                "expenditure_as_of_month": exp_month,
+                "expenditure_raw": row.expenditure_raw or "",
+                "expenditure_rupees": (
+                    (row.expenditure_value * CR_TO_RUPEES)
+                    if row.expenditure_value is not None
+                    else None
+                ),
+                "remarks": row.forecast_remarks or "",
+            }
+            forecast_key = (project.id, fund_month)
+            forecast = forecasts_by_key.get(forecast_key)
+            if forecast:
+                for field, value in forecast_fields.items():
+                    setattr(forecast, field, value)
+                forecast.updated_date = now
+                if forecast_key not in forecast_seen:
+                    forecasts_update.append(forecast)
+                    forecast_seen.add(forecast_key)
+            elif forecast_key not in forecast_seen:
+                created_forecast = FinancialForecast(
+                    project=project,
+                    created_by=batch.imported_by,
+                    **forecast_fields,
+                )
+                forecasts_create.append(created_forecast)
+                forecasts_by_key[forecast_key] = created_forecast
+                forecast_seen.add(forecast_key)
+            else:
+                existing_forecast = forecasts_by_key[forecast_key]
+                for field, value in forecast_fields.items():
+                    setattr(existing_forecast, field, value)
+
     if contracts_create:
         Contract.objects.bulk_create(contracts_create, batch_size=200)
     if contracts_update:
@@ -1097,6 +1360,18 @@ def _apply_rows(
     if progressions_update:
         ProjectProgression.objects.bulk_update(
             progressions_update, PROGRESSION_UPDATE_FIELDS, batch_size=200
+        )
+    if finance_reports_create:
+        FinancialReport.objects.bulk_create(finance_reports_create, batch_size=200)
+    if finance_reports_update:
+        FinancialReport.objects.bulk_update(
+            finance_reports_update, FINANCE_REPORT_UPDATE_FIELDS, batch_size=200
+        )
+    if forecasts_create:
+        FinancialForecast.objects.bulk_create(forecasts_create, batch_size=200)
+    if forecasts_update:
+        FinancialForecast.objects.bulk_update(
+            forecasts_update, FINANCE_FORECAST_UPDATE_FIELDS, batch_size=200
         )
 
     return {
@@ -1187,3 +1462,141 @@ def apply_import_batch(
         if deadline is not None and time.monotonic() >= deadline:
             return result
     return result
+
+
+def remap_import_batch(batch: ImportBatch, column_map: dict) -> ImportBatch:
+    if batch.status == ImportBatchStatus.APPLIED:
+        raise ValueError("Applied imports cannot be remapped")
+    upload = batch.upload
+    path = upload.path if upload else ""
+    if not path or not Path(path).exists():
+        raise ValueError("Import file is missing. Re-upload the workbook.")
+    cleaned = {}
+    for key, value in (column_map or {}).items():
+        header = str(key or "").strip()
+        field = str(value or "").strip()
+        if not header:
+            continue
+        cleaned[header] = field
+    parsed = parse_district_wise(path, column_map=cleaned or None)
+    batch.column_map = cleaned
+    batch.mapping_confirmed = True
+    batch.status = ImportBatchStatus.PENDING
+    batch.processed_count = 0
+    batch.created_count = 0
+    batch.updated_count = 0
+    batch.snapshot_count = 0
+    batch.skipped_count = 0
+    batch.error_message = ""
+    batch.save(
+        update_fields=[
+            "column_map",
+            "mapping_confirmed",
+            "status",
+            "processed_count",
+            "created_count",
+            "updated_count",
+            "snapshot_count",
+            "skipped_count",
+            "error_message",
+            "updated_date",
+        ]
+    )
+    batch.issues.all().delete()
+    issues = []
+    for row in parsed:
+        district = resolve_district(row.district_raw, row.source_sheet)
+        if district is None:
+            name = _district_display_name(row.district_raw, row.source_sheet)
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="District Name",
+                    raw_value=row.district_raw or row.source_sheet,
+                    issue_type="UNKNOWN_DISTRICT_ALIAS",
+                    severity=IssueSeverity.WARN,
+                    suggested_value=name,
+                )
+            )
+        if row.fund_raw and resolve_scheme(row.fund_raw) is None:
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="Source of Fund",
+                    raw_value=row.fund_raw,
+                    issue_type="UNKNOWN_SCHEME",
+                    severity=IssueSeverity.WARN,
+                    suggested_value=_scheme_code(row.fund_raw),
+                )
+            )
+        district_label = (
+            district.name_en
+            if district
+            else _district_display_name(row.district_raw, row.source_sheet)
+        )
+        if row.block_raw and (
+            district is None or find_block(district, row.block_raw) is None
+        ):
+            match = suggest_block(district_label, row.block_raw)
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="Block",
+                    raw_value=row.block_raw,
+                    issue_type="UNKNOWN_BLOCK",
+                    severity=IssueSeverity.WARN,
+                    suggested_value=match.suggested
+                    or re.sub(r"\s+", " ", row.block_raw.strip()),
+                )
+            )
+        if row.constituency_raw and (
+            district is None
+            or find_constituency(district, row.constituency_raw) is None
+        ):
+            match = suggest_constituency(district_label, row.constituency_raw)
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="Vidhan Sabha",
+                    raw_value=row.constituency_raw,
+                    issue_type="UNKNOWN_CONSTITUENCY",
+                    severity=IssueSeverity.WARN,
+                    suggested_value=match.suggested
+                    or re.sub(r"\s+", " ", row.constituency_raw.strip()),
+                )
+            )
+        if row.agency_raw and find_agency(row.agency_raw) is None:
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="Name of Agency",
+                    raw_value=row.agency_raw,
+                    issue_type="UNKNOWN_AGENCY",
+                    severity=IssueSeverity.WARN,
+                    suggested_value=re.sub(r"\s+", " ", row.agency_raw.strip())[:255],
+                )
+            )
+        for issue in row.issues:
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name=issue.column_name,
+                    raw_value=issue.raw_value,
+                    issue_type=issue.issue_type,
+                    severity=issue.severity,
+                )
+            )
+    _store_parsed_rows(batch, parsed, issues)
+    return batch

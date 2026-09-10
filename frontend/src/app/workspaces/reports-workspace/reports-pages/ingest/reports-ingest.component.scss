@@ -24,7 +24,12 @@
       grid-column: 1 / -1;
     }
 
-    label {
+    app-btn {
+      align-self: start;
+    }
+
+    label,
+    .form__label {
       font-size: 0.8125rem;
       font-weight: 600;
     }
@@ -90,6 +95,37 @@
 
   &--active {
     background: #ffe9a3;
+  }
+}
+
+.upload-progress {
+  padding: var(--gpms-space-lg);
+  margin-bottom: var(--gpms-space-lg);
+
+  .panel__loading {
+    justify-content: flex-start;
+    gap: 0.85rem;
+    padding: 0.35rem 0.1rem;
+  }
+
+  &__copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+
+    strong {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--gpms-text);
+    }
+
+    span {
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--gpms-text-muted);
+      line-height: 1.4;
+    }
   }
 }
 
@@ -369,6 +405,36 @@
     background: #fff8f8;
   }
 
+  tbody tr.is-dupe td {
+    background: #fff8e8;
+  }
+
+  tbody tr.is-ignored td {
+    background: #f4f5f7;
+    color: var(--gpms-text-muted);
+  }
+
+  tbody tr.is-ignored td:first-child {
+    box-shadow: inset 3px 0 0 #98a2b3;
+  }
+
+  select {
+    max-width: 18rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: var(--gpms-radius);
+    font: inherit;
+    font-size: 0.8rem;
+    background: #fff;
+  }
+
+  select.select--ignored {
+    border-color: #98a2b3;
+    background: #eef0f3;
+    color: #667085;
+    font-weight: 600;
+  }
+
   .badge {
     margin-left: 0;
   }
@@ -416,6 +482,63 @@
     background: #fff6e5;
     color: #b54708;
   }
+}
+
+.mapping {
+  margin-top: 1.25rem;
+  border: 1px solid var(--gpms-border, #eceef2);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.mapping__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mapping__toggle:hover {
+  background: #f7f8fc;
+}
+
+.mapping__toggle-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.mapping__toggle-copy .panel__title {
+  margin: 0;
+}
+
+.mapping__toggle-meta {
+  font-size: 0.78rem;
+  color: var(--gpms-text-muted);
+}
+
+.mapping__chevron {
+  flex: none;
+  color: var(--gpms-text-muted);
+  font-size: 0.85rem;
+}
+
+.mapping__body {
+  padding: 0 1rem 1rem;
+  border-top: 1px solid var(--gpms-border, #eceef2);
+}
+
+.mapping__lead {
+  margin: 0.75rem 0 0.85rem;
 }
 
 .alias-hint {

@@ -23,6 +23,7 @@ from authentication.models import User as AuthUser
 from core_app.view_helpers import (method_not_allowed, parse_int,
                                    parse_request_body)
 
+from .abstract import ABS_DEFINITION
 from .activity import FIELD_LABELS, record_activity, serialize_activity_event
 from .classify import classify_facility
 from .cleanup import (cleanup_columns, column_profile, merge_column,
@@ -30,23 +31,26 @@ from .cleanup import (cleanup_columns, column_profile, merge_column,
 from .generators import (SCHEME_EXTRACTS, _data_style, _header_style,
                          build_report_preview, excel_filename, generate_report)
 from .interactive import (build_interactive_preview, build_interactive_setup,
-                          interactive_export_response, interactive_meta)
+                          interactive_export_response, interactive_meta,
+                          preset_config_from_payload, serialize_preset)
 from .models import (PROGRESSION_FILE_LIMIT, PROGRESSION_PHOTO_LIMIT,
                      ActivityEvent, ActivitySource, Agency, AmountUnit, Block,
                      Constituency, Contract, District, FacilityType,
                      FinancialForecast, FinancialReport, ImportBatch,
-                     ImportBatchStatus, ImportIssue, ProgressionFile,
-                     ProgressionPhoto, ProgressSnapshot, Project,
-                     ProjectProgression, ProjectStatus, ReportRun, Scheme)
+                     ImportBatchStatus, ImportIssue, InteractivePreset,
+                     ProgressionFile, ProgressionPhoto, ProgressSnapshot,
+                     Project, ProjectProgression, ProjectStatus, ReportRun,
+                     Scheme)
 from .official_geo import (official_geo_payload, suggest_block,
                            suggest_constituency)
-from .parser import parse_district_wise, parse_number, slug
+from .parser import (build_import_template_bytes, inspect_workbook_mapping,
+                     parse_date, parse_district_wise, parse_number, slug)
 from .services import (APPLY_REQUEST_BUDGET_SECONDS, CR_TO_RUPEES,
                        OFFICIAL_DISTRICT_KEYS, apply_import_batch,
                        create_import_batch, get_or_create_block,
                        get_or_create_constituency, get_or_create_district,
-                       get_or_create_scheme, infer_status, resolve_agency,
-                       retain_geo_names, seed_reference_data)
+                       get_or_create_scheme, infer_status, remap_import_batch,
+                       resolve_agency, retain_geo_names, seed_reference_data)
 
 CREATE_FIELDS = [
     "district",
@@ -59,6 +63,7 @@ CREATE_FIELDS = [
     "description",
     "project_letter_num",
     "aa_amount",
+    "aa_amount_comments",
     "revised_aa_amount",
     "aa_amount_revision_date",
     "revised_aa_comments",
@@ -71,7 +76,9 @@ CREATE_FIELDS = [
     "loa_issued",
     "loa_issued_note",
     "agency",
+    "agency_notes",
     "agreement_amount",
+    "agreement_amount_comments",
     "revised_amount",
     "agreement_date",
     "work_order_date",
@@ -120,6 +127,7 @@ def _extract_source(code, spec):
 
 
 REPORTS = [
+    ABS_DEFINITION,
     {
         "code": "R1",
         "name": "Major projects",
@@ -170,6 +178,8 @@ def _serialize_batch(batch: ImportBatch):
         "error_message": batch.error_message or "",
         "created_date": batch.created_date.isoformat() if batch.created_date else None,
         "imported_by": (actor.get_full_name() or actor.username) if actor else "",
+        "column_map": batch.column_map or {},
+        "mapping_confirmed": bool(batch.mapping_confirmed),
     }
 
 
@@ -233,7 +243,26 @@ def _ingest_preview(batch: ImportBatch, *, issue_limit=ISSUE_PREVIEW_LIMIT):
         "issue_rows": list(grouped.values()),
         "will_import": max((batch.row_count or 0) - skip_rows, 0),
         "will_skip": skip_rows,
+        "mapping": _ingest_mapping(batch),
     }
+
+
+def _ingest_mapping(batch: ImportBatch) -> dict:
+    upload = batch.upload
+    path = upload.path if upload else ""
+    if not path or not Path(path).exists():
+        return {
+            "needs_mapping": False,
+            "fields": [],
+            "columns": [],
+            "visible_columns": [],
+            "suggested_map": batch.column_map or {},
+        }
+    return inspect_workbook_mapping(
+        path,
+        column_map=batch.column_map or None,
+        confirmed=bool(batch.mapping_confirmed),
+    )
 
 
 def _iso_date(value):
@@ -301,13 +330,19 @@ def _status_codes_matching_label(text):
 def _status_label_facets(qs):
     values = []
     seen = set()
+    for code in ProjectStatus.values:
+        text = _status_label(code)
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        values.append(text)
     for code in qs.order_by("status").values_list("status", flat=True).distinct()[:400]:
         text = _status_label(code) if code else ""
         if text in seen:
             continue
         seen.add(text)
         values.append(text)
-    values.sort(key=lambda v: (v == "", v.lower()))
+    values.sort(key=lambda v: (v != "", v.lower()))
     return values
 
 
@@ -337,6 +372,7 @@ SORT_FIELDS = {
     "project_group_name": "project_group_name",
     "project_letter_num": "project_letter_num",
     "aa_amount": "aa_amount_rupees",
+    "aa_amount_comments": "aa_amount_comments",
     "revised_aa_amount": "revised_aa_amount_rupees",
     "aa_amount_revision_date": "aa_amount_revision_date",
     "revised_aa_comments": "revised_aa_comments",
@@ -350,7 +386,9 @@ SORT_FIELDS = {
     "loa_issued_file": "loa_issued_file_name",
     "loa_issued_note": "loa_issued_note",
     "agency": "agency_name",
+    "agency_notes": "agency_notes",
     "agreement_amount": "agreement_raw",
+    "agreement_amount_comments": "agreement_amount_comments",
     "revised_amount": "revised_raw",
     "agreement_date": "agreement_date_raw",
     "work_order_date": "work_order_date_raw",
@@ -409,6 +447,7 @@ def _serialize_project(project: Project, sl_no=None, request=None):
         "description": project.description or "",
         "project_letter_num": project.project_letter_num or "",
         "aa_amount": project.aa_amount_raw or _fmt_cr(project.aa_amount_rupees),
+        "aa_amount_comments": project.aa_amount_comments or "",
         "revised_aa_amount": project.revised_aa_amount_raw
         or _fmt_cr(project.revised_aa_amount_rupees),
         "aa_amount_revision_date": _iso_date(project.aa_amount_revision_date),
@@ -424,7 +463,12 @@ def _serialize_project(project: Project, sl_no=None, request=None):
         "loa_issued_file_url": loa_url,
         "loa_issued_note": project.loa_issued_note or "",
         "agency": getattr(project, "agency_name", None) or "",
+        "agency_notes": getattr(project, "agency_notes", None) or "",
         "agreement_amount": getattr(project, "agreement_raw", None) or "",
+        "agreement_amount_comments": getattr(
+            project, "agreement_amount_comments", None
+        )
+        or "",
         "revised_amount": getattr(project, "revised_raw", None) or "",
         "agreement_date": getattr(project, "agreement_date_raw", None) or "",
         "work_order_date": getattr(project, "work_order_date_raw", None) or "",
@@ -464,6 +508,7 @@ def _search_projects(qs, request):
         | Q(description__icontains=q)
         | Q(location_text__icontains=q)
         | Q(aa_amount_raw__icontains=q)
+        | Q(aa_amount_comments__icontains=q)
         | Q(expected_completion_raw__icontains=q)
         | Q(district__name_en__icontains=q)
         | Q(constituency__name_en__icontains=q)
@@ -471,7 +516,9 @@ def _search_projects(qs, request):
         | Q(scheme__name_en__icontains=q)
         | Q(scheme__code__icontains=q)
         | Q(agency_name__icontains=q)
+        | Q(agency_notes__icontains=q)
         | Q(agreement_raw__icontains=q)
+        | Q(agreement_amount_comments__icontains=q)
         | Q(start_raw__icontains=q)
         | Q(completion_raw__icontains=q)
         | Q(latest_status_text__icontains=q)
@@ -623,6 +670,7 @@ def _filter_excel_columns(qs, request):
         "project_group_name": "project_group_name",
         "project_letter_num": "project_letter_num",
         "aa_amount": "aa_amount_raw",
+        "aa_amount_comments": "aa_amount_comments",
         "revised_aa_amount": "revised_aa_amount_raw",
         "revised_aa_comments": "revised_aa_comments",
         "nit_publish_date": "nit_publish_date_raw",
@@ -635,7 +683,9 @@ def _filter_excel_columns(qs, request):
         "loa_issued_file": "loa_issued_file_name",
         "loa_issued_note": "loa_issued_note",
         "agency": "agency_name",
+        "agency_notes": "agency_notes",
         "agreement_amount": "agreement_raw",
+        "agreement_amount_comments": "agreement_amount_comments",
         "revised_amount": "revised_raw",
         "agreement_date": "agreement_date_raw",
         "work_order_date": "work_order_date_raw",
@@ -726,7 +776,11 @@ def _annotate_latest(qs):
             Subquery(latest_snap.values("as_on_date")[:1]),
         ),
         agency_name=Subquery(contract.values("agency__name")[:1]),
+        agency_notes=Subquery(contract.values("agency_notes")[:1]),
         agreement_raw=Subquery(contract.values("agreement_amount_raw")[:1]),
+        agreement_amount_comments=Subquery(
+            contract.values("agreement_amount_comments")[:1]
+        ),
         revised_raw=Subquery(contract.values("revised_amount_raw")[:1]),
         agreement_date_raw=Subquery(contract.values("agreement_date_raw")[:1]),
         work_order_date_raw=Subquery(contract.values("work_order_date_raw")[:1]),
@@ -1898,7 +1952,7 @@ def _facet_values(qs, field, formatter=None):
             continue
         seen.add(text)
         values.append(text)
-    values.sort(key=lambda v: (v == "", v.lower()))
+    values.sort(key=lambda v: (v != "", v.lower()))
     return values
 
 
@@ -1930,6 +1984,7 @@ def project_facets(request):
             "fund": ([""] if qs.filter(scheme__isnull=True).exists() else [])
             + fund_values,
             "aa_amount": _facet_values(qs, "aa_amount_raw"),
+            "aa_amount_comments": _facet_values(qs, "aa_amount_comments"),
             "revised_aa_amount": _facet_values(qs, "revised_aa_amount_raw"),
             "aa_amount_revision_date": _facet_values(
                 qs, "aa_amount_revision_date", _iso_date
@@ -1947,7 +2002,11 @@ def project_facets(request):
             "loa_issued_file": _facet_values(qs, "loa_issued_file_name"),
             "loa_issued_note": _facet_values(qs, "loa_issued_note"),
             "agency": _facet_values(qs, "agency_name"),
+            "agency_notes": _facet_values(qs, "agency_notes"),
             "agreement_amount": _facet_values(qs, "agreement_raw"),
+            "agreement_amount_comments": _facet_values(
+                qs, "agreement_amount_comments"
+            ),
             "revised_amount": _facet_values(qs, "revised_raw"),
             "agreement_date": _facet_values(qs, "agreement_date_raw"),
             "work_order_date": _facet_values(qs, "work_order_date_raw"),
@@ -2071,6 +2130,8 @@ def apply_project_field(project: Project, field: str, value: str) -> tuple[str, 
         project.aa_amount_rupees = (
             (amount * CR_TO_RUPEES) if amount is not None else None
         )
+    elif field == "aa_amount_comments":
+        project.aa_amount_comments = value
     elif field == "revised_aa_amount":
         amount, _raw = parse_number(value)
         project.revised_aa_amount_raw = value
@@ -2112,10 +2173,18 @@ def apply_project_field(project: Project, field: str, value: str) -> tuple[str, 
         contract = _active_contract(project)
         contract.agency = resolve_agency(value) if value.strip() else None
         contract.save()
+    elif field == "agency_notes":
+        contract = _active_contract(project)
+        contract.agency_notes = value
+        contract.save()
     elif field == "agreement_amount":
         contract = _active_contract(project)
         contract.agreement_amount_raw = value
         contract.is_package = "package" in value.lower()
+        contract.save()
+    elif field == "agreement_amount_comments":
+        contract = _active_contract(project)
+        contract.agreement_amount_comments = value
         contract.save()
     elif field == "revised_amount":
         contract = _active_contract(project)
@@ -2721,13 +2790,17 @@ def ingest_upload(request):
             return JsonResponse(
                 {"error": "as_on_date (YYYY-MM-DD) is required"}, status=400
             )
-        parsed = parse_district_wise(tmp_path)
+        mapping = inspect_workbook_mapping(tmp_path)
+        parsed = parse_district_wise(
+            tmp_path, column_map=mapping.get("suggested_map") or None
+        )
         batch = create_import_batch(
             path=tmp_path,
             as_on_date=as_on,
             user=request.user,
             parsed_rows=parsed,
             source_filename=upload.name,
+            column_map=mapping.get("suggested_map") or {},
         )
     finally:
         tmp_path.unlink(missing_ok=True)
@@ -2739,6 +2812,18 @@ def ingest_upload(request):
         },
         status=201,
     )
+
+
+@login_required
+@require_GET
+def ingest_template(request):
+    filename = excel_filename("Import sample")
+    response = HttpResponse(
+        build_import_template_bytes(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
 
 
 @csrf_exempt
@@ -2863,6 +2948,35 @@ def ingest_batch_detail(request, batch_id):
 @login_required
 @csrf_exempt
 @require_POST
+def ingest_remap(request, batch_id):
+    batch = (
+        ImportBatch.objects.select_related("imported_by")
+        .defer("parsed_rows")
+        .filter(pk=batch_id)
+        .first()
+    )
+    if not batch:
+        return JsonResponse({"error": "Batch not found"}, status=404)
+    body = parse_request_body(request) or {}
+    column_map = body.get("column_map") or {}
+    if not isinstance(column_map, dict):
+        return JsonResponse({"error": "column_map must be an object"}, status=400)
+    try:
+        batch = remap_import_batch(batch, column_map)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    return JsonResponse(
+        {
+            "message": "Column mapping applied",
+            "batch": _serialize_batch(batch),
+            **_ingest_preview(batch),
+        }
+    )
+
+
+@login_required
+@csrf_exempt
+@require_POST
 def ingest_apply(request, batch_id):
     batch = (
         ImportBatch.objects.select_related("imported_by")
@@ -2941,6 +3055,7 @@ MASTER_EXPORT_COLUMNS = [
     ("description", "Description"),
     ("project_letter_num", "Project Letter No."),
     ("aa_amount", "A. A Amount (Cr)"),
+    ("aa_amount_comments", "A.A. Amount Comments"),
     ("revised_aa_amount", "Revised A.A. Amount (In Cr.)"),
     ("aa_amount_revision_date", "Revised A.A. Date"),
     ("revised_aa_comments", "Revised A.A. Comments"),
@@ -2954,7 +3069,9 @@ MASTER_EXPORT_COLUMNS = [
     ("loa_issued_file", "LoA File"),
     ("loa_issued_note", "LoA (Yes / No / comments)"),
     ("agency", "Name of Agency"),
+    ("agency_notes", "Agency Notes"),
     ("agreement_amount", "Agreement Amount (Cr.)"),
+    ("agreement_amount_comments", "Agreement Amount Comments"),
     ("revised_amount", "Revised Amount (In Cr.)"),
     ("agreement_date", "Agreement Date"),
     ("work_order_date", "Work Order Date"),
@@ -3008,11 +3125,14 @@ def _preview_cell(row, key):
 
 
 def _preview_sort_key(row, key):
-    text = _preview_cell(row, key).replace("%", "").replace(",", "").strip()
-    try:
-        return (0, float(text))
-    except (TypeError, ValueError):
-        return (1, text.lower())
+    text = _preview_cell(row, key)
+    amount, _raw = parse_number(text)
+    if amount is not None:
+        return (0, float(amount))
+    parsed = parse_date(text)
+    if parsed is not None:
+        return (1, parsed.isoformat())
+    return (2, text.lower())
 
 
 def _filter_preview_rows(rows, sheet, filters, sort_key, direction):
@@ -3093,6 +3213,13 @@ def preview_export(request, code):
         payload.get("dir") or "asc",
     )
     columns = list(preview.get("columns") or [])
+    if sheet:
+        meta = next(
+            (item for item in preview.get("sheets") or [] if item.get("code") == sheet),
+            None,
+        )
+        if meta and not meta.get("has_cost", True) and preview.get("count_columns"):
+            columns = list(preview["count_columns"])
     if not sheet and preview.get("sheet_axis") == "class":
         columns = [{"key": "sheet_name", "label": "Sheet"}, *columns]
     columns = [
@@ -3175,6 +3302,69 @@ def interactive_export(request):
         as_on,
         current_sheet=sheet,
     )
+
+
+def _serialize_preset_row(row):
+    item = serialize_preset(row)
+    item["created_date"] = _fmt_dt(row.created_date)
+    item["updated_date"] = _fmt_dt(row.updated_date)
+    return item
+
+
+@login_required
+@csrf_exempt
+def interactive_presets(request):
+    if request.method == "GET":
+        rows = InteractivePreset.objects.select_related("created_by")
+        return JsonResponse({"items": [_serialize_preset_row(row) for row in rows]})
+    if request.method != "POST":
+        return method_not_allowed()
+    payload = parse_request_body(request) or {}
+    try:
+        fields = preset_config_from_payload(payload)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    row = InteractivePreset.objects.create(created_by=request.user, **fields)
+    return JsonResponse(
+        {"item": _serialize_preset_row(row)},
+        status=201,
+    )
+
+
+def _preset_or_404(preset_id):
+    try:
+        return InteractivePreset.objects.select_related("created_by").get(pk=preset_id)
+    except InteractivePreset.DoesNotExist:
+        return None
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def interactive_preset_item(request, preset_id):
+    row = _preset_or_404(preset_id)
+    if row is None:
+        return JsonResponse({"error": "Saved report not found."}, status=404)
+    payload = parse_request_body(request) or {}
+    try:
+        fields = preset_config_from_payload(payload)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    for key, value in fields.items():
+        setattr(row, key, value)
+    row.save()
+    return JsonResponse({"item": _serialize_preset_row(row)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def interactive_preset_delete(request, preset_id):
+    row = _preset_or_404(preset_id)
+    if row is None:
+        return JsonResponse({"error": "Saved report not found."}, status=404)
+    row.delete()
+    return JsonResponse({"message": "Saved report removed.", "id": preset_id})
 
 
 @login_required

@@ -13,6 +13,7 @@ import {
   ReportsApiService,
   excelFilename,
   localIsoDate,
+  compareMixedText,
 } from '../../reports-services/reports-api.service';
 import {
   EXCEL_COLUMNS,
@@ -29,17 +30,20 @@ import { ProjectProgressions } from '../projects/project-progressions.component'
 const BLANK = '__blank__';
 const MULTI_SEP = '||';
 const WRAP_KEYS = new Set([
-  'project_details',
-  'physical_status',
-  'remarks',
   'project_name',
-  'village',
+  'location',
+  'remarks',
   'current_status',
+  'village',
 ]);
 const CENTER_KEYS = new Set([
   'sl_no',
   'aa_amount',
   'dpr_amount',
+  'agreement_amount',
+  'agreement_date',
+  'start_date',
+  'completion_date',
   'financial_expenses',
   'status',
   'physical_pct',
@@ -150,13 +154,11 @@ export class ReportsR1Component {
     });
     if (sortKey && sortKey !== 'sl_no') {
       list = [...list].sort((a, b) => {
-        const left = this.cell(a, sortKey).toLowerCase();
-        const right = this.cell(b, sortKey).toLowerCase();
-        const cmp = left.localeCompare(right, undefined, { numeric: true });
+        const cmp = compareMixedText(this.cell(a, sortKey), this.cell(b, sortKey));
         return dir === 'desc' ? -cmp : cmp;
       });
     }
-    return list.map((row, index) => ({ ...row, sl_no: index + 1 }));
+    return list.map((row, index) => ({ ...row, sl_no: index + 1 }) as ReportPreviewRow);
   });
   protected readonly filterCount = computed(() => Object.keys(this.columnFilters()).length);
 
@@ -196,7 +198,7 @@ export class ReportsR1Component {
         this.title.set(res.name);
         this.how.set(res.how);
         this.significance.set(res.significance);
-        this.sheetAxis.set(res.sheet_axis || 'class');
+        this.sheetAxis.set(res.sheet_axis === 'district' ? 'district' : 'class');
         this.sheets.set(res.sheets);
         this.allRows.set(res.rows);
         this.columns.set(res.columns);
@@ -419,7 +421,7 @@ export class ReportsR1Component {
       next: (res) => {
         this.how.set(res.how);
         this.significance.set(res.significance);
-        this.sheetAxis.set(res.sheet_axis || 'class');
+        this.sheetAxis.set(res.sheet_axis === 'district' ? 'district' : 'class');
         this.sheets.set(res.sheets);
         this.allRows.set(res.rows);
         this.columns.set(res.columns);
@@ -459,7 +461,7 @@ export class ReportsR1Component {
     event.stopPropagation();
     event.preventDefault();
     this.openFilter = null;
-    this.openProgressionId.update((id) => (id === row.id ? null : row.id));
+    this.openProgressionId.update((id) => (id === row.id ? null : (row.id ?? null)));
   }
 
   protected cell(row: ReportPreviewRow, key: string): string {
@@ -486,7 +488,15 @@ export class ReportsR1Component {
         values.push(value);
       }
     }
-    return values.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    return values.sort((a, b) => {
+      if (a === '' && b !== '') {
+        return -1;
+      }
+      if (b === '' && a !== '') {
+        return 1;
+      }
+      return compareMixedText(a, b);
+    });
   }
 
   protected matchingCount(key: string): number {

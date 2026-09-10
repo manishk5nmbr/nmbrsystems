@@ -25,6 +25,7 @@ PROJECT_TEXT = {
     "description": ("description", None),
     "project_letter_num": ("project_letter_num", 80),
     "aa_amount": ("aa_amount_raw", None),
+    "aa_amount_comments": ("aa_amount_comments", None),
     "revised_aa_amount": ("revised_aa_amount_raw", None),
     "revised_aa_comments": ("revised_aa_comments", None),
     "nit_publish_date": ("nit_publish_date_raw", 255),
@@ -41,7 +42,9 @@ PROJECT_TEXT = {
     "major_project_class": ("major_project_class", 32),
 }
 CONTRACT_TEXT = {
+    "agency_notes": "agency_notes",
     "agreement_amount": "agreement_amount_raw",
+    "agreement_amount_comments": "agreement_amount_comments",
     "revised_amount": "revised_amount_raw",
     "agreement_date": "agreement_date_raw",
     "work_order_date": "work_order_date_raw",
@@ -109,6 +112,8 @@ def _column_value(project, key):
         return project.scheme.code if project.scheme else ""
     if key == "agency":
         return _norm(getattr(project, "agency_name", None))
+    if key == "agency_notes":
+        return _norm(getattr(project, "agency_notes", None))
     if key == "physical_pct":
         return _fmt_pct(getattr(project, "latest_physical", None))
     if key == "financial_pct":
@@ -127,6 +132,8 @@ def _column_value(project, key):
         return _iso_date(project.aa_amount_revision_date)
     if key == "agreement_amount":
         return _norm(getattr(project, "agreement_raw", None))
+    if key == "agreement_amount_comments":
+        return _norm(getattr(project, "agreement_amount_comments", None))
     if key == "revised_amount":
         return _norm(getattr(project, "revised_raw", None))
     if key == "agreement_date":
@@ -279,7 +286,10 @@ def column_profile(column_key):
         {tuple(sorted([value, *others])) for value, others in aliases.items()}
     )
     values = []
-    for value, count in counts.most_common():
+    ordered = sorted(
+        counts.items(), key=lambda item: (item[0] != "", -item[1], item[0].casefold())
+    )
+    for value, count in ordered:
         siblings = aliases.get(value) or []
         values.append(
             {

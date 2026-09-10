@@ -23,6 +23,9 @@ export class ReportsHubComponent implements OnInit {
 
   protected readonly stats = signal<ReportStats | null>(null);
   protected readonly reports = signal<ReportDefinition[]>([]);
+  protected readonly extractReports = computed(() =>
+    this.reports().filter((item) => item.code !== 'ABS'),
+  );
   protected readonly error = signal('');
   protected readonly loading = signal(true);
 
