@@ -1,0 +1,102 @@
+.back {
+  display: inline-block;
+  margin: 0 0 0.75rem;
+  color: #1f4e79;
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.panel {
+  padding: 16px;
+}
+
+.panel__title {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
+
+.panel__lead {
+  margin: 0;
+  color: var(--muted, #667085);
+  font-size: 0.875rem;
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+  margin-bottom: 1rem;
+}
+
+.limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+
+.limit-card {
+  margin: 0;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--sheet-line, #eceef2);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.limit-card legend {
+  padding: 0 0.35rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #1f4e79;
+}
+
+.limits label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--gpms-text-muted, #667085);
+}
+
+.limits input {
+  width: 8rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--gpms-border-strong, #d5dbe6);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--gpms-text, #1d2939);
+}
+
+.limits input[readonly] {
+  width: 100%;
+  max-width: 12rem;
+  background: #f8fafc;
+  color: var(--gpms-text, #1d2939);
+  cursor: default;
+}
+
+.limits small {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--muted, #667085);
+}
+
+.rg-ok {
+  color: #067647;
+  margin: 0 0 0.75rem;
+}
+
+.rg-error {
+  color: #b42318;
+  margin: 0 0 0.75rem;
+}
+
+@media (max-width: 800px) {
+  .head {
+    flex-direction: column;
+  }
+}

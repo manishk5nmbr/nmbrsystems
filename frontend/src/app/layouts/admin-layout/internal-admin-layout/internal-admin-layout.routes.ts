@@ -1,4 +1,9 @@
 import { Routes } from '@angular/router';
-import { REPORTS_ROUTES } from '../../../workspaces/reports-workspace/reports.routes';
 
-export const INTERNAL_ADMIN_ROUTES: Routes = [{ path: 'reports', children: REPORTS_ROUTES }];
+export const INTERNAL_ADMIN_ROUTES: Routes = [
+  {
+    path: 'reports',
+    loadChildren: () =>
+      import('../../../workspaces/reports-workspace/reports.routes').then((m) => m.REPORTS_ROUTES),
+  },
+];

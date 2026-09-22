@@ -1,15 +1,17 @@
-import { Component, computed, HostListener, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, HostListener, inject, OnInit, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { PageHeader } from '../../../../shared/components/page-header/page-header';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
 import {
-  ReportDefinition,
+  InteractivePreset,
   ReportFundStat,
   ReportStats,
   ReportsApiService,
 } from '../../reports-services/reports-api.service';
+import { displayReportDateTime } from '../../reports-services/reports-date';
 import { BiharMapComponent } from './bihar-map.component';
+import { DistrictScopeService } from '../../reports-services/district-scope.service';
 
 @Component({
   selector: 'app-reports-hub',
@@ -20,12 +22,15 @@ import { BiharMapComponent } from './bihar-map.component';
 export class ReportsHubComponent implements OnInit {
   private readonly api = inject(ReportsApiService);
   private readonly router = inject(Router);
+  private readonly scope = inject(DistrictScopeService);
+  private readonly reloadOnScope = effect(() => {
+    this.scope.revision();
+    untracked(() => this.loadStats());
+  });
 
   protected readonly stats = signal<ReportStats | null>(null);
-  protected readonly reports = signal<ReportDefinition[]>([]);
-  protected readonly extractReports = computed(() =>
-    this.reports().filter((item) => item.code !== 'ABS'),
-  );
+  protected readonly savedReports = signal<InteractivePreset[]>([]);
+  protected readonly presetsLoading = signal(true);
   protected readonly error = signal('');
   protected readonly loading = signal(true);
 
@@ -39,7 +44,7 @@ export class ReportsHubComponent implements OnInit {
       {
         label: 'Projects',
         value: stats?.projects ?? 0,
-        hint: 'Every project currently in the Project metadata register.\nOne row is one hospital or health facility project.',
+        hint: 'Every project currently in the Projects register.\nOne row is one hospital or health facility project.',
       },
       {
         label: 'Districts',
@@ -102,9 +107,7 @@ export class ReportsHubComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.api.definitions().subscribe({
-      next: (d) => this.reports.set(d.reports),
-    });
+    this.loadSavedReports();
     this.loadStats();
   }
 
@@ -112,12 +115,28 @@ export class ReportsHubComponent implements OnInit {
     window.print();
   }
 
+  protected formatPresetDate(value: string): string {
+    return displayReportDateTime(value);
+  }
+
+  protected presetSummary(item: InteractivePreset): string {
+    const parts = [
+      item.sheet_by_label || 'Custom sheets',
+      `${item.column_count || 0} columns`,
+      `${item.filter_count || 0} filters`,
+    ];
+    if (item.updated_date) {
+      parts.push(`Updated ${this.formatPresetDate(item.updated_date)}`);
+    }
+    return parts.join(' · ');
+  }
+
   protected fundWidth(item: ReportFundStat): string {
     return `${Math.max(4, (item.count / this.fundMax()) * 100)}%`;
   }
 
   protected openDistrict(name: string): void {
-    void this.router.navigate(['/reports/districts'], { queryParams: { district: name } });
+    void this.router.navigate(['/reports/register'], { queryParams: { district: name } });
   }
 
   @HostListener('document:click')
@@ -128,6 +147,20 @@ export class ReportsHubComponent implements OnInit {
   protected toggleHint(label: string, event: Event): void {
     event.stopPropagation();
     this.openHint.update((current) => (current === label ? '' : label));
+  }
+
+  private loadSavedReports(): void {
+    this.presetsLoading.set(true);
+    this.api.interactivePresets().subscribe({
+      next: (res) => {
+        this.savedReports.set(res.items || []);
+        this.presetsLoading.set(false);
+      },
+      error: () => {
+        this.savedReports.set([]);
+        this.presetsLoading.set(false);
+      },
+    });
   }
 
   private loadStats(): void {

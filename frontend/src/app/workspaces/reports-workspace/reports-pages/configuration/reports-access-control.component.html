@@ -1,0 +1,244 @@
+<app-page-header
+  title="Access control"
+  subtitle="Assign districts, modules, and View / Add / Edit / Delete. Admin and Super User always have every district and no time limit."
+/>
+
+@if (loading()) {
+  <div class="panel gpms-card">
+    <app-spinner />
+  </div>
+} @else {
+  <div class="access-grid">
+    <aside class="panel gpms-card users-panel">
+      <h2 class="panel__title">Users</h2>
+      <label class="user-search">
+        <span class="visually-hidden">Filter users</span>
+        <input
+          type="search"
+          name="userQuery"
+          [ngModel]="userQuery()"
+          (ngModelChange)="userQuery.set($event)"
+          placeholder="Filter by name, email, or role"
+        />
+      </label>
+      <p class="user-count">
+        @if (userQuery().trim()) {
+          {{ filteredUsers().length }} of {{ users().length }}
+        } @else {
+          {{ users().length }} user{{ users().length === 1 ? '' : 's' }}
+        }
+      </p>
+      <div class="user-list">
+        @for (user of filteredUsers(); track user.id) {
+          <button
+            type="button"
+            class="user-item"
+            [class.user-item--active]="user.id === selectedId()"
+            (click)="select(user.id)"
+          >
+            <span>{{ user.full_name || user.username }}</span>
+            <small>{{ user.role }}{{ user.access?.state_level ? ' · all districts' : '' }}</small>
+          </button>
+        } @empty {
+          <p class="panel__empty">No users match that filter.</p>
+        }
+      </div>
+    </aside>
+
+    <section class="panel gpms-card">
+      @if (!selected()) {
+        <p class="panel__empty">Choose a user.</p>
+      } @else {
+        <header class="access-head">
+          <div>
+            <h2 class="panel__title">{{ selected()!.full_name || selected()!.username }}</h2>
+            <p class="panel__lead">
+              {{ selected()!.email }} · {{ selected()!.role }}
+            </p>
+          </div>
+          @if (!stateLevel()) {
+            <app-btn size="sm" [disabled]="saving()" (click)="save()">Save access</app-btn>
+          }
+        </header>
+        @if (error()) {
+          <p class="rg-error">{{ error() }}</p>
+        }
+        @if (saved()) {
+          <p class="rg-ok">{{ saved() }}</p>
+        }
+        @if (stateLevel()) {
+          <p class="panel__lead">
+            This is a state-level role. They can see every district, every module, and View / Add /
+            Edit / Delete with no time limit. Change their role in Manage team if they should be
+            limited.
+          </p>
+        } @else {
+          <div class="access-block">
+            <h3>Districts</h3>
+            <p>They will only see projects in the districts you tick. All Districts in the top bar means all of these.</p>
+            <div class="district-toolbar">
+              <button
+                type="button"
+                class="link-btn"
+                [disabled]="allDistrictsSelected()"
+                (click)="selectAllDistricts()"
+              >
+                Select all
+              </button>
+              <button
+                type="button"
+                class="link-btn"
+                [disabled]="!districtIds().length"
+                (click)="clearDistricts()"
+              >
+                Deselect all
+              </button>
+            </div>
+            <div class="check-grid">
+              @for (district of districts(); track district.id) {
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    [checked]="districtIds().includes(district.id)"
+                    (change)="toggleDistrict(district.id, $any($event.target).checked)"
+                  />
+                  {{ district.name }}
+                </label>
+              }
+            </div>
+          </div>
+          <div class="access-block">
+            <h3>Software modules</h3>
+            <div class="check-grid">
+              @for (module of modules(); track module.key) {
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    [checked]="moduleKeys().includes(module.key)"
+                    (change)="toggleModule(module.key, $any($event.target).checked)"
+                  />
+                  {{ module.name }}
+                </label>
+              }
+            </div>
+          </div>
+          <div class="access-block">
+            <h3>Data operations</h3>
+            <p>
+              These apply to progression, financial, and forecast reports in their allowed districts.
+              Project metadata stays with Admin and Super User. Field users may Edit or Delete only
+              records they created, and only within the timeline below. Choose <strong>Always</strong>
+              for no time limit, <strong>Never</strong> to block Edit or Delete even when the box is
+              ticked, or a number of days after creation (0 is the same calendar day). Admin and Super
+              User have no time limit.
+            </p>
+            <div class="ops">
+              <label class="check">
+                <input type="checkbox" [checked]="canView()" (change)="canView.set($any($event.target).checked)" />
+                View
+              </label>
+              <label class="check">
+                <input type="checkbox" [checked]="canAdd()" (change)="canAdd.set($any($event.target).checked)" />
+                Add
+              </label>
+              <div class="op-row">
+                <label class="check">
+                  <input type="checkbox" [checked]="canEdit()" (change)="canEdit.set($any($event.target).checked)" />
+                  Edit
+                </label>
+                @if (canEdit()) {
+                  <div class="window">
+                    <label>
+                      <input
+                        type="radio"
+                        name="edit-window"
+                        [checked]="editWindow() === 'always'"
+                        (change)="setEditWindow('always')"
+                      />
+                      Always
+                    </label>
+                    <label>
+                      <input
+                        type="radio"
+                        name="edit-window"
+                        [checked]="editWindow() === 'never'"
+                        (change)="setEditWindow('never')"
+                      />
+                      Never
+                    </label>
+                    <label>
+                      <input
+                        type="radio"
+                        name="edit-window"
+                        [checked]="editWindow() === 'days'"
+                        (change)="setEditWindow('days')"
+                      />
+                      Up to
+                      <input
+                        class="window__days"
+                        type="number"
+                        min="0"
+                        [ngModel]="editDays()"
+                        (ngModelChange)="setEditDays($event)"
+                        [disabled]="editWindow() !== 'days'"
+                      />
+                      days after creation
+                    </label>
+                    <span class="window__hint">0 is the same calendar day</span>
+                  </div>
+                }
+              </div>
+              <div class="op-row">
+                <label class="check">
+                  <input type="checkbox" [checked]="canDelete()" (change)="canDelete.set($any($event.target).checked)" />
+                  Delete
+                </label>
+                @if (canDelete()) {
+                  <div class="window">
+                    <label>
+                      <input
+                        type="radio"
+                        name="delete-window"
+                        [checked]="deleteWindow() === 'always'"
+                        (change)="setDeleteWindow('always')"
+                      />
+                      Always
+                    </label>
+                    <label>
+                      <input
+                        type="radio"
+                        name="delete-window"
+                        [checked]="deleteWindow() === 'never'"
+                        (change)="setDeleteWindow('never')"
+                      />
+                      Never
+                    </label>
+                    <label>
+                      <input
+                        type="radio"
+                        name="delete-window"
+                        [checked]="deleteWindow() === 'days'"
+                        (change)="setDeleteWindow('days')"
+                      />
+                      Up to
+                      <input
+                        class="window__days"
+                        type="number"
+                        min="0"
+                        [ngModel]="deleteDays()"
+                        (ngModelChange)="setDeleteDays($event)"
+                        [disabled]="deleteWindow() !== 'days'"
+                      />
+                      days after creation
+                    </label>
+                    <span class="window__hint">0 is the same calendar day</span>
+                  </div>
+                }
+              </div>
+            </div>
+          </div>
+        }
+      }
+    </section>
+  </div>
+}

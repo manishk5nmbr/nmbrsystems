@@ -131,6 +131,7 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "report_gen.middleware.CurrentUserMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # "admin_reorder.middleware.ModelAdminReorder",
@@ -281,8 +282,23 @@ STATICFILES_DIRS = [
     os.path.join(BASE_DIR, "static"),
 ]
 
-MEDIA_URL = "/media/"
-MEDIA_ROOT = os.path.join(BASE_DIR, "media")
+
+def _resolve_media_root():
+    raw = (config("media_root", default="BMSICL_Media", cast=str) or "").strip()
+    if not raw:
+        raw = "BMSICL_Media"
+    if os.path.isabs(raw):
+        return os.path.normpath(raw)
+    return os.path.normpath(os.path.join(BASE_DIR, raw))
+
+
+MEDIA_URL = config("media_url", default="/media/", cast=str) or "/media/"
+if not MEDIA_URL.startswith("/"):
+    MEDIA_URL = "/" + MEDIA_URL
+if not MEDIA_URL.endswith("/"):
+    MEDIA_URL += "/"
+MEDIA_ROOT = _resolve_media_root()
+print("MEDIA_ROOT - " + MEDIA_ROOT)
 
 # --------- Celery Related
 CELERY_TIMEZONE = "Asia/Kolkata"
@@ -335,7 +351,7 @@ log = LogProject.init_logger("BMSICL")
 
 # UI_MSG = "🚀 Important Update! We've upgraded our servers on March 24, 2025, at 9:00 AM IST to enhance performance and security. If you experience any issues, please try logging out and back in. 🚀 Thank you for your patience! 💙"
 UI_MSG = None
-UI_VERSION = config("ui_version", cast=str)
+UI_VERSION = config("ui_version", default="1.0.0", cast=str)
 
 FILEBASE_STORAGE = {
     'AWS_ACCESS_KEY_ID': config('AWS_ACCESS_KEY_ID', cast=str),

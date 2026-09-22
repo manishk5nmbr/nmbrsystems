@@ -9,6 +9,7 @@ from pathlib import Path
 DISTRICT_ALIASES = {
     "purnia": "purnea",
     "gaya": "gayaji",
+    "dharbhanga": "darbhanga",
 }
 
 RESERVATION_MARK = re.compile(r"\s*\((sc|st)\)\s*", re.I)

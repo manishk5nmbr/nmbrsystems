@@ -1,6 +1,16 @@
 :host {
   display: flex;
   flex-direction: column;
+  height: calc(100dvh - var(--gpms-header-height) - 2.25rem);
+  max-height: calc(100dvh - var(--gpms-header-height) - 2.25rem);
+  overflow: hidden;
+}
+
+@media (min-width: 1024px) {
+  :host {
+    height: calc(100dvh - var(--gpms-header-height) - 3rem);
+    max-height: calc(100dvh - var(--gpms-header-height) - 3rem);
+  }
 }
 
 .about {

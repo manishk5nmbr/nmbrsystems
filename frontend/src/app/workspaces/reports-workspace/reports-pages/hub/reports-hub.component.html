@@ -129,8 +129,8 @@
       <span class="quick-action__label">Data Management</span>
       <span class="quick-action__desc">Import, column analysis, cleanup, master lists, and activity</span>
     </a>
-    <a routerLink="/reports/districts" class="quick-action gpms-card">
-      <span class="quick-action__label">Project</span>
+    <a routerLink="/reports/register" class="quick-action gpms-card">
+      <span class="quick-action__label">Projects</span>
       <span class="quick-action__desc">Excel-style project register</span>
     </a>
     <a routerLink="/reports/progress" class="quick-action gpms-card">
@@ -149,9 +149,9 @@
       <span class="quick-action__label">Abstract Summary</span>
       <span class="quick-action__desc">Project type, scheme, and district counters</span>
     </a>
-    <a routerLink="/reports/generate/R1" class="quick-action gpms-card">
-      <span class="quick-action__label">Report Templates</span>
-      <span class="quick-action__desc">Generate R1–R13 from Project metadata</span>
+    <a routerLink="/reports/presentations" class="quick-action gpms-card">
+      <span class="quick-action__label">Presentations</span>
+      <span class="quick-action__desc">Build review PowerPoint decks from live filters</span>
     </a>
   </div>
 </section>
@@ -159,27 +159,31 @@
 <section class="panel gpms-card print-hide">
   <div class="panel__head">
     <h2 class="panel__title">Report Templates</h2>
+    <p>Saved Interactive reports. Open one to run it, or build a new report in Interactive Report.</p>
   </div>
-  <ul class="report-list">
-    <li>
-      <a routerLink="/reports/interactive">
-        <strong>Interactive</strong> — Build your own Excel
-        <span>Choose sheets, filter the register, pick columns, then download</span>
-      </a>
-    </li>
-    <li>
-      <a routerLink="/reports/abstract">
-        <strong>Abstract Summary</strong> — Portfolio counters
-        <span>Project type, scheme, and district rollups from Project metadata</span>
-      </a>
-    </li>
-    @for (report of extractReports(); track report.code) {
-      <li>
-        <a [routerLink]="['/reports/generate', report.code]">
-          <strong>{{ report.code }}</strong> — {{ report.name }}
-          <span>{{ report.source }}</span>
-        </a>
-      </li>
-    }
-  </ul>
+  @if (presetsLoading()) {
+    <div class="panel__wait">
+      <app-spinner />
+      Loading saved reports…
+    </div>
+  } @else if (!savedReports().length) {
+    <p class="panel__empty">
+      No saved reports yet.
+      <a routerLink="/reports/interactive">Create one in Interactive Report</a>.
+    </p>
+  } @else {
+    <ul class="report-list">
+      @for (report of savedReports(); track report.id) {
+        <li>
+          <a [routerLink]="['/reports/interactive']" [queryParams]="{ preset: report.id }">
+            <strong>{{ report.title }}</strong>
+            @if (report.description) {
+              — {{ report.description }}
+            }
+            <span>{{ presetSummary(report) }}</span>
+          </a>
+        </li>
+      }
+    </ul>
+  }
 </section>

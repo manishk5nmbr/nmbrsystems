@@ -18,7 +18,6 @@ export class ManageTeamComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly fb = inject(FormBuilder);
 
-  protected readonly roles = TEAM_ROLES;
   protected readonly roleLabels = ROLE_LABELS;
   protected readonly roleHelp = ROLE_HELP;
   protected readonly members = signal<TeamMember[]>([]);
@@ -27,25 +26,41 @@ export class ManageTeamComponent implements OnInit {
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal('');
   protected readonly savingId = signal<number | null>(null);
+  protected readonly isSu = computed(() => this.auth.isSu());
+  protected readonly roles = computed<TeamRole[]>(() =>
+    this.isSu() ? ['SU', ...TEAM_ROLES] : TEAM_ROLES,
+  );
 
   protected readonly adminCount = computed(
-    () => this.members().filter((member) => member.role === 'ADMIN').length,
+    () => this.members().filter((member) => this.isPrivilegedRole(member.role)).length,
   );
   protected readonly otherCount = computed(
-    () => this.members().filter((member) => member.role !== 'ADMIN').length,
+    () => this.members().filter((member) => !this.isPrivilegedRole(member.role)).length,
   );
   protected readonly visibleMembers = computed(() => {
     const filter = this.filter();
     const list = this.members();
     if (filter === 'admins') {
-      return list.filter((member) => member.role === 'ADMIN');
+      return list.filter((member) => this.isPrivilegedRole(member.role));
     }
     if (filter === 'others') {
-      return list.filter((member) => member.role !== 'ADMIN');
+      return list.filter((member) => !this.isPrivilegedRole(member.role));
     }
     return list;
   });
   protected readonly selfId = computed(() => this.auth.currentUser()?.id ?? null);
+
+  protected isPrivilegedRole(role: TeamRole): boolean {
+    return role === 'ADMIN' || role === 'SU';
+  }
+
+  protected canChangeRole(member: TeamMember): boolean {
+    return member.role !== 'SU' || this.isSu();
+  }
+
+  protected canRemove(member: TeamMember): boolean {
+    return member.id !== this.selfId() && (member.role !== 'SU' || this.isSu());
+  }
 
   protected readonly form = this.fb.group({
     email: ['', [Validators.required, Validators.email]],

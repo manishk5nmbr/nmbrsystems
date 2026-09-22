@@ -1,11 +1,12 @@
 import { Component } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { SoftwareVersionComponent } from '../../../../shared/software-version.component';
 import { AuthService } from '../../gpms-services/authService.service';
 
 @Component({
   selector: 'app-login',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, SoftwareVersionComponent],
   templateUrl: './login.component.html',
   styleUrls: ['./login.component.scss'],
 })

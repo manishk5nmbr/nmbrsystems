@@ -674,10 +674,11 @@
   inset: 0;
   z-index: var(--gpms-z-modal);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 1.5rem;
   background: rgb(15 23 42 / 0.45);
+  overflow: auto;
 }
 
 .edit-modal__panel {

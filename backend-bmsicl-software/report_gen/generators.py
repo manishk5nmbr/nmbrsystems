@@ -3,7 +3,6 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 from io import BytesIO
-from types import SimpleNamespace
 
 from django.core.files.base import ContentFile
 from django.db.models import Q
@@ -12,7 +11,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from .models import ProgressSnapshot, Project, ProjectProgression, ReportRun
+from .models import ReportRun
 
 R1_SHEETS = [
     ("GMCH_GOI", "Medical College.(GOI)"),
@@ -55,9 +54,10 @@ R1_HOW = (
     "and regrouped onto eight class sheets (Medical College GOI/GOB, Model Hospital, MCH, "
     "SDH, Other Major, Ayurvedic College, Sadar Hospital). Each source field stays on its "
     "own column (project, location, AA, agency, agreement amount, agreement date, start, "
-    "completion, physical %, current status). Progress % / amount spent / status / remarks "
-    "come from the latest Project Progression on or before the selected as-on date, over "
-    "Project metadata."
+    "completion, physical %, current status). Identity comes from Project master; "
+    "AA / agreement / progress / expenditure come from the latest lifecycle tables "
+    "(Administrative Approval, Project Agreements, Physical Progress, Milestones) "
+    "on or before the selected as-on date."
 )
 
 R1_SIGNIFICANCE = (
@@ -108,83 +108,10 @@ def _data_style(cell):
     cell.font = Font(size=9)
 
 
-def _progress_view(obj):
-    if obj is None:
-        return None
-    if isinstance(obj, ProjectProgression):
-        return SimpleNamespace(
-            physical_pct=obj.physical_pct,
-            financial_pct=obj.financial_pct,
-            current_status_text=obj.status_text or "",
-            remarks_text=obj.comments or "",
-            status=obj.status or "",
-            amount_spent_rupees=obj.amount_spent_rupees,
-            amount_spent_raw=obj.amount_spent_raw or "",
-        )
-    return SimpleNamespace(
-        physical_pct=obj.physical_pct,
-        financial_pct=obj.financial_pct,
-        current_status_text=obj.current_status_text or "",
-        remarks_text=obj.remarks_text or "",
-        status=obj.status or "",
-        amount_spent_rupees=None,
-        amount_spent_raw="",
-    )
-
-
-def _latest_progress_map(as_on_date=None):
-    views = {}
-    prog_qs = ProjectProgression.objects.all()
-    if as_on_date:
-        prog_qs = prog_qs.filter(report_date__lte=as_on_date)
-    for row in prog_qs.order_by("project_id", "-report_date", "-id"):
-        views.setdefault(row.project_id, _progress_view(row))
-    snap_qs = ProgressSnapshot.objects.all()
-    if as_on_date:
-        snap_qs = snap_qs.filter(as_on_date__lte=as_on_date)
-    for snap in snap_qs.order_by("project_id", "-as_on_date", "-id"):
-        views.setdefault(snap.project_id, _progress_view(snap))
-    return views
-
-
-def _row_status(project: Project, progress: dict):
-    view = progress.get(project.id)
-    if view and view.status:
-        return view.status
-    return project.status
-
-
-def _spent_display(view):
-    if not view:
-        return ""
-    if view.amount_spent_rupees is not None:
-        return round(float(view.amount_spent_rupees) / 10_000_000, 4)
-    return view.amount_spent_raw or ""
-
-
-def _pct_display(value):
-    if value is None:
-        return ""
-    number = float(value)
-    if number == int(number):
-        return f"{int(number)}%"
-    return f"{number}%"
-
-
-def _aa_cr(project: Project):
-    if project.aa_amount_rupees is None:
-        return project.aa_amount_raw
-    return round(float(project.aa_amount_rupees) / 10_000_000, 4)
-
-
 def _status_text_from_code(code):
     if not code:
         return ""
     return code.replace("_", " ").title()
-
-
-def _status_text(project: Project):
-    return _status_text_from_code(project.status)
 
 
 def _ui_dt(value):
@@ -192,73 +119,93 @@ def _ui_dt(value):
         return ""
     if timezone.is_naive(value):
         value = timezone.make_aware(value)
-    return timezone.localtime(value).strftime("%Y-%m-%d %H:%M")
+    return timezone.localtime(value).strftime("%d/%m/%Y %H:%M")
 
 
 def _preview_columns(base):
     return [{"key": key, "label": label} for key, label in [*base, *UI_DATE_COLUMNS]]
 
 
+def _ordered_preview_columns(code, base):
+    from .column_layouts import ordered_column_dicts
+
+    return ordered_column_dicts(code, _preview_columns(base))
+
+
+def _ordered_excel_columns(code, base):
+    from .column_layouts import ordered_column_pairs
+
+    return _excel_columns(ordered_column_pairs(code, list(base)))
+
+
 def _excel_columns(base):
     return [(key, label) for key, label in base if key != "sl_no"]
 
 
-def _ui_dates(project: Project):
+def _ui_dates(row):
     return {
-        "created_date": _ui_dt(project.created_date),
-        "updated_date": _ui_dt(project.updated_date),
+        "created_date": _ui_dt(row.created_date),
+        "updated_date": _ui_dt(row.updated_date),
     }
 
 
-def _r1_row(
-    project: Project, sl_no: int, progress: dict, sheet_code: str, sheet_name: str
-):
-    contract = next((c for c in project.contracts.all() if c.is_active), None)
-    view = progress.get(project.id)
-    aa = _aa_cr(project)
+def _spent_cr(value):
+    if value is None:
+        return ""
+    return round(float(value) / 10_000_000, 4)
+
+
+def _r1_row(row, sl_no: int, sheet_code: str, sheet_name: str):
+    from .master_grid import _amount
+    from .views import _fmt_pct, _iso_date, _status_label
+
     return {
-        "id": project.id,
+        "id": row.pk,
         "sheet_code": sheet_code,
         "sheet_name": sheet_name,
         "sl_no": sl_no,
-        "district": project.district.name_en if project.district else "",
-        "project_name": project.project_name,
-        "location": project.location_text or "",
-        "aa_amount": "" if aa is None else aa,
-        "agency": contract.agency.name if contract and contract.agency else "",
-        "agreement_amount": contract.agreement_amount_raw if contract else "",
-        "agreement_date": contract.agreement_date_raw if contract else "",
-        "start_date": contract.start_date_raw if contract else "",
-        "completion_date": contract.scheduled_completion_raw if contract else "",
-        "physical_pct": _pct_display(view.physical_pct) if view else "",
-        "current_status": view.current_status_text if view else "",
-        "financial_expenses": _spent_display(view),
-        "status": _status_text_from_code(_row_status(project, progress)),
-        "remarks": view.remarks_text if view else "",
-        **_ui_dates(project),
+        "district": row.district.name_en if row.district else "",
+        "project_name": row.project_name,
+        "location": row.location_text or "",
+        "aa_amount": _amount(getattr(row, "aa_amount", None)),
+        "agency": getattr(row, "agency_name", None) or "",
+        "agreement_amount": _amount(getattr(row, "agreement_amount", None)),
+        "agreement_date": _iso_date(getattr(row, "agreement_date", None)),
+        "start_date": _iso_date(getattr(row, "start_date", None)),
+        "completion_date": _iso_date(getattr(row, "completion_date", None)),
+        "physical_pct": _fmt_pct(getattr(row, "latest_physical", None)),
+        "current_status": getattr(row, "latest_physical_remarks", None)
+        or getattr(row, "latest_work", None)
+        or "",
+        "financial_expenses": _spent_cr(getattr(row, "latest_expenditure", None)),
+        "status": _status_label(row.status) or _status_text_from_code(row.status),
+        "remarks": getattr(row, "latest_physical_update", None) or "",
+        **_ui_dates(row),
     }
 
 
-def _r1_class_projects(class_code):
+def _r1_class_projects(class_code, request=None, as_on_date=None):
+    from .master_grid import master_report_qs
+
     return list(
-        Project.objects.filter(major_project_class=class_code)
-        .select_related("district", "scheme")
-        .prefetch_related("contracts")
-        .order_by("district__name_en", "id")
+        master_report_qs(
+            request,
+            as_on_date=as_on_date,
+            extra_filter=Q(major_project_class=class_code),
+        )
     )
 
 
-def build_r1_preview(as_on_date=None):
-    progress = _latest_progress_map(as_on_date)
+def build_r1_preview(as_on_date=None, request=None):
     sheets = []
     rows = []
     for class_code, sheet_name in R1_SHEETS:
-        projects = _r1_class_projects(class_code)
+        projects = _r1_class_projects(class_code, request, as_on_date)
         completed = sum(
-            1 for p in projects if _row_status(p, progress) in COMPLETED_STATUSES
+            1 for project in projects if (project.status or "") in COMPLETED_STATUSES
         )
         sheet_rows = [
-            _r1_row(project, i, progress, class_code, sheet_name)
+            _r1_row(project, i, class_code, sheet_name)
             for i, project in enumerate(projects, 1)
         ]
         rows.extend(sheet_rows)
@@ -276,7 +223,7 @@ def build_r1_preview(as_on_date=None):
         "name": "Major projects",
         "how": R1_HOW,
         "significance": R1_SIGNIFICANCE,
-        "columns": _preview_columns(R1_COLUMNS),
+        "columns": _ordered_preview_columns("R1", R1_COLUMNS),
         "sheets": sheets,
         "rows": rows,
         "total": len(rows),
@@ -286,7 +233,7 @@ def build_r1_preview(as_on_date=None):
 
 def generate_r1(as_on_date, user=None) -> ReportRun:
     pack = build_r1_preview(as_on_date)
-    excel_cols = _excel_columns(R1_COLUMNS)
+    excel_cols = _ordered_excel_columns("R1", R1_COLUMNS)
     wb = Workbook()
     wb.remove(wb.active)
     by_sheet = {}
@@ -353,9 +300,9 @@ SCHEME_EXTRACTS = {
         "name": "PM-ABHIM",
         "schemes": ["PM-ABHIM"],
         "how": (
-            "Derived from Project metadata by keeping projects whose source of fund is PM-ABHIM. "
+            "Derived from Project master by keeping projects whose source of fund is PM-ABHIM. "
             "Columns are reshaped to the SHS funder layout (project, village, block, district, "
-            "scheme, AA, agreement, physical %, status, expected completion). Edit Project metadata "
+            "scheme, AA, agreement, physical %, status, expected completion). Edit Project master "
             "to change this extract."
         ),
         "significance": (
@@ -367,7 +314,7 @@ SCHEME_EXTRACTS = {
         "name": "XV-FC",
         "schemes": ["XV-FC"],
         "how": (
-            "Derived from Project metadata by keeping projects whose source of fund is XV-FC / "
+            "Derived from Project master by keeping projects whose source of fund is XV-FC / "
             "15th Finance Commission. Same SHS column layout as the other funder extracts."
         ),
         "significance": (
@@ -379,7 +326,7 @@ SCHEME_EXTRACTS = {
         "name": "7-Nishchay Yojna",
         "schemes": ["7-NISHCHAY"],
         "how": (
-            "Derived from Project metadata by keeping 7-Nishchay Yojna projects, plus nursing "
+            "Derived from Project master by keeping 7-Nishchay Yojna projects, plus nursing "
             "college facilities that sit on that programme even when the scheme tag differs. "
         ),
         "significance": (
@@ -390,7 +337,7 @@ SCHEME_EXTRACTS = {
         "name": "NHM Project",
         "schemes": ["NHM"],
         "how": (
-            "Derived from Project metadata by keeping projects whose source of fund is NHM. "
+            "Derived from Project master by keeping projects whose source of fund is NHM. "
         ),
         "significance": (""),
     },
@@ -398,7 +345,7 @@ SCHEME_EXTRACTS = {
         "name": "Agriculture Department",
         "schemes": ["AGRI-DEPT"],
         "how": (
-            "Derived from Project metadata by keeping Agriculture Department projects "
+            "Derived from Project master by keeping Agriculture Department projects "
             "(sub-divisional agriculture offices and related boundary walls). "
             "Matches R6 - Agriculture Department.xlsx."
         ),
@@ -411,7 +358,7 @@ SCHEME_EXTRACTS = {
         "schemes": [],
         "facility_types": ["DRUG_WAREHOUSE"],
         "how": (
-            "Derived from Project metadata by keeping district and regional drug-warehouse facilities. "
+            "Derived from Project master by keeping district and regional drug-warehouse facilities. "
             "Matches R7 - Drug ware House.xlsx."
         ),
         "significance": ("Drug-warehouse construction pack for departmental review."),
@@ -422,7 +369,7 @@ SCHEME_EXTRACTS = {
         "facility_types": ["DRUG_CONTROL_OFFICE"],
         "name_contains": ["drug control"],
         "how": (
-            "Derived from Project metadata by keeping drug-control office facilities, including "
+            "Derived from Project master by keeping drug-control office facilities, including "
             "offices built inside hospitals or warehouses. Matches R8 - Drug control office.xlsx."
         ),
         "significance": (
@@ -435,7 +382,7 @@ SCHEME_EXTRACTS = {
         "facility_types": ["HWC"],
         "name_excludes": ["pre-fab", "prefab", "pre fab"],
         "how": (
-            "Derived from Project metadata by keeping Health & Wellness Centres that are not "
+            "Derived from Project master by keeping Health & Wellness Centres that are not "
             "pre-fabricated. Matches R9 - 1318/1335 & 1284 Conventional HWC.xlsx."
         ),
         "significance": (
@@ -446,7 +393,7 @@ SCHEME_EXTRACTS = {
         "name": "Health Dept Projects",
         "schemes": ["HEALTH-DEPT"],
         "how": (
-            "Derived from Project metadata by keeping projects whose source of fund is Health Department. "
+            "Derived from Project master by keeping projects whose source of fund is Health Department. "
             "Matches R10 - Progress Report of Health Dept Projects.xlsx."
         ),
         "significance": (
@@ -457,7 +404,7 @@ SCHEME_EXTRACTS = {
         "name": "SHS Projects",
         "schemes": ["SHS"],
         "how": (
-            "Derived from Project metadata by keeping State Health Society projects. "
+            "Derived from Project master by keeping State Health Society projects. "
             "Matches R11 - SHS PROJECTS TILL DATE.xlsx."
         ),
         "significance": (
@@ -470,7 +417,7 @@ SCHEME_EXTRACTS = {
         "facility_types": ["CHC", "APHC", "HWC"],
         "statuses": ["IN_PROGRESS", "NOT_STARTED"],
         "how": (
-            "Derived from Project metadata by keeping CHC, APHC and HWC projects that are in progress "
+            "Derived from Project master by keeping CHC, APHC and HWC projects that are in progress "
             "or not started. Matches R12 - Vidhan Sabha (WIP_NS) projects.xlsx."
         ),
         "significance": (
@@ -482,7 +429,7 @@ SCHEME_EXTRACTS = {
         "schemes": ["AYUSH"],
         "facility_types": ["AYUSH_COLLEGE"],
         "how": (
-            "Derived from Project metadata by keeping Ayush-funded projects and Ayurvedic / Homeopathic "
+            "Derived from Project master by keeping Ayush-funded projects and Ayurvedic / Homeopathic "
             "colleges. Matches R13 - Ayush.xlsx."
         ),
         "significance": (
@@ -492,7 +439,9 @@ SCHEME_EXTRACTS = {
 }
 
 
-def _scheme_queryset(code: str, spec: dict):
+def _scheme_queryset(code: str, spec: dict, request=None, as_on_date=None):
+    from .master_grid import master_report_qs
+
     schemes = spec.get("schemes") or []
     facilities = spec.get("facility_types") or []
     query = Q()
@@ -504,57 +453,52 @@ def _scheme_queryset(code: str, spec: dict):
         query |= Q(project_name__icontains=needle)
     if code == "R4":
         query |= Q(facility_type__code="NURSING_COLLEGE")
-    qs = Project.objects.all()
     if query:
-        qs = qs.filter(query).distinct()
+        extra_filter = query
     else:
-        qs = qs.none()
+        extra_filter = Q(pk__in=[])
+    qs = master_report_qs(request, as_on_date=as_on_date, extra_filter=extra_filter)
     for needle in spec.get("name_excludes") or []:
         qs = qs.exclude(project_name__icontains=needle)
     statuses = spec.get("statuses") or []
     if statuses:
         qs = qs.filter(status__in=statuses)
-    return (
-        qs.select_related("district", "block", "scheme", "facility_type")
-        .prefetch_related("contracts")
-        .order_by("district__name_en", "id")
-    )
+    return qs
 
 
-def _scheme_row(project: Project, sl_no: int, progress: dict):
-    contract = next((c for c in project.contracts.all() if c.is_active), None)
-    view = progress.get(project.id)
-    district = project.district.name_en if project.district else "Unassigned"
-    physical = ""
-    if view and view.physical_pct is not None:
-        physical = f"{view.physical_pct}%"
-    return {
-        "id": project.id,
-        "sheet_code": district,
-        "sheet_name": district,
-        "sl_no": sl_no,
-        "project_name": project.project_name,
-        "village": project.location_text,
-        "block": project.block.name_en if project.block else "",
-        "district": "" if district == "Unassigned" else district,
-        "scheme": project.scheme.code if project.scheme else "",
-        "aa_amount": project.aa_amount_raw or (_aa_cr(project) or ""),
-        "dpr_amount": "",
-        "agreement_amount": contract.agreement_amount_raw if contract else "",
-        "physical_pct": physical,
-        "current_status": view.current_status_text if view else "",
-        "expected_completion": project.expected_completion_raw,
-        "remarks": view.remarks_text if view else "",
-        "status_code": _row_status(project, progress),
-        **_ui_dates(project),
-    }
+def _scheme_row(row, sl_no: int):
+        from .master_grid import _amount
+        from .views import _fmt_pct, _iso_date
+
+        district = row.district.name_en if row.district else "Unassigned"
+        return {
+            "id": row.pk,
+            "sheet_code": district,
+            "sheet_name": district,
+            "sl_no": sl_no,
+            "project_name": row.project_name,
+            "village": row.location_text or "",
+            "block": row.block.name_en if row.block else "",
+            "district": "" if district == "Unassigned" else district,
+            "scheme": row.scheme.code if row.scheme else "",
+            "aa_amount": _amount(getattr(row, "aa_amount", None)),
+            "dpr_amount": _amount(getattr(row, "dpr_amount", None)),
+            "agreement_amount": _amount(getattr(row, "agreement_amount", None)),
+            "physical_pct": _fmt_pct(getattr(row, "latest_physical", None)),
+            "current_status": getattr(row, "latest_physical_remarks", None)
+            or getattr(row, "latest_work", None)
+            or "",
+            "expected_completion": _iso_date(getattr(row, "expected_completion", None)),
+            "remarks": getattr(row, "latest_physical_update", None) or "",
+            "status_code": row.status or "",
+            **_ui_dates(row),
+        }
 
 
-def build_scheme_preview(code: str, as_on_date=None):
+def build_scheme_preview(code: str, as_on_date=None, request=None):
     spec = SCHEME_EXTRACTS[code]
-    progress = _latest_progress_map(as_on_date)
-    projects = list(_scheme_queryset(code, spec))
-    rows = [_scheme_row(project, i, progress) for i, project in enumerate(projects, 1)]
+    projects = list(_scheme_queryset(code, spec, request, as_on_date))
+    rows = [_scheme_row(project, i) for i, project in enumerate(projects, 1)]
     grouped: dict[str, list] = {}
     for row in rows:
         grouped.setdefault(row["sheet_code"], []).append(row)
@@ -579,7 +523,7 @@ def build_scheme_preview(code: str, as_on_date=None):
         "how": spec["how"],
         "significance": spec["significance"],
         "sheet_axis": "district",
-        "columns": _preview_columns(SCHEME_COLUMNS),
+        "columns": _ordered_preview_columns(code, SCHEME_COLUMNS),
         "sheets": sheets,
         "rows": rows,
         "total": len(rows),
@@ -588,11 +532,11 @@ def build_scheme_preview(code: str, as_on_date=None):
 
 def generate_scheme_extract(code: str, as_on_date, user=None) -> ReportRun:
     pack = build_scheme_preview(code, as_on_date)
-    excel_cols = _excel_columns(SCHEME_COLUMNS)
+    excel_cols = _ordered_excel_columns(code, SCHEME_COLUMNS)
     wb = Workbook()
     ws = wb.active
     ws.title = code
-    ws["A1"] = f"{code} extract from Project metadata"
+    ws["A1"] = f"{code} extract from Project master"
     ws["A1"].font = Font(bold=True, size=14)
     for col, (_key, label) in enumerate(excel_cols, 1):
         cell = ws.cell(2, col, label)
@@ -608,16 +552,16 @@ def generate_scheme_extract(code: str, as_on_date, user=None) -> ReportRun:
     return _save_run(code, as_on_date, user, wb, pack["total"])
 
 
-def build_report_preview(code: str, as_on_date=None):
+def build_report_preview(code: str, as_on_date=None, request=None):
     code = (code or "").upper()
     if code == "R1":
-        return build_r1_preview(as_on_date)
+        return build_r1_preview(as_on_date, request)
     if code in {"ABS", "ABSTRACT", "R14"}:
         from .abstract import build_abstract_preview
 
-        return build_abstract_preview(as_on_date)
+        return build_abstract_preview(as_on_date, request)
     if code in SCHEME_EXTRACTS:
-        return build_scheme_preview(code, as_on_date)
+        return build_scheme_preview(code, as_on_date, request)
     raise ValueError(f"Unknown report code {code}")
 
 

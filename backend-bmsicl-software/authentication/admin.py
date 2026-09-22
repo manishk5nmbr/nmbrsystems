@@ -4,7 +4,7 @@ from django.utils.translation import gettext_lazy as _
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 from django.contrib.auth.models import Group
-from .models import User
+from .models import User, UserAccess
 
 
 # Custom form for editing existing users
@@ -128,6 +128,12 @@ class GroupAdmin(admin.ModelAdmin):
     """Custom admin for Groups"""
     list_display = ["name"]
     search_fields = ["name"]
+
+@admin.register(UserAccess)
+class UserAccessAdmin(admin.ModelAdmin):
+    list_display = ["user", "can_add", "can_edit", "can_delete", "all_districts"]
+    filter_horizontal = ["districts"]
+
 
 admin.site.site_header = "BMSICL Administration"
 admin.site.site_title = "BMSICL"

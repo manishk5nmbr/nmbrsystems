@@ -87,7 +87,7 @@
       <ul class="rank-list">
         @for (row of data()!.districts; track row.name) {
           <li>
-            <a [routerLink]="['/reports/districts']" [queryParams]="{ district: row.name }">
+            <a [routerLink]="['/reports/register']" [queryParams]="{ district: row.name }">
               <div class="rank-list__row">
                 <strong>{{ row.name }}</strong>
                 <span>{{ row.projects }}</span>

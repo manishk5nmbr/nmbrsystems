@@ -8,19 +8,30 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from django.core.files.base import ContentFile
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
+
+from core_app.view_helpers import parse_date_value
 
 from .activity import record_activity
 from .classify import classify_facility
-from .models import (ActivityEvent, ActivitySource, Agency, AmountUnit, Block,
-                     Constituency, Contract, District, FacilityType,
+from .models import (DEFAULT_AGENCY_TYPES, DEFAULT_CONSULTANT_TYPES,
+                     DEFAULT_COUNTRY_CODE, ActivityEvent, ActivitySource,
+                     Agency, AgencyStatus, AgencyStatusEvent, AgencyType,
+                     AmountUnit, Block, Constituency, ConsultantMaster,
+                     ConsultantType, Contract, Country, District, FacilityType,
                      FinancialForecast, FinancialReport, ImportBatch,
-                     ImportBatchStatus, ImportIssue, IssueSeverity,
-                     ProgressSnapshot, Project, ProjectProgression, Scheme)
+                     ImportBatchStatus, ImportIssue, IssueCategory, IssueSeverity,
+                     AdministrativeApproval, AdministrativeRevision,
+                     FinancialProgress, Panchayat, PhysicalProgress,
+                     ProgressSnapshot, Project, ProjectBill, ProjectIssue,
+                     ProjectProgression, Scheme, SupplementaryDetail,
+                     TechnicalRevision, TenderDetail, Subdivision)
 from .official_geo import district_key, suggest_block, suggest_constituency
-from .parser import ParsedRow, parse_date, parse_district_wise, parse_month, slug
-from .seeds import DISTRICTS, FACILITY_TYPES, SCHEMES
+from .parser import (ParsedMonthlyFundRequirement, ParsedRow, parse_date,
+                     parse_district_wise, parse_month, parse_number, slug)
+from .seeds import COUNTRIES, DISTRICTS, FACILITY_TYPES, SCHEMES
 
 OFFICIAL_DISTRICT_KEYS = {name.casefold() for name, _, _ in DISTRICTS}
 
@@ -33,8 +44,14 @@ PROJECT_UPDATE_FIELDS = [
     "scheme",
     "district",
     "constituency",
+    "subdivision",
     "block",
+    "panchayat",
+    "ward_no",
     "location_text",
+    "gps_location",
+    "latitude",
+    "longitude",
     "project_name",
     "major_project_class",
     "aa_amount_rupees",
@@ -70,6 +87,7 @@ CONTRACT_UPDATE_FIELDS = [
     "agency",
     "agency_notes",
     "agreement_amount_raw",
+    "agreement_amount_rupees",
     "agreement_amount_comments",
     "revised_amount_rupees",
     "revised_amount_raw",
@@ -77,7 +95,9 @@ CONTRACT_UPDATE_FIELDS = [
     "work_order_date_raw",
     "is_package",
     "start_date_raw",
+    "start_date",
     "scheduled_completion_raw",
+    "scheduled_completion_date",
     "updated_date",
 ]
 SNAPSHOT_UPDATE_FIELDS = [
@@ -98,6 +118,7 @@ PROGRESSION_UPDATE_FIELDS = [
     "status",
     "status_text",
     "comments",
+    "amount_spent_rupees",
     "updated_date",
 ]
 FINANCE_REPORT_UPDATE_FIELDS = [
@@ -132,6 +153,15 @@ BATCH_PROGRESS_FIELDS = [
 
 
 def seed_reference_data() -> dict:
+    for code, name in COUNTRIES:
+        active = code == DEFAULT_COUNTRY_CODE
+        obj, created = Country.objects.get_or_create(
+            code=code, defaults={"name": name, "is_active": active}
+        )
+        if not created and obj.is_active != active:
+            obj.is_active = active
+            obj.save(update_fields=["is_active"])
+
     gaya = District.objects.filter(name_en__iexact="Gaya").first()
     gaya_ji = District.objects.filter(name_en__iexact="Gaya Ji").first()
     if gaya and not gaya_ji:
@@ -160,10 +190,399 @@ def seed_reference_data() -> dict:
                 "name_aliases": aliases,
             },
         )
+    seed_agency_types()
+    seed_consultant_types()
     return {
+        "countries": Country.objects.count(),
         "districts": District.objects.count(),
         "schemes": Scheme.objects.count(),
+        "agency_types": AgencyType.objects.count(),
+        "consultant_types": ConsultantType.objects.count(),
     }
+
+
+def seed_agency_types() -> int:
+    for order, (code, name) in enumerate(DEFAULT_AGENCY_TYPES, start=1):
+        AgencyType.objects.get_or_create(
+            code=code,
+            defaults={"name": name, "sort_order": order, "is_active": True},
+        )
+    return AgencyType.objects.count()
+
+
+def seed_consultant_types() -> int:
+    for name in DEFAULT_CONSULTANT_TYPES:
+        ConsultantType.objects.get_or_create(name=name, defaults={"is_active": True})
+    return ConsultantType.objects.count()
+
+
+def default_country() -> Country | None:
+    return Country.objects.filter(code=DEFAULT_COUNTRY_CODE).first()
+
+
+def resolve_country(raw: str) -> Country | None:
+    """Match a country by code or name, falling back to the default (IN)."""
+    text = re.sub(r"\s+", " ", (raw or "").strip())
+    if not text:
+        return default_country()
+    hit = Country.objects.filter(code__iexact=text).first()
+    if hit:
+        return hit
+    return Country.objects.filter(name__iexact=text).first() or default_country()
+
+
+AGENCY_TEXT_FIELDS = (
+    "registration_number",
+    "contact_no1",
+    "contact_no2",
+    "email_id",
+    "address",
+    "city",
+    "state",
+    "pin_code",
+    "cin_no",
+    "pan_no",
+    "gst_no",
+    "aadhar_no",
+)
+AGENCY_UPPER_FIELDS = frozenset({"cin_no", "pan_no", "gst_no"})
+AGENCY_DIGIT_FIELDS = frozenset({"pin_code", "aadhar_no"})
+AGENCY_UNIQUE_FIELDS = (
+    ("registration_number", "Registration number"),
+    ("cin_no", "CIN"),
+    ("pan_no", "PAN"),
+    ("gst_no", "GST"),
+    ("aadhar_no", "Aadhaar"),
+)
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+PIN_RE = re.compile(r"^[1-9][0-9]{5}$")
+PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+GST_RE = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
+CIN_RE = re.compile(r"^[UL][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$")
+AADHAAR_RE = re.compile(r"^[2-9][0-9]{11}$")
+
+
+class AgencyProfileError(ValueError):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def normalize_agency_text(field: str, raw) -> str:
+    text = str(raw or "").strip()
+    if field == "email_id":
+        return text.lower()
+    if field in AGENCY_DIGIT_FIELDS:
+        return re.sub(r"\D", "", text)
+    if field in AGENCY_UPPER_FIELDS:
+        return re.sub(r"\s+", "", text).upper()
+    if field == "registration_number":
+        return re.sub(r"\s+", " ", text)
+    return text
+
+
+def validate_agency_profile(body: dict, *, exclude_id=None) -> None:
+    values = {
+        field: normalize_agency_text(field, body.get(field))
+        for field in AGENCY_TEXT_FIELDS
+        if field in body
+    }
+    email = values.get("email_id", "")
+    if email and not EMAIL_RE.match(email):
+        raise AgencyProfileError("Enter a valid email id")
+    pin = values.get("pin_code", "")
+    if pin and not PIN_RE.match(pin):
+        raise AgencyProfileError("PIN code must be 6 digits")
+    cin = values.get("cin_no", "")
+    if cin and not CIN_RE.match(cin):
+        raise AgencyProfileError("Enter a valid CIN")
+    pan = values.get("pan_no", "")
+    if pan and not PAN_RE.match(pan):
+        raise AgencyProfileError("Enter a valid PAN")
+    gst = values.get("gst_no", "")
+    if gst and not GST_RE.match(gst):
+        raise AgencyProfileError("Enter a valid GST number")
+    aadhaar = values.get("aadhar_no", "")
+    if aadhaar and not AADHAAR_RE.match(aadhaar):
+        raise AgencyProfileError("Enter a valid 12-digit Aadhaar number")
+
+    for field, label in AGENCY_UNIQUE_FIELDS:
+        value = values.get(field, "")
+        if not value:
+            continue
+        lookup = {f"{field}__iexact": value}
+        qs = Agency.objects.filter(**lookup)
+        if exclude_id:
+            qs = qs.exclude(pk=exclude_id)
+        if qs.exists():
+            raise AgencyProfileError(f"That {label} is already in use", 409)
+    body.update(values)
+
+
+AGENCY_DATE_FIELDS = (
+    "registration_valid_from",
+    "registration_valid_to",
+    "status_effected_from",
+    "status_effected_to",
+)
+AGENCY_STATUS_ALIASES = {
+    "ACTIVE": AgencyStatus.ACTIVE,
+    "DEBARRED": AgencyStatus.DEBARRED,
+    "DE-BARRED": AgencyStatus.DEBARRED,
+    "DE BARRED": AgencyStatus.DEBARRED,
+    "BLACKLISTED": AgencyStatus.BLACKLISTED,
+    "BLACK LISTED": AgencyStatus.BLACKLISTED,
+}
+
+
+def parse_agency_status(raw) -> str | None:
+    text = re.sub(r"[\s_]+", " ", str(raw or "").strip()).upper()
+    if not text:
+        return None
+    if text in AGENCY_STATUS_ALIASES:
+        return AGENCY_STATUS_ALIASES[text]
+    folded = text.replace("-", "").replace(" ", "")
+    for key, value in AGENCY_STATUS_ALIASES.items():
+        if key.replace("-", "").replace(" ", "") == folded:
+            return value
+    return None
+
+
+def lookup_country(body: dict) -> Country | None:
+    country_id = body.get("country_id")
+    if country_id not in (None, ""):
+        try:
+            return Country.objects.filter(pk=int(country_id)).first()
+        except (TypeError, ValueError):
+            return None
+    raw = body.get("country_code") or body.get("country") or ""
+    if not str(raw).strip():
+        return None
+    return resolve_country(str(raw))
+
+
+def lookup_agency_type(
+    body: dict, *, current: AgencyType | None = None
+) -> AgencyType | None:
+    obj = None
+    if any(key in body for key in ("company_type_id", "companyType")):
+        raw = body.get("company_type_id", body.get("companyType"))
+        if raw in (None, ""):
+            return None
+        try:
+            obj = AgencyType.objects.filter(pk=int(raw)).first()
+        except (TypeError, ValueError):
+            obj = None
+        if not obj:
+            raise AgencyProfileError("Choose a valid company type")
+    else:
+        raw = str(body.get("company_type") or "").strip()
+        if not raw:
+            return None
+        obj = AgencyType.objects.filter(
+            Q(name__iexact=raw) | Q(code__iexact=raw)
+        ).first()
+        if not obj:
+            raise AgencyProfileError("Choose a valid company type")
+    if not obj.is_active and (current is None or obj.pk != current.pk):
+        raise AgencyProfileError("Choose an active company type")
+    return obj
+
+
+def apply_agency_profile(
+    agency: Agency, body: dict, *, user=None
+) -> AgencyStatusEvent | None:
+    """Write profile fields, sync the Active window, and record a status event.
+
+    Status-history fields (order_no, order_date, remarks) are optional. An event
+    is written only when current_status actually changes, or when a new agency
+    is created already de-barred or blacklisted.
+    """
+    creating = agency.pk is None
+    previous_status = "" if creating else (agency.current_status or "")
+    validate_agency_profile(body, exclude_id=None if creating else agency.pk)
+
+    name = re.sub(r"\s+", " ", str(body.get("name") or agency.name or "").strip())[:255]
+    if name:
+        agency.name = name
+    for field in AGENCY_TEXT_FIELDS:
+        if field in body:
+            setattr(agency, field, str(body.get(field) or "").strip())
+    for field in AGENCY_DATE_FIELDS:
+        if field in body:
+            setattr(agency, field, parse_date_value(body.get(field)))
+    if "is_jv" in body:
+        raw = body.get("is_jv")
+        agency.is_jv = (
+            str(raw).lower() in {"1", "true", "yes", "on"} if raw is not None else False
+        )
+    if any(key in body for key in ("country_id", "country_code", "country")):
+        agency.country = lookup_country(body) or default_country()
+    elif creating and agency.country_id is None:
+        agency.country = default_country()
+    if any(key in body for key in ("company_type_id", "company_type", "companyType")):
+        agency.company_type = lookup_agency_type(body, current=agency.company_type)
+
+    next_status = parse_agency_status(body.get("current_status"))
+    if next_status:
+        agency.current_status = next_status
+    elif creating:
+        agency.current_status = AgencyStatus.ACTIVE
+
+    agency.sync_status_dates()
+    try:
+        agency.save()
+    except IntegrityError as exc:
+        raise AgencyProfileError(
+            "That agency identifier is already in use", 409
+        ) from exc
+
+    changed = previous_status != agency.current_status
+    restricted_create = creating and agency.current_status != AgencyStatus.ACTIVE
+    if not (changed or restricted_create):
+        return None
+    return AgencyStatusEvent.objects.create(
+        agency=agency,
+        from_status=previous_status,
+        to_status=agency.current_status,
+        effected_from=agency.status_effected_from,
+        effected_to=agency.status_effected_to,
+        order_no=str(body.get("order_no") or "").strip()[:120],
+        order_date=parse_date_value(body.get("order_date")),
+        remarks=str(body.get("remarks") or "").strip(),
+        changed_by=user if getattr(user, "is_authenticated", False) else None,
+    )
+
+
+CONSULTANT_TEXT_FIELDS = (
+    "contact_no1",
+    "contact_no2",
+    "city",
+    "state",
+    "pin_code",
+    "cin_no",
+    "pan_no",
+    "gst_no",
+    "aadhar_no",
+)
+CONSULTANT_UNIQUE_FIELDS = (
+    ("cin_no", "CIN"),
+    ("pan_no", "PAN"),
+    ("gst_no", "GST"),
+    ("aadhar_no", "Aadhaar"),
+)
+
+
+class ConsultantProfileError(ValueError):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def lookup_consultant_type(
+    body: dict, *, current: ConsultantType | None = None
+) -> ConsultantType | None:
+    if "consultant_type_id" in body:
+        raw = body.get("consultant_type_id")
+        if raw in (None, ""):
+            return None
+        try:
+            obj = ConsultantType.objects.filter(pk=int(raw)).first()
+        except (TypeError, ValueError):
+            obj = None
+        if not obj:
+            raise ConsultantProfileError("Choose a valid consultant type")
+    else:
+        raw = str(body.get("consultant_type") or "").strip()
+        if not raw:
+            return None
+        obj = ConsultantType.objects.filter(name__iexact=raw).first()
+        if not obj:
+            raise ConsultantProfileError("Choose a valid consultant type")
+    if not obj.is_active and (current is None or obj.pk != current.pk):
+        raise ConsultantProfileError("Choose an active consultant type")
+    return obj
+
+
+def validate_consultant_profile(body: dict, *, exclude_id=None) -> None:
+    values = {
+        field: normalize_agency_text(field, body.get(field))
+        for field in CONSULTANT_TEXT_FIELDS
+        if field in body
+    }
+    pin = values.get("pin_code", "")
+    if pin and not PIN_RE.match(pin):
+        raise ConsultantProfileError("PIN code must be 6 digits")
+    cin = values.get("cin_no", "")
+    if cin and not CIN_RE.match(cin):
+        raise ConsultantProfileError("Enter a valid CIN")
+    pan = values.get("pan_no", "")
+    if pan and not PAN_RE.match(pan):
+        raise ConsultantProfileError("Enter a valid PAN")
+    gst = values.get("gst_no", "")
+    if gst and not GST_RE.match(gst):
+        raise ConsultantProfileError("Enter a valid GST number")
+    aadhaar = values.get("aadhar_no", "")
+    if aadhaar and not AADHAAR_RE.match(aadhaar):
+        raise ConsultantProfileError("Enter a valid 12-digit Aadhaar number")
+    for field, label in CONSULTANT_UNIQUE_FIELDS:
+        value = values.get(field, "")
+        if not value:
+            continue
+        qs = ConsultantMaster.objects.filter(**{f"{field}__iexact": value})
+        if exclude_id:
+            qs = qs.exclude(pk=exclude_id)
+        if qs.exists():
+            raise ConsultantProfileError(f"That {label} is already in use", 409)
+    body.update(values)
+
+
+def apply_consultant_profile(consultant: ConsultantMaster, body: dict, *, user=None):
+    creating = consultant.pk is None
+    validate_consultant_profile(body, exclude_id=None if creating else consultant.pk)
+    name = re.sub(r"\s+", " ", str(body.get("name") or consultant.name or "").strip())[
+        :255
+    ]
+    if not name:
+        raise ConsultantProfileError("Name is required")
+    consultant.name = name
+    for field in CONSULTANT_TEXT_FIELDS:
+        if field in body:
+            setattr(consultant, field, str(body.get(field) or "").strip())
+    if any(key in body for key in ("country_id", "country_code", "country")):
+        consultant.country = lookup_country(body) or default_country()
+    elif creating and consultant.country_id is None:
+        consultant.country = default_country()
+    if (
+        any(key in body for key in ("consultant_type_id", "consultant_type"))
+        or creating
+    ):
+        consultant_type = lookup_consultant_type(
+            body, current=consultant.consultant_type if not creating else None
+        )
+        if consultant_type is None:
+            raise ConsultantProfileError("Consultant type is required")
+        consultant.consultant_type = consultant_type
+    elif not consultant.consultant_type_id:
+        raise ConsultantProfileError("Consultant type is required")
+    if "is_active" in body:
+        raw = body.get("is_active")
+        if isinstance(raw, bool):
+            consultant.is_active = raw
+        else:
+            consultant.is_active = str(raw).lower() in {"1", "true", "yes", "on"}
+    if creating:
+        consultant.created_by = (
+            user if getattr(user, "is_authenticated", False) else None
+        )
+    consultant.updated_by = user if getattr(user, "is_authenticated", False) else None
+    try:
+        consultant.save()
+    except IntegrityError as exc:
+        raise ConsultantProfileError(
+            "That consultant identifier is already in use", 409
+        ) from exc
+    return consultant
 
 
 def _alias_key(value: str) -> str:
@@ -336,15 +755,47 @@ def get_or_create_constituency(
     return obj
 
 
+def get_or_create_subdivision(
+    district: District | None, name: str
+) -> Subdivision | None:
+    name = re.sub(r"\s+", " ", (name or "").strip())
+    if not district or not name:
+        return None
+    hit = Subdivision.objects.filter(district=district, name_en__iexact=name).first()
+    if hit:
+        return hit
+    obj, _ = Subdivision.objects.get_or_create(district=district, name_en=name[:255])
+    return obj
+
+
+def get_or_create_panchayat(district: District | None, name: str) -> Panchayat | None:
+    name = re.sub(r"\s+", " ", (name or "").strip())
+    if not district or not name:
+        return None
+    hit = Panchayat.objects.filter(district=district, name_en__iexact=name).first()
+    if hit:
+        return hit
+    obj, _ = Panchayat.objects.get_or_create(district=district, name_en=name[:255])
+    return obj
+
+
 def retain_geo_names(project: Project, district: District | None) -> None:
     if project.constituency_id and district:
         name = project.constituency.name_en
         if project.constituency.district_id != district.id:
             project.constituency = get_or_create_constituency(district, name)
+    if project.subdivision_id and district:
+        name = project.subdivision.name_en
+        if project.subdivision.district_id != district.id:
+            project.subdivision = get_or_create_subdivision(district, name)
     if project.block_id and district:
         name = project.block.name_en
         if project.block.district_id != district.id:
             project.block = get_or_create_block(district, name)
+    if project.panchayat_id and district:
+        name = project.panchayat.name_en
+        if project.panchayat.district_id != district.id:
+            project.panchayat = get_or_create_panchayat(district, name)
 
 
 def infer_status(text: str) -> str:
@@ -394,9 +845,30 @@ def create_import_batch(
     with path.open("rb") as fh:
         batch.upload.save(filename, ContentFile(fh.read()), save=True)
 
-    issues = []
+    issues = _collect_import_issues(batch, parsed_rows)
+    _store_parsed_rows(batch, parsed_rows, issues)
+    return batch
+
+
+def _collect_import_issues(
+    batch: ImportBatch, parsed_rows: list[ParsedRow]
+) -> list[ImportIssue]:
+    """Build warning rows for unknown masters. Lookups are cached — empty masters
+    after a register clear must not re-query / re-suggest on every Excel row."""
+    district_cache: dict[tuple[str, str], District | None] = {}
+    scheme_cache: dict[str, Scheme | None] = {}
+    agency_cache: dict[str, Agency | None] = {}
+    block_cache: dict[tuple[int | None, str], Block | None] = {}
+    constituency_cache: dict[tuple[int | None, str], Constituency | None] = {}
+    block_suggest_cache: dict[tuple[str, str], str] = {}
+    constituency_suggest_cache: dict[tuple[str, str], str] = {}
+    issues: list[ImportIssue] = []
+
     for row in parsed_rows:
-        district = resolve_district(row.district_raw, row.source_sheet)
+        dkey = ((row.district_raw or "").strip().lower(), row.source_sheet or "")
+        if dkey not in district_cache:
+            district_cache[dkey] = resolve_district(row.district_raw, row.source_sheet)
+        district = district_cache[dkey]
         if district is None:
             name = _district_display_name(row.district_raw, row.source_sheet)
             issues.append(
@@ -411,72 +883,99 @@ def create_import_batch(
                     suggested_value=name,
                 )
             )
-        if row.fund_raw and resolve_scheme(row.fund_raw) is None:
-            issues.append(
-                ImportIssue(
-                    batch=batch,
-                    source_sheet=row.source_sheet,
-                    source_row=row.source_row,
-                    column_name="Source of Fund",
-                    raw_value=row.fund_raw,
-                    issue_type="UNKNOWN_SCHEME",
-                    severity=IssueSeverity.WARN,
-                    suggested_value=_scheme_code(row.fund_raw),
+
+        fund_key = (row.fund_raw or "").strip().lower()
+        if fund_key:
+            if fund_key not in scheme_cache:
+                scheme_cache[fund_key] = resolve_scheme(row.fund_raw)
+            if scheme_cache[fund_key] is None:
+                issues.append(
+                    ImportIssue(
+                        batch=batch,
+                        source_sheet=row.source_sheet,
+                        source_row=row.source_row,
+                        column_name="Source of Fund",
+                        raw_value=row.fund_raw,
+                        issue_type="UNKNOWN_SCHEME",
+                        severity=IssueSeverity.WARN,
+                        suggested_value=_scheme_code(row.fund_raw),
+                    )
                 )
-            )
+
         district_label = (
             district.name_en
             if district
             else _district_display_name(row.district_raw, row.source_sheet)
         )
-        if row.block_raw and (
-            district is None or find_block(district, row.block_raw) is None
-        ):
-            match = suggest_block(district_label, row.block_raw)
-            issues.append(
-                ImportIssue(
-                    batch=batch,
-                    source_sheet=row.source_sheet,
-                    source_row=row.source_row,
-                    column_name="Block",
-                    raw_value=row.block_raw,
-                    issue_type="UNKNOWN_BLOCK",
-                    severity=IssueSeverity.WARN,
-                    suggested_value=match.suggested
-                    or re.sub(r"\s+", " ", row.block_raw.strip()),
+        district_id = district.id if district else None
+
+        block_name = re.sub(r"\s+", " ", (row.block_raw or "").strip())
+        if block_name:
+            bkey = (district_id, block_name.lower())
+            if bkey not in block_cache:
+                block_cache[bkey] = find_block(district, block_name)
+            if block_cache[bkey] is None:
+                skey = (district_label.lower(), block_name.lower())
+                if skey not in block_suggest_cache:
+                    match = suggest_block(district_label, block_name)
+                    block_suggest_cache[skey] = match.suggested or block_name
+                issues.append(
+                    ImportIssue(
+                        batch=batch,
+                        source_sheet=row.source_sheet,
+                        source_row=row.source_row,
+                        column_name="Block",
+                        raw_value=row.block_raw,
+                        issue_type="UNKNOWN_BLOCK",
+                        severity=IssueSeverity.WARN,
+                        suggested_value=block_suggest_cache[skey],
+                    )
                 )
-            )
-        if row.constituency_raw and (
-            district is None
-            or find_constituency(district, row.constituency_raw) is None
-        ):
-            match = suggest_constituency(district_label, row.constituency_raw)
-            issues.append(
-                ImportIssue(
-                    batch=batch,
-                    source_sheet=row.source_sheet,
-                    source_row=row.source_row,
-                    column_name="Vidhan Sabha",
-                    raw_value=row.constituency_raw,
-                    issue_type="UNKNOWN_CONSTITUENCY",
-                    severity=IssueSeverity.WARN,
-                    suggested_value=match.suggested
-                    or re.sub(r"\s+", " ", row.constituency_raw.strip()),
+
+        constituency_name = re.sub(r"\s+", " ", (row.constituency_raw or "").strip())
+        if constituency_name:
+            ckey = (district_id, constituency_name.lower())
+            if ckey not in constituency_cache:
+                constituency_cache[ckey] = find_constituency(district, constituency_name)
+            if constituency_cache[ckey] is None:
+                skey = (district_label.lower(), constituency_name.lower())
+                if skey not in constituency_suggest_cache:
+                    match = suggest_constituency(district_label, constituency_name)
+                    constituency_suggest_cache[skey] = (
+                        match.suggested or constituency_name
+                    )
+                issues.append(
+                    ImportIssue(
+                        batch=batch,
+                        source_sheet=row.source_sheet,
+                        source_row=row.source_row,
+                        column_name="Vidhan Sabha",
+                        raw_value=row.constituency_raw,
+                        issue_type="UNKNOWN_CONSTITUENCY",
+                        severity=IssueSeverity.WARN,
+                        suggested_value=constituency_suggest_cache[skey],
+                    )
                 )
-            )
-        if row.agency_raw and find_agency(row.agency_raw) is None:
-            issues.append(
-                ImportIssue(
-                    batch=batch,
-                    source_sheet=row.source_sheet,
-                    source_row=row.source_row,
-                    column_name="Name of Agency",
-                    raw_value=row.agency_raw,
-                    issue_type="UNKNOWN_AGENCY",
-                    severity=IssueSeverity.WARN,
-                    suggested_value=re.sub(r"\s+", " ", row.agency_raw.strip())[:255],
+
+        agency_name = re.sub(r"\s+", " ", (row.agency_raw or "").strip())[:255]
+        if agency_name:
+            akey = agency_name.lower()
+            if akey not in agency_cache:
+                agency_cache[akey] = find_agency(agency_name)
+            if agency_cache[akey] is None:
+                issues.append(
+                    ImportIssue(
+                        batch=batch,
+                        source_sheet=row.source_sheet,
+                        source_row=row.source_row,
+                        column_name="Name of Agency",
+                        raw_value=row.agency_raw,
+                        issue_type="UNKNOWN_AGENCY",
+                        severity=IssueSeverity.WARN,
+                        suggested_value=agency_name,
+                    )
                 )
-            )
+
         for issue in row.issues:
             issues.append(
                 ImportIssue(
@@ -489,15 +988,14 @@ def create_import_batch(
                     severity=issue.severity,
                 )
             )
-    _store_parsed_rows(batch, parsed_rows, issues)
-    return batch
+    return issues
 
 
 def _store_parsed_rows(
     batch: ImportBatch, parsed_rows: list[ParsedRow], issues: list[ImportIssue]
 ) -> None:
     ImportIssue.objects.bulk_create(issues, batch_size=500)
-    batch.warning_count = batch.issues.count()
+    batch.warning_count = len(issues)
     batch.parsed_rows = [_parsed_row_to_dict(row) for row in parsed_rows]
     batch.row_count = len(parsed_rows)
     batch.save(update_fields=["warning_count", "parsed_rows", "row_count"])
@@ -524,14 +1022,21 @@ def _parsed_row_to_dict(row: ParsedRow) -> dict:
         "source_row": row.source_row,
         "district_raw": row.district_raw,
         "constituency_raw": row.constituency_raw,
+        "subdivision_raw": row.subdivision_raw,
         "block_raw": row.block_raw,
+        "panchayat_raw": row.panchayat_raw,
+        "ward_raw": row.ward_raw,
         "location_raw": row.location_raw,
+        "gps_location_raw": row.gps_location_raw,
+        "latitude_raw": row.latitude_raw,
+        "longitude_raw": row.longitude_raw,
         "project_name": row.project_name,
         "fund_raw": row.fund_raw,
         "aa_raw": row.aa_raw,
         "aa_value": _json_decimal(row.aa_value),
         "agency_raw": row.agency_raw,
         "agreement_raw": row.agreement_raw,
+        "agreement_value": _json_decimal(row.agreement_value),
         "start_raw": row.start_raw,
         "completion_raw": row.completion_raw,
         "physical_pct": _json_decimal(row.physical_pct),
@@ -577,6 +1082,15 @@ def _parsed_row_to_dict(row: ParsedRow) -> dict:
         "fund_requirement_value": _json_decimal(row.fund_requirement_value),
         "fund_required_month_raw": row.fund_required_month_raw,
         "forecast_remarks": row.forecast_remarks,
+        "land_issue_details": row.land_issue_details,
+        "monthly_fund_requirements": [
+            {
+                "month": item.month.isoformat(),
+                "raw_value": item.raw_value,
+                "value": _json_decimal(item.value),
+            }
+            for item in row.monthly_fund_requirements
+        ],
     }
 
 
@@ -586,14 +1100,25 @@ def _parsed_row_from_dict(data: dict) -> ParsedRow:
         source_row=int(data.get("source_row") or 0),
         district_raw=data.get("district_raw") or "",
         constituency_raw=data.get("constituency_raw") or "",
+        subdivision_raw=data.get("subdivision_raw") or "",
         block_raw=data.get("block_raw") or "",
+        panchayat_raw=data.get("panchayat_raw") or "",
+        ward_raw=data.get("ward_raw") or "",
         location_raw=data.get("location_raw") or "",
+        gps_location_raw=data.get("gps_location_raw") or "",
+        latitude_raw=data.get("latitude_raw") or "",
+        longitude_raw=data.get("longitude_raw") or "",
         project_name=data.get("project_name") or "",
         fund_raw=data.get("fund_raw") or "",
         aa_raw=data.get("aa_raw") or "",
         aa_value=_parse_decimal(data.get("aa_value")),
         agency_raw=data.get("agency_raw") or "",
         agreement_raw=data.get("agreement_raw") or "",
+        agreement_value=(
+            _parse_decimal(data.get("agreement_value"))
+            if data.get("agreement_value") not in (None, "")
+            else parse_number(data.get("agreement_raw") or "")[0]
+        ),
         start_raw=data.get("start_raw") or "",
         completion_raw=data.get("completion_raw") or "",
         physical_pct=_parse_decimal(data.get("physical_pct")),
@@ -639,6 +1164,16 @@ def _parsed_row_from_dict(data: dict) -> ParsedRow:
         fund_requirement_value=_parse_decimal(data.get("fund_requirement_value")),
         fund_required_month_raw=data.get("fund_required_month_raw") or "",
         forecast_remarks=data.get("forecast_remarks") or "",
+        land_issue_details=data.get("land_issue_details") or "",
+        monthly_fund_requirements=[
+            ParsedMonthlyFundRequirement(
+                month=parse_month(item.get("month")),
+                raw_value=item.get("raw_value") or "",
+                value=_parse_decimal(item.get("value")),
+            )
+            for item in (data.get("monthly_fund_requirements") or [])
+            if parse_month(item.get("month"))
+        ],
     )
 
 
@@ -707,6 +1242,8 @@ class _LookupCache:
         self.agencies: dict[str, Agency] = {}
         self.blocks: dict[tuple[int, str], Block] = {}
         self.constituencies: dict[tuple[int, str], Constituency] = {}
+        self.subdivisions: dict[tuple[int, str], Subdivision] = {}
+        self.panchayats: dict[tuple[int, str], Panchayat] = {}
         self._projects_loaded = False
         self.by_natural: dict[str, Project] = {}
         self.by_natural_seq: dict[str, list[Project]] = {}
@@ -737,6 +1274,14 @@ class _LookupCache:
             self.constituencies[
                 (constituency.district_id, constituency.name_en.lower())
             ] = constituency
+        for subdivision in Subdivision.objects.all():
+            self.subdivisions[
+                (subdivision.district_id, subdivision.name_en.lower())
+            ] = subdivision
+        for panchayat in Panchayat.objects.all():
+            self.panchayats[(panchayat.district_id, panchayat.name_en.lower())] = (
+                panchayat
+            )
         self._loaded = True
 
     def resolve_district(self, raw: str, sheet_name: str) -> District | None:
@@ -856,6 +1401,36 @@ class _LookupCache:
             return cached
         obj, _ = Constituency.objects.get_or_create(district=district, name_en=name)
         self.constituencies[key] = obj
+        return obj
+
+    def get_or_create_subdivision(
+        self, district: District | None, name: str
+    ) -> Subdivision | None:
+        self.ensure_loaded()
+        name = re.sub(r"\s+", " ", name.strip())
+        if not district or not name:
+            return None
+        key = (district.id, name.lower())
+        cached = self.subdivisions.get(key)
+        if cached:
+            return cached
+        obj, _ = Subdivision.objects.get_or_create(district=district, name_en=name)
+        self.subdivisions[key] = obj
+        return obj
+
+    def get_or_create_panchayat(
+        self, district: District | None, name: str
+    ) -> Panchayat | None:
+        self.ensure_loaded()
+        name = re.sub(r"\s+", " ", name.strip())
+        if not district or not name:
+            return None
+        key = (district.id, name.lower())
+        cached = self.panchayats.get(key)
+        if cached:
+            return cached
+        obj, _ = Panchayat.objects.get_or_create(district=district, name_en=name)
+        self.panchayats[key] = obj
         return obj
 
     def ensure_projects_loaded(self):
@@ -982,6 +1557,167 @@ class _LookupCache:
         self.index_project(project)
 
 
+def _update_or_create_latest(model, project: Project, defaults: dict, **lookup):
+    row = model.objects.filter(project=project, **lookup).order_by("-id").first()
+    if row is None:
+        return model.objects.create(project=project, **lookup, **defaults)
+    for field, value in defaults.items():
+        if field == "created_by":
+            continue
+        setattr(row, field, value)
+    row.save()
+    return row
+
+
+def _sync_import_lifecycle(
+    project: Project, row: ParsedRow, batch: ImportBatch
+) -> None:
+    actor = batch.imported_by
+    if row.aa_value is not None or row.aa_raw:
+        _update_or_create_latest(
+            AdministrativeApproval,
+            project,
+            {
+                "amount": (
+                    row.aa_value * CR_TO_RUPEES
+                    if row.aa_value is not None
+                    else None
+                ),
+                "created_by": actor,
+                "updated_by": actor,
+            },
+        )
+    if row.revised_aa_value is not None or row.revised_aa_raw:
+        _update_or_create_latest(
+            AdministrativeRevision,
+            project,
+            {
+                "revised_amount": (
+                    row.revised_aa_value * CR_TO_RUPEES
+                    if row.revised_aa_value is not None
+                    else None
+                ),
+                "letter_date": parse_date(row.revised_aa_date_raw),
+                "remarks": row.revised_aa_comments,
+                "created_by": actor,
+                "updated_by": actor,
+            },
+        )
+    if row.revised_amount_value is not None or row.revised_amount_raw:
+        _update_or_create_latest(
+            TechnicalRevision,
+            project,
+            {
+                "revised_amount": (
+                    row.revised_amount_value * CR_TO_RUPEES
+                    if row.revised_amount_value is not None
+                    else None
+                ),
+                "created_by": actor,
+                "updated_by": actor,
+            },
+        )
+
+    tender_values = (
+        row.nit_publish_raw,
+        row.tec_completed_raw,
+        row.financial_complete_raw,
+        row.loa_issued_raw,
+    )
+    if any(tender_values):
+        loa_text = (row.loa_issued_raw or "").strip().lower()
+        loa_date = parse_date(row.loa_issued_raw)
+        _update_or_create_latest(
+            TenderDetail,
+            project,
+            {
+                "nit_publish_date": parse_date(row.nit_publish_raw),
+                "technical_evaluation_completed": parse_date(row.tec_completed_raw),
+                "financial_bid_completed": parse_date(row.financial_complete_raw),
+                "loa_issued": (
+                    "Yes"
+                    if loa_date or loa_text in {"yes", "y"}
+                    else ("No" if loa_text in {"no", "n"} else "")
+                ),
+                "loa_issue_date": loa_date,
+                "created_by": actor,
+                "updated_by": actor,
+            },
+        )
+
+    expected_completion = parse_date(row.expected_completion_raw)
+    if expected_completion:
+        _update_or_create_latest(
+            SupplementaryDetail,
+            project,
+            {
+                "expected_completion": expected_completion,
+                "created_by": actor,
+                "updated_by": actor,
+            },
+        )
+
+    if row.physical_pct is not None or row.status_text or row.remarks:
+        _update_or_create_latest(
+            PhysicalProgress,
+            project,
+            {
+                "physical_pct": row.physical_pct,
+                "remarks": row.status_text,
+                "update_remarks": row.remarks,
+                "created_by": actor,
+                "updated_by": actor,
+            },
+            report_date=batch.as_on_date,
+        )
+    if row.financial_pct is not None:
+        _update_or_create_latest(
+            FinancialProgress,
+            project,
+            {
+                "financial_pct": row.financial_pct,
+                "remarks": row.remarks,
+                "created_by": actor,
+                "updated_by": actor,
+            },
+            report_date=batch.as_on_date,
+        )
+
+    bill_date = parse_date(row.bill_submitted_date_raw)
+    if row.bill_amount_hq_value is not None or row.bill_amount_hq_raw or bill_date:
+        _update_or_create_latest(
+            ProjectBill,
+            project,
+            {
+                "amount_submitted_hq": (
+                    row.bill_amount_hq_value * CR_TO_RUPEES
+                    if row.bill_amount_hq_value is not None
+                    else None
+                ),
+                "created_by": actor,
+                "updated_by": actor,
+            },
+            submitted_date=bill_date or batch.as_on_date,
+        )
+
+    if row.land_issue_details:
+        category, _ = IssueCategory.objects.get_or_create(
+            name="Land Issue", defaults={"is_active": True}
+        )
+        _update_or_create_latest(
+            ProjectIssue,
+            project,
+            {
+                "issue_details": row.land_issue_details,
+                "resolution_status": ProjectIssue.ResolutionStatus.OPEN,
+                "created_by": actor,
+                "updated_by": actor,
+            },
+            issue_type=category,
+            reported_on=batch.as_on_date,
+        )
+
+
 def _apply_rows(
     batch: ImportBatch,
     rows: list[ParsedRow],
@@ -1001,14 +1737,27 @@ def _apply_rows(
         constituency = cache.get_or_create_constituency(
             district, row.constituency_raw[:255]
         )
+        subdivision = cache.get_or_create_subdivision(
+            district, row.subdivision_raw[:255]
+        )
+        panchayat = cache.get_or_create_panchayat(district, row.panchayat_raw[:255])
+        # Same district/block/location/name can appear more than once in the
+        # workbook (e.g. multiple UHWC in one Nagar Nigam). Each Excel row is
+        # its own project — collision seq keeps natural_key unique.
         seq = cache.next_collision_seq(natural_key)
         defaults = {
             "facility_type": facility,
             "scheme": scheme,
             "district": district,
             "constituency": constituency,
+            "subdivision": subdivision,
             "block": block,
+            "panchayat": panchayat,
+            "ward_no": row.ward_raw[:255],
             "location_text": row.location_raw[:500],
+            "gps_location": row.gps_location_raw[:255],
+            "latitude": row.latitude_raw[:40],
+            "longitude": row.longitude_raw[:40],
             "project_name": row.project_name[:500],
             "major_project_class": major
             or (facility.major_project_class if facility else ""),
@@ -1153,6 +1902,11 @@ def _apply_rows(
             "agency": agency,
             "agency_notes": row.agency_notes or "",
             "agreement_amount_raw": row.agreement_raw,
+            "agreement_amount_rupees": (
+                row.agreement_value * CR_TO_RUPEES
+                if row.agreement_value is not None
+                else None
+            ),
             "agreement_amount_comments": row.agreement_amount_comments or "",
             "revised_amount_raw": row.revised_amount_raw,
             "revised_amount_rupees": (
@@ -1164,7 +1918,9 @@ def _apply_rows(
             "work_order_date_raw": (row.work_order_date_raw or "")[:255],
             "is_package": "package" in (row.agreement_raw or "").lower(),
             "start_date_raw": row.start_raw[:255],
+            "start_date": parse_date(row.start_raw),
             "scheduled_completion_raw": row.completion_raw[:255],
+            "scheduled_completion_date": parse_date(row.completion_raw),
         }
         contract = contracts_by_pid.get(project.id)
         if contract:
@@ -1221,6 +1977,11 @@ def _apply_rows(
             "status": infer_status(row.status_text),
             "status_text": row.status_text or "",
             "comments": row.remarks or "",
+            "amount_spent_rupees": (
+                row.expenditure_value * CR_TO_RUPEES
+                if row.expenditure_value is not None
+                else None
+            ),
         }
         progression = progressions_by_key.get((project.id, batch.as_on_date))
         if progression:
@@ -1297,12 +2058,8 @@ def _apply_rows(
             or row.forecast_remarks
         )
         if project.id and has_forecast:
-            fund_month = (
-                parse_month(row.fund_required_month_raw) or default_fund_month
-            )
-            exp_month = (
-                parse_month(row.expenditure_as_of_month_raw) or fund_month
-            )
+            fund_month = parse_month(row.fund_required_month_raw) or default_fund_month
+            exp_month = parse_month(row.expenditure_as_of_month_raw) or fund_month
             forecast_fields = {
                 "fund_required_month": fund_month,
                 "fund_requirement_raw": row.fund_requirement_raw or "",
@@ -1321,6 +2078,40 @@ def _apply_rows(
                 "remarks": row.forecast_remarks or "",
             }
             forecast_key = (project.id, fund_month)
+            forecast = forecasts_by_key.get(forecast_key)
+            if forecast:
+                for field, value in forecast_fields.items():
+                    setattr(forecast, field, value)
+                forecast.updated_date = now
+                if forecast_key not in forecast_seen:
+                    forecasts_update.append(forecast)
+                    forecast_seen.add(forecast_key)
+            elif forecast_key not in forecast_seen:
+                created_forecast = FinancialForecast(
+                    project=project,
+                    created_by=batch.imported_by,
+                    **forecast_fields,
+                )
+                forecasts_create.append(created_forecast)
+                forecasts_by_key[forecast_key] = created_forecast
+                forecast_seen.add(forecast_key)
+            else:
+                existing_forecast = forecasts_by_key[forecast_key]
+                for field, value in forecast_fields.items():
+                    setattr(existing_forecast, field, value)
+
+        for monthly in row.monthly_fund_requirements:
+            forecast_key = (project.id, monthly.month)
+            forecast_fields = {
+                "fund_required_month": monthly.month,
+                "fund_requirement_raw": monthly.raw_value,
+                "fund_requirement_rupees": (
+                    monthly.value * CR_TO_RUPEES
+                    if monthly.value is not None
+                    else None
+                ),
+                "remarks": row.forecast_remarks or "",
+            }
             forecast = forecasts_by_key.get(forecast_key)
             if forecast:
                 for field, value in forecast_fields.items():
@@ -1373,6 +2164,18 @@ def _apply_rows(
         FinancialForecast.objects.bulk_update(
             forecasts_update, FINANCE_FORECAST_UPDATE_FIELDS, batch_size=200
         )
+
+    from .master_crud import sync_project_into_master
+    from .projections import sync_import_agreement
+
+    synced_projects = set()
+    for row, natural_key, seq, _defaults, _district in prepared:
+        project = seen[(natural_key, seq)]
+        _sync_import_lifecycle(project, row, batch)
+        if project.id not in synced_projects:
+            sync_import_agreement(project.id)
+            sync_project_into_master(project)
+            synced_projects.add(project.id)
 
     return {
         "created": len(to_create),
@@ -1503,100 +2306,6 @@ def remap_import_batch(batch: ImportBatch, column_map: dict) -> ImportBatch:
         ]
     )
     batch.issues.all().delete()
-    issues = []
-    for row in parsed:
-        district = resolve_district(row.district_raw, row.source_sheet)
-        if district is None:
-            name = _district_display_name(row.district_raw, row.source_sheet)
-            issues.append(
-                ImportIssue(
-                    batch=batch,
-                    source_sheet=row.source_sheet,
-                    source_row=row.source_row,
-                    column_name="District Name",
-                    raw_value=row.district_raw or row.source_sheet,
-                    issue_type="UNKNOWN_DISTRICT_ALIAS",
-                    severity=IssueSeverity.WARN,
-                    suggested_value=name,
-                )
-            )
-        if row.fund_raw and resolve_scheme(row.fund_raw) is None:
-            issues.append(
-                ImportIssue(
-                    batch=batch,
-                    source_sheet=row.source_sheet,
-                    source_row=row.source_row,
-                    column_name="Source of Fund",
-                    raw_value=row.fund_raw,
-                    issue_type="UNKNOWN_SCHEME",
-                    severity=IssueSeverity.WARN,
-                    suggested_value=_scheme_code(row.fund_raw),
-                )
-            )
-        district_label = (
-            district.name_en
-            if district
-            else _district_display_name(row.district_raw, row.source_sheet)
-        )
-        if row.block_raw and (
-            district is None or find_block(district, row.block_raw) is None
-        ):
-            match = suggest_block(district_label, row.block_raw)
-            issues.append(
-                ImportIssue(
-                    batch=batch,
-                    source_sheet=row.source_sheet,
-                    source_row=row.source_row,
-                    column_name="Block",
-                    raw_value=row.block_raw,
-                    issue_type="UNKNOWN_BLOCK",
-                    severity=IssueSeverity.WARN,
-                    suggested_value=match.suggested
-                    or re.sub(r"\s+", " ", row.block_raw.strip()),
-                )
-            )
-        if row.constituency_raw and (
-            district is None
-            or find_constituency(district, row.constituency_raw) is None
-        ):
-            match = suggest_constituency(district_label, row.constituency_raw)
-            issues.append(
-                ImportIssue(
-                    batch=batch,
-                    source_sheet=row.source_sheet,
-                    source_row=row.source_row,
-                    column_name="Vidhan Sabha",
-                    raw_value=row.constituency_raw,
-                    issue_type="UNKNOWN_CONSTITUENCY",
-                    severity=IssueSeverity.WARN,
-                    suggested_value=match.suggested
-                    or re.sub(r"\s+", " ", row.constituency_raw.strip()),
-                )
-            )
-        if row.agency_raw and find_agency(row.agency_raw) is None:
-            issues.append(
-                ImportIssue(
-                    batch=batch,
-                    source_sheet=row.source_sheet,
-                    source_row=row.source_row,
-                    column_name="Name of Agency",
-                    raw_value=row.agency_raw,
-                    issue_type="UNKNOWN_AGENCY",
-                    severity=IssueSeverity.WARN,
-                    suggested_value=re.sub(r"\s+", " ", row.agency_raw.strip())[:255],
-                )
-            )
-        for issue in row.issues:
-            issues.append(
-                ImportIssue(
-                    batch=batch,
-                    source_sheet=row.source_sheet,
-                    source_row=row.source_row,
-                    column_name=issue.column_name,
-                    raw_value=issue.raw_value,
-                    issue_type=issue.issue_type,
-                    severity=issue.severity,
-                )
-            )
+    issues = _collect_import_issues(batch, parsed)
     _store_parsed_rows(batch, parsed, issues)
     return batch

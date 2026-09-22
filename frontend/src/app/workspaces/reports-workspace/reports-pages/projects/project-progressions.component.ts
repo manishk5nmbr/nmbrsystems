@@ -1,18 +1,30 @@
 import { Component, effect, inject, input, output, signal } from '@angular/core';
+import { AsyncPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
 import { Btn } from '../../../../shared/components/btn/btn';
-import { Spinner } from '../../../../shared/components/spinner/spinner';
 import {
+  PhotoCapture,
+  PhotoCaptureResult,
+} from '../../../../shared/components/photo-capture/photo-capture';
+import { openGoogleMapDialog } from '../../../../shared/components/photo-capture/photo-location';
+import { Spinner } from '../../../../shared/components/spinner/spinner';
+import { UploadHint } from '../../../../shared/components/upload-hint/upload-hint';
+import { FileLimitsService } from '../../reports-services/file-limits.service';
+import { ProtectedFileService } from '../../../../shared/components/protected-file/protected-file.service';
+import { ProtectedSrcPipe } from '../../../../shared/components/protected-file/protected-src.pipe';
+import {
+  ProgressionPhoto,
   ProgressionStatusOption,
   ProjectProgression,
   ReportsApiService,
   localIsoDate,
 } from '../../reports-services/reports-api.service';
+import { dateInputValue, displayReportDate } from '../../reports-services/reports-date';
 
 @Component({
   selector: 'app-project-progressions',
-  imports: [FormsModule, Btn, Spinner],
+  imports: [FormsModule, Btn, Spinner, PhotoCapture, UploadHint, ProtectedSrcPipe, AsyncPipe],
   host: {
     '[class.progressions--nested]': 'layout() === "nested"',
   },
@@ -209,6 +221,12 @@ import {
       align-items: center;
     }
 
+    .photo-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+
     .thumb {
       width: 2.4rem;
       height: 2.4rem;
@@ -249,17 +267,18 @@ import {
         @if (layout() === 'nested') {
           Progression reports
         } @else {
-          Progression reports for this project — physical % and financial % on the project are the latest
-          cumulative values
-          @if (canEdit && !isAdmin) {
-            · engineers can only add or edit reports for this month
+          Progression reports for this project — physical % and financial % on the project are the
+          latest cumulative values
+          @if ((canAddReports || canEdit || canDeleteReports) && !isAdmin) {
+            · add is this month; you can edit or delete only your own records within the access
+            window
           }
         }
       </p>
       @if (error()) {
         <p class="error">{{ error() }}</p>
       }
-      @if (canEdit && adding()) {
+      @if (canAddReports && adding()) {
         <form class="composer" (submit)="$event.preventDefault(); saveNew()">
           <div class="grid">
             <label>
@@ -330,7 +349,7 @@ import {
                 <th>Comments</th>
                 <th>Photos</th>
                 <th>Files</th>
-                @if (canEdit) {
+                @if (canEdit || canDeleteReports) {
                   <th></th>
                 }
               </tr>
@@ -406,36 +425,49 @@ import {
                     <td>
                       <div class="media-list">
                         @for (photo of row.photos; track photo.id) {
-                          <a [href]="photo.url" target="_blank" rel="noopener">
-                            <img
-                              class="thumb"
-                              [src]="photo.url"
-                              [alt]="photo.caption || photo.original_name || 'Progress photo'"
-                            />
-                          </a>
-                          @if (canEditRow(row)) {
+                          <span class="photo-item">
                             <button
                               type="button"
-                              class="ghost ghost--danger"
-                              (click)="removePhoto(row, photo.id)"
+                              class="ghost"
+                              (click)="
+                                files.open(photo.url, photo.original_name || photo.caption, $event)
+                              "
                             >
-                              ×
+                              <img
+                                class="thumb"
+                                [src]="photo.url | protectedSrc | async"
+                                [alt]="photo.caption || photo.original_name || 'Progress photo'"
+                              />
                             </button>
-                          }
+                            @if (photo.latitude && photo.longitude) {
+                              <button type="button" class="ghost" (click)="openPhotoMap(photo)">
+                                Map
+                              </button>
+                            }
+                            @if (canEditRow(row)) {
+                              <button
+                                type="button"
+                                class="ghost ghost--danger"
+                                (click)="removePhoto(row, photo.id)"
+                              >
+                                ×
+                              </button>
+                            }
+                          </span>
                         }
                         @if (canEditRow(row) && row.photos.length < photoLimit()) {
-                          <button type="button" class="ghost" (click)="pickFile('photo-' + row.id)">
-                            Add
-                          </button>
-                          <input
-                            class="hidden-file"
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp,image/gif"
-                            [id]="'photo-' + row.id"
-                            (change)="onPhoto($event, row)"
+                          <app-photo-capture
+                            [compact]="true"
+                            [maxBytes]="fileLimits.imageMaxBytes()"
+                            [accept]="fileLimits.imageAccept()"
+                            [hint]="fileLimits.imageHint()"
+                            (selected)="onPhotoCapture($event, row)"
                           />
                         }
-                        @if (!row.photos.length && !(canEditRow(row) && row.photos.length < photoLimit())) {
+                        @if (
+                          !row.photos.length &&
+                          !(canEditRow(row) && row.photos.length < photoLimit())
+                        ) {
                           —
                         }
                       </div>
@@ -443,9 +475,13 @@ import {
                     <td>
                       <div class="media-list">
                         @for (file of row.files; track file.id) {
-                          <a [href]="file.url" target="_blank" rel="noopener">{{
-                            file.original_name
-                          }}</a>
+                          <button
+                            type="button"
+                            class="ghost"
+                            (click)="files.open(file.url, file.original_name, $event)"
+                          >
+                            {{ file.original_name }}
+                          </button>
                           @if (canEditRow(row)) {
                             <button
                               type="button"
@@ -463,26 +499,33 @@ import {
                           <input
                             class="hidden-file"
                             type="file"
-                            accept=".pdf,.xlsx,.xls,.doc,.docx,.csv,.zip,.txt,.ppt,.pptx"
+                            [accept]="fileLimits.documentAccept()"
                             [id]="'file-' + row.id"
                             (change)="onFile($event, row)"
                           />
+                          <app-upload-hint [text]="fileLimits.documentHint()" />
                         }
-                        @if (!row.files.length && !(canEditRow(row) && row.files.length < fileLimit())) {
+                        @if (
+                          !row.files.length && !(canEditRow(row) && row.files.length < fileLimit())
+                        ) {
                           —
                         }
                       </div>
                     </td>
-                    @if (canEdit) {
+                    @if (canEdit || canDeleteReports) {
                       <td>
-                        @if (canEditRow(row)) {
-                          <div class="row-tools">
-                            <button type="button" class="ghost" (click)="startEdit(row)">Edit</button>
+                        <div class="row-tools">
+                          @if (canEditRow(row)) {
+                            <button type="button" class="ghost" (click)="startEdit(row)">
+                              Edit
+                            </button>
+                          }
+                          @if (canDeleteRow(row)) {
                             <button type="button" class="ghost ghost--danger" (click)="remove(row)">
                               Delete
                             </button>
-                          </div>
-                        }
+                          }
+                        </div>
                       </td>
                     }
                   }
@@ -492,7 +535,7 @@ import {
           </table>
         </div>
       }
-      @if (canEdit) {
+      @if (canAddReports) {
         <div class="add-bar">
           <app-btn size="sm" variant="ghost" (click)="adding.set(!adding())">
             {{ adding() ? 'Cancel add' : 'Add report' }}
@@ -505,12 +548,16 @@ import {
 export class ProjectProgressions {
   private readonly api = inject(ReportsApiService);
   private readonly auth = inject(AuthService);
+  protected readonly fileLimits = inject(FileLimitsService);
+  protected readonly files = inject(ProtectedFileService);
 
   readonly projectId = input<number | null>(null);
   readonly layout = input<'nested' | 'panel'>('panel');
   readonly changed = output<void>();
   protected readonly isAdmin = this.auth.isAdmin();
+  protected readonly canAddReports = this.auth.canAdd();
   protected readonly canEdit = this.auth.canEditProgressions();
+  protected readonly canDeleteReports = this.auth.canDeleteRecords();
   protected readonly monthStart = this.monthBound('start');
   protected readonly monthEnd = this.monthBound('end');
 
@@ -560,7 +607,11 @@ export class ProjectProgressions {
   }
 
   protected canEditRow(row: ProjectProgression): boolean {
-    return this.canEdit && (this.isAdmin || this.isCurrentMonth(row.report_date));
+    return this.auth.canEditCreated(row.created_date, row.created_by_id);
+  }
+
+  protected canDeleteRow(row: ProjectProgression): boolean {
+    return this.auth.canDeleteCreated(row.created_date, row.created_by_id);
   }
 
   protected isCurrentMonth(value: string): boolean {
@@ -590,19 +641,12 @@ export class ProjectProgressions {
   }
 
   protected formatDate(value: string): string {
-    if (!value) {
-      return '—';
-    }
-    const date = new Date(`${value}T00:00:00`);
-    if (Number.isNaN(date.getTime())) {
-      return value;
-    }
-    return date.toLocaleDateString('en-IN', { dateStyle: 'medium' });
+    return displayReportDate(value);
   }
 
   protected saveNew(): void {
     const projectId = this.projectId();
-    if (!projectId || this.savingNew()) {
+    if (!projectId || this.savingNew() || !this.canAddReports) {
       return;
     }
     if (!this.isAdmin && !this.isCurrentMonth(this.draft.report_date)) {
@@ -632,7 +676,7 @@ export class ProjectProgressions {
     }
     this.editingId.set(row.id);
     this.editDraft = {
-      report_date: row.report_date,
+      report_date: dateInputValue(row.report_date),
       physical_pct: row.physical_pct,
       financial_pct: row.financial_pct,
       amount_spent: row.amount_spent,
@@ -652,8 +696,8 @@ export class ProjectProgressions {
     if (!projectId || this.savingId() || !this.canEditRow(row)) {
       return;
     }
-    if (!this.isAdmin && !this.isCurrentMonth(this.editDraft.report_date)) {
-      this.error.set('Engineers can only keep progression reports in the current month.');
+    if (!this.canEditRow(row)) {
+      this.error.set('The edit window for this report has ended.');
       return;
     }
     this.savingId.set(row.id);
@@ -676,7 +720,7 @@ export class ProjectProgressions {
     const projectId = this.projectId();
     if (
       !projectId ||
-      !this.canEditRow(row) ||
+      !this.canDeleteRow(row) ||
       !window.confirm(`Delete the report dated ${this.formatDate(row.report_date)}?`)
     ) {
       return;
@@ -696,21 +740,31 @@ export class ProjectProgressions {
     document.getElementById(id)?.click();
   }
 
-  protected onPhoto(event: Event, row: ProjectProgression): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
+  protected onPhotoCapture(result: PhotoCaptureResult, row: ProjectProgression): void {
     const projectId = this.projectId();
-    if (!file || !projectId || !this.canEditRow(row)) {
+    if (!result.file || !projectId || !this.canEditRow(row)) {
       return;
     }
     this.error.set('');
-    this.api.uploadProgressionPhoto(projectId, row.id, file).subscribe({
-      next: (res) => this.replaceItem(res.item),
-      error: (err) => {
-        this.error.set(err?.error?.error || 'Could not upload the photo.');
-      },
-    });
+    this.api
+      .uploadProgressionPhoto(projectId, row.id, result.file, result.address || '', {
+        latitude: result.latitude,
+        longitude: result.longitude,
+        address: result.address,
+      })
+      .subscribe({
+        next: (res) => this.replaceItem(res.item),
+        error: (err) => {
+          this.error.set(err?.error?.error || 'Could not upload the photo.');
+        },
+      });
+  }
+
+  protected openPhotoMap(photo: ProgressionPhoto): void {
+    if (!photo.latitude || !photo.longitude) {
+      return;
+    }
+    openGoogleMapDialog(photo.latitude, photo.longitude, photo.address || '');
   }
 
   protected onFile(event: Event, row: ProjectProgression): void {
@@ -719,6 +773,11 @@ export class ProjectProgressions {
     input.value = '';
     const projectId = this.projectId();
     if (!file || !projectId || !this.canEditRow(row)) {
+      return;
+    }
+    const tooLarge = this.fileLimits.errorFor(file, 'document');
+    if (tooLarge) {
+      this.error.set(tooLarge);
       return;
     }
     this.error.set('');

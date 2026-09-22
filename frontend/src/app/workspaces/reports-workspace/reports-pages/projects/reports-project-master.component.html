@@ -1,0 +1,264 @@
+<app-reports-data-tabs />
+<div class="workbook">
+  <header class="toolbar">
+    <div class="toolbar__title">
+      <h1>{{ sheetTitle }}</h1>
+      <p>Register from Projects · Add New opens a dialog · Edit opens stages to update</p>
+    </div>
+    <label class="toolbar__search" [class.toolbar__search--on]="!!q">
+      <span class="gpms-sr-only">Search projects</span>
+      <input
+        type="search"
+        name="q"
+        [(ngModel)]="searchInput"
+        (ngModelChange)="onSearchInput()"
+        (keydown.enter)="commitSearch()"
+        placeholder="Search all columns…"
+        autocomplete="off"
+      />
+    </label>
+    <div class="toolbar__meta">
+      <span class="pill">{{ rangeLabel }}</span>
+      @if (district || q) {
+        <button type="button" class="ghost" (click)="clearAll()">Clear all</button>
+      }
+      <span [title]="canAdd ? 'Create a new project' : 'Add access is required'">
+        <app-btn size="sm" [disabled]="!canAdd" (click)="openCreate()">Add New</app-btn>
+      </span>
+    </div>
+  </header>
+
+  <div class="chip-row" role="group" aria-label="Districts">
+    <button
+      type="button"
+      class="chip"
+      [class.chip--active]="!district"
+      [attr.aria-pressed]="!district"
+      (click)="toggleDistrict('')"
+    >
+      All districts
+      <span class="chip__count">{{ districtTotal }}</span>
+    </button>
+    @for (item of districts(); track item.name) {
+      <button
+        type="button"
+        class="chip"
+        [class.chip--active]="isDistrictChipActive(item.name)"
+        [attr.aria-pressed]="isDistrictChipActive(item.name)"
+        (click)="toggleDistrict(item.name)"
+      >
+        {{ item.name }}
+        <span class="chip__count">{{ item.count }}</span>
+      </button>
+    }
+  </div>
+
+  <div class="sheet-scroll">
+    @if (loading()) {
+      <div class="sheet-loading">
+        <app-spinner />
+        Loading register…
+      </div>
+    }
+    <table class="sheet">
+      <thead>
+        <tr>
+          @for (col of columns(); track col.key) {
+            <th
+              [class.wrap]="col.wrap"
+              [class.center]="col.align === 'center'"
+              [class.col-filtered]="isFiltered(col.key)"
+              [class.col-sorted]="sort === col.key"
+            >
+              <div class="sheet-head">
+                <button
+                  type="button"
+                  class="sheet-head__label"
+                  (click)="sortBy(col.key, sort === col.key && dir === 'asc' ? 'desc' : 'asc')"
+                >
+                  {{ col.label }}
+                  @if (col.key === 'physical_pct' || col.key === 'financial_pct') {
+                    <span class="col-hint" title="Taken from the latest progress record">*</span>
+                  }
+                  @if (sort === col.key) {
+                    <span class="sort-mark">{{ dir === 'asc' ? '↑' : '↓' }}</span>
+                  }
+                </button>
+              </div>
+            </th>
+          }
+          <th class="open-col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        @if (!rows().length) {
+          <tr>
+            <td class="sheet-empty" [attr.colspan]="columns().length + 1">
+              {{
+                loading()
+                  ? 'Loading register…'
+                  : q
+                    ? 'No records match this search.'
+                    : 'No records match this sheet.'
+              }}
+            </td>
+          </tr>
+        } @else {
+          @for (row of rows(); track row.id) {
+            <tr
+              class="sheet-row"
+              [class.row-active]="isRowSelected(row)"
+              title="Double-click to edit stages"
+              (dblclick)="openRecord(row, $event)"
+            >
+              @for (col of columns(); track col.key) {
+                <td
+                  [class.wrap]="col.wrap"
+                  [class.center]="col.align === 'center'"
+                  [class.sticky]="col.key === 'sl_no'"
+                  [class.col-filtered]="isFiltered(col.key)"
+                  [class.selected]="isSelected(row, col)"
+                  (click)="selectCell(row, col, $event)"
+                >
+                  @if (col.key === 'physical_pct' || col.key === 'financial_pct') {
+                    <span class="pct" title="Latest record for this project">
+                      <span class="pct__track">
+                        <span class="pct__fill" [style.width]="pctWidth(row, col.key)"></span>
+                      </span>
+                      <span class="pct__label">{{ cell(row, col.key) || '—' }}</span>
+                    </span>
+                  } @else if (col.key === 'fund' && cell(row, col.key)) {
+                    <span class="tag">{{ cell(row, col.key) }}</span>
+                  } @else if (col.key === 'status_label' && cell(row, col.key)) {
+                    <span class="tag">{{ cell(row, col.key) }}</span>
+                  } @else if (col.key === 'gps_location') {
+                    @if (hasGpsMap(row)) {
+                      <button type="button" class="gps-link" (click)="openGpsMap(row, $event)">
+                        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                          <path
+                            fill="currentColor"
+                            d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"
+                          />
+                        </svg>
+                        View on map
+                      </button>
+                    } @else {
+                      —
+                    }
+                  } @else if (col.kind === 'file') {
+                    @if (row.loa_issued_file_url) {
+                      <button
+                        type="button"
+                        class="file-link"
+                        (click)="files.open(row.loa_issued_file_url, '' + (cell(row, col.key) || 'Open file'), $event)"
+                      >
+                        {{ cell(row, col.key) || 'Open file' }}
+                      </button>
+                    } @else {
+                      —
+                    }
+                  } @else {
+                    @if (col.wrap) {
+                      <span
+                        class="clamp"
+                        [class.clamp--open]="isSelected(row, col)"
+                        [title]="'' + (cell(row, col.key) || '')"
+                        >{{ cell(row, col.key) }}</span
+                      >
+                    } @else {
+                      {{ cell(row, col.key) }}
+                    }
+                  }
+                </td>
+              }
+              <td class="open-col">
+                <div class="open-actions">
+                  <button type="button" class="open-row" (click)="openRecord(row, $event)">
+                    Edit
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <footer class="status-bar">
+    <div class="status-bar__nav">
+      <button type="button" (click)="prevPage()" [disabled]="page <= 1" aria-label="Previous page">
+        ‹
+      </button>
+      <label>
+        Page
+        <input
+          type="number"
+          min="1"
+          [max]="pageCount"
+          [(ngModel)]="pageInput"
+          (keydown.enter)="goToPage()"
+          (blur)="goToPage()"
+        />
+        <span>/ {{ pageCount }}</span>
+      </label>
+      <button
+        type="button"
+        (click)="nextPage()"
+        [disabled]="page >= pageCount"
+        aria-label="Next page"
+      >
+        ›
+      </button>
+    </div>
+    <span class="status-bar__hint">{{ pageSize }} rows per page · Add New creates a project · Edit opens stages</span>
+  </footer>
+</div>
+
+@if (createOpen()) {
+  <div class="edit-modal" (click)="closeCreate()">
+    <div
+      class="edit-modal__panel edit-modal__panel--compact"
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-labelledby]="'create-master-title'"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="edit-modal__head">
+        <div>
+          <p class="edit-modal__kicker">Projects</p>
+          <h2 id="create-master-title">Add New</h2>
+        </div>
+        <button
+          type="button"
+          class="edit-modal__close"
+          (click)="closeCreate()"
+          [disabled]="creating()"
+        >
+          Close
+        </button>
+      </header>
+
+      @if (createError) {
+        <p class="edit-modal__error">{{ createError }}</p>
+      }
+
+      <div class="edit-modal__body">
+        <app-project-metadata-fields
+          mode="create"
+          [identityOnly]="true"
+          [draft]="createDraft"
+          [districts]="districts()"
+          prefix="master-create-"
+        />
+      </div>
+
+      <footer class="edit-modal__foot">
+        <app-btn variant="ghost" (click)="closeCreate()" [disabled]="creating()">Cancel</app-btn>
+        <app-btn (click)="saveCreate()" [loading]="creating()" [disabled]="creating()">
+          {{ creating() ? 'Saving…' : 'Save project' }}
+        </app-btn>
+      </footer>
+    </div>
+  </div>
+}

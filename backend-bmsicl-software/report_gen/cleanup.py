@@ -20,6 +20,9 @@ EXTRA_COLUMNS = [
 ]
 PROJECT_TEXT = {
     "location": ("location_text", 500),
+    "gps_location": ("gps_location", 255),
+    "latitude": ("latitude", 40),
+    "longitude": ("longitude", 40),
     "project_group_name": ("project_group_name", 255),
     "project_name": ("project_name", 500),
     "description": ("description", None),
@@ -55,7 +58,9 @@ PROGRESS_FIELDS = {"physical_pct", "financial_pct", "current_status", "remarks"}
 MASTER_HINT = {
     "district",
     "constituency",
+    "subdivision",
     "block",
+    "panchayat",
     "fund",
     "agency",
     "facility_type",
@@ -63,11 +68,11 @@ MASTER_HINT = {
 
 
 def cleanup_columns():
-    from .views import MASTER_EXPORT_COLUMNS
+    from .views import PROJECT_EXPORT_COLUMNS
 
     seen = set()
     columns = []
-    for key, label in [*MASTER_EXPORT_COLUMNS, *EXTRA_COLUMNS]:
+    for key, label in [*PROJECT_EXPORT_COLUMNS, *EXTRA_COLUMNS]:
         if key in SKIP_COLUMNS or key in seen:
             continue
         seen.add(key)
@@ -100,10 +105,20 @@ def _column_value(project, key):
         return district.name_en if district else ""
     if key == "constituency":
         return project.constituency.name_en if project.constituency else ""
+    if key == "subdivision":
+        return project.subdivision.name_en if project.subdivision else ""
     if key == "block":
         return project.block.name_en if project.block else ""
+    if key == "panchayat":
+        return project.panchayat.name_en if project.panchayat else ""
     if key == "location":
         return _norm(project.location_text)
+    if key == "gps_location":
+        return _norm(project.gps_location)
+    if key == "latitude":
+        return _norm(project.latitude)
+    if key == "longitude":
+        return _norm(project.longitude)
     if key == "fund":
         return _fund_label(project)
     if key == "region":
@@ -159,7 +174,9 @@ def _annotated_projects():
     return _annotate_latest(
         Project.objects.select_related(
             "district",
+            "subdivision",
             "block",
+            "panchayat",
             "scheme",
             "facility_type",
             "constituency",
@@ -345,7 +362,8 @@ def merge_column(column_key, from_value, to_value, user=None):
     from .models import ActivitySource
     from .services import (CR_TO_RUPEES, get_or_create_block,
                            get_or_create_constituency, get_or_create_district,
-                           get_or_create_scheme, resolve_agency,
+                           get_or_create_panchayat, get_or_create_scheme,
+                           get_or_create_subdivision, resolve_agency,
                            retain_geo_names)
     from .views import FUND_LABELS
     from .views import parse_number as parse_amt
@@ -367,11 +385,20 @@ def merge_column(column_key, from_value, to_value, user=None):
         qs = Project.objects.filter(id__in=ids)
         if column_key == "district":
             district = get_or_create_district(target, target) if target else None
-            for project in qs.select_related("constituency", "block"):
+            for project in qs.select_related(
+                "constituency", "subdivision", "block", "panchayat"
+            ):
                 project.district = district
                 retain_geo_names(project, district)
                 project.save(
-                    update_fields=["district", "constituency", "block", "updated_date"]
+                    update_fields=[
+                        "district",
+                        "constituency",
+                        "subdivision",
+                        "block",
+                        "panchayat",
+                        "updated_date",
+                    ]
                 )
         elif column_key == "constituency":
             for project in qs.select_related("district"):
@@ -384,6 +411,17 @@ def merge_column(column_key, from_value, to_value, user=None):
                         project.district, target[:255]
                     )
                 project.save(update_fields=["constituency", "updated_date"])
+        elif column_key == "subdivision":
+            for project in qs.select_related("district"):
+                if not target:
+                    project.subdivision = None
+                elif not project.district:
+                    raise ValueError("Set the district first on those projects.")
+                else:
+                    project.subdivision = get_or_create_subdivision(
+                        project.district, target[:255]
+                    )
+                project.save(update_fields=["subdivision", "updated_date"])
         elif column_key == "block":
             for project in qs.select_related("district"):
                 if not target:
@@ -393,6 +431,17 @@ def merge_column(column_key, from_value, to_value, user=None):
                 else:
                     project.block = get_or_create_block(project.district, target[:255])
                 project.save(update_fields=["block", "updated_date"])
+        elif column_key == "panchayat":
+            for project in qs.select_related("district"):
+                if not target:
+                    project.panchayat = None
+                elif not project.district:
+                    raise ValueError("Set the district first on those projects.")
+                else:
+                    project.panchayat = get_or_create_panchayat(
+                        project.district, target[:255]
+                    )
+                project.save(update_fields=["panchayat", "updated_date"])
         elif column_key == "fund":
             scheme = get_or_create_scheme(target) if target else None
             if target and scheme is None:
@@ -494,7 +543,9 @@ def merge_column(column_key, from_value, to_value, user=None):
                 snap = _active_snapshot(project)
                 prog = _active_progression(project)
                 if column_key in {"physical_pct", "financial_pct"}:
-                    amount, _raw = parse_number(target.replace("%", ""))
+                    from .parser import parse_pct
+
+                    amount, _scale = parse_pct(target)
                     if column_key == "physical_pct":
                         snap.physical_pct = amount
                         prog.physical_pct = amount

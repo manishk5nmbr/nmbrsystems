@@ -17,7 +17,10 @@
   <div class="internal-admin__main">
     <app-navbar />
     <div class="internal-admin__content">
-      <router-outlet />
+      @for (key of [scope.revision()]; track key) {
+        <router-outlet />
+      }
     </div>
   </div>
+  <app-file-viewer />
 </div>

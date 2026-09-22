@@ -1,0 +1,30 @@
+<app-page-header title="Software configuration" />
+
+<label class="search">
+  Find a module
+  <input
+    type="search"
+    name="moduleSearch"
+    [value]="q()"
+    placeholder="Search by name or description…"
+    (input)="onSearch($event)"
+  />
+</label>
+
+@if (!filtered().length) {
+  <p class="empty">No modules match this search.</p>
+}
+
+@for (section of filtered(); track section.key) {
+  <section class="group gpms-card">
+    <div class="cards">
+      @for (item of section.items; track item.key) {
+        <a class="card" [routerLink]="item.route">
+          <h3>{{ item.title }}</h3>
+          <p>{{ item.summary }}</p>
+          <span>Open →</span>
+        </a>
+      }
+    </div>
+  </section>
+}

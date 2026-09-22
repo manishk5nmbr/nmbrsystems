@@ -1,0 +1,704 @@
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { concatMap, forkJoin, from, map, of, switchMap, toArray } from 'rxjs';
+import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
+import { Btn } from '../../../../shared/components/btn/btn';
+import {
+  PhotoCapture,
+  PhotoCaptureResult,
+} from '../../../../shared/components/photo-capture/photo-capture';
+import { openGoogleMapDialog } from '../../../../shared/components/photo-capture/photo-location';
+import { PhotoSlideshow } from '../../../../shared/components/photo-capture/photo-slideshow';
+import {
+  newPhotoKey,
+  photosFromRow,
+  revokePhotoUrl,
+  type SitePhoto,
+} from '../../../../shared/components/photo-capture/site-photo';
+import { Spinner } from '../../../../shared/components/spinner/spinner';
+import { UploadHint } from '../../../../shared/components/upload-hint/upload-hint';
+import { FileLimitsService } from '../../reports-services/file-limits.service';
+import { ProtectedFileService } from '../../../../shared/components/protected-file/protected-file.service';
+import { ProtectedSrcPipe } from '../../../../shared/components/protected-file/protected-src.pipe';
+import { AsyncPipe } from '@angular/common';
+import {
+  LifecycleRecord,
+  ProjectLifecycleBundle,
+  ReportProject,
+  ReportsApiService,
+  ConsultantOption,
+  ConsultantTypeOption,
+  EventTypeOption,
+  FactTypeOption,
+  UnitOption,
+  IssueCategoryOption,
+  TenderAgencyOption,
+} from '../../reports-services/reports-api.service';
+import { dateInputValue } from '../../reports-services/reports-date';
+import {
+  GROUPS,
+  LifecycleField,
+  LifecycleModuleDef,
+  completionFromStartAndDuration,
+  displayColumns,
+  isFileColumn,
+  projectionDifference,
+  validateLifecycleDraft,
+} from './project-lifecycle.component';
+import { ProjectMetadataFields } from './project-metadata-fields.component';
+import { MASTER_MODULE_KEY, draftFromProject, payloadFromDraft } from './project-master-identity';
+
+@Component({
+  selector: 'app-project-stages',
+  imports: [
+    FormsModule,
+    RouterLink,
+    Btn,
+    Spinner,
+    ProjectMetadataFields,
+    PhotoCapture,
+    PhotoSlideshow,
+    UploadHint,
+    ProtectedSrcPipe,
+    AsyncPipe,
+  ],
+  templateUrl: './project-stages.component.html',
+  styleUrl: './project-stages.component.scss',
+})
+export class ProjectStagesComponent implements OnInit {
+  private readonly api = inject(ReportsApiService);
+  private readonly auth = inject(AuthService);
+  protected readonly fileLimits = inject(FileLimitsService);
+  protected readonly protectedFiles = inject(ProtectedFileService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+
+  protected readonly groups = GROUPS;
+  protected readonly isFileColumn = isFileColumn;
+  protected readonly loading = signal(true);
+  protected readonly saving = signal(false);
+  protected readonly error = signal('');
+  protected readonly saved = signal('');
+  protected readonly project = signal<ReportProject | null>(null);
+  protected readonly bundle = signal<ProjectLifecycleBundle | null>(null);
+  protected readonly selectedKey = signal(
+    this.router.url.includes('/register/') ? MASTER_MODULE_KEY : GROUPS[0]?.modules[0]?.key || '',
+  );
+  protected readonly editing = signal<LifecycleRecord | null>(null);
+  protected readonly draft = signal<Record<string, string>>({});
+  protected readonly masterDraft = signal<Record<string, string>>(draftFromProject(null));
+  protected readonly files = signal<Record<string, File | null>>({});
+  protected readonly cleared = signal<Record<string, boolean>>({});
+  protected readonly confirmDelete = signal<LifecycleRecord | null>(null);
+  protected readonly agencies = signal<TenderAgencyOption[]>([]);
+  protected readonly sitePhotos = signal<SitePhoto[]>([]);
+  protected readonly slideshow = signal<{ photos: SitePhoto[]; index: number } | null>(null);
+  protected readonly openGroupKey = signal(
+    this.router.url.includes('/register/') ? 'project' : GROUPS[0]?.key || '',
+  );
+
+  protected readonly masterSelected = computed(() => this.selectedKey() === MASTER_MODULE_KEY);
+  protected readonly selected = computed(() =>
+    this.masterSelected() ? null : this.moduleByKey(this.selectedKey()),
+  );
+  protected readonly rows = computed(() => this.items(this.selected()));
+  protected readonly formLocked = computed(() => {
+    if (this.masterSelected()) {
+      return !this.auth.canEditRecords();
+    }
+    if (this.selected()?.readonly) {
+      return true;
+    }
+    const row = this.editing();
+    if (row) {
+      return row.can_edit === false;
+    }
+    return !this.canAdd();
+  });
+
+  protected get registerBase(): string {
+    return '/reports/register';
+  }
+
+  protected get backLabel(): string {
+    return '← Projects';
+  }
+
+  ngOnInit(): void {
+    const id = Number(this.route.snapshot.paramMap.get('projectId'));
+    if (!id) {
+      this.router.navigateByUrl(this.registerBase);
+      return;
+    }
+    this.load(id);
+  }
+
+  protected items(module: LifecycleModuleDef | null): LifecycleRecord[] {
+    if (!module) {
+      return [];
+    }
+    return this.bundle()?.modules?.[module.key]?.items || [];
+  }
+
+  protected canAdd(): boolean {
+    return !!this.bundle()?.can_add && this.auth.canAdd();
+  }
+
+  protected groupOpen(key: string): boolean {
+    return this.openGroupKey() === key;
+  }
+
+  protected toggleGroup(key: string): void {
+    this.openGroupKey.update((current) => (current === key ? '' : key));
+  }
+
+  protected selectMaster(): void {
+    this.openGroupKey.set('project');
+    this.selectedKey.set(MASTER_MODULE_KEY);
+    this.error.set('');
+    this.saved.set('');
+    this.editing.set(null);
+    this.masterDraft.set(draftFromProject(this.project()));
+  }
+
+  protected select(module: LifecycleModuleDef): void {
+    this.openGroupKey.set(this.groupKeyFor(module.key));
+    this.selectedKey.set(module.key);
+    this.error.set('');
+    this.saved.set('');
+    this.openForm(module, this.defaultRow(module));
+  }
+
+  private groupKeyFor(moduleKey: string): string {
+    return (
+      GROUPS.find((group) => group.modules.some((module) => module.key === moduleKey))?.key || ''
+    );
+  }
+
+  protected gridColumns(module: LifecycleModuleDef): { key: string; label: string }[] {
+    return displayColumns(module, 'grid');
+  }
+
+  protected isClipColumn(module: LifecycleModuleDef, key: string): boolean {
+    return module.fields.some((field) => field.key === key && field.type === 'textarea');
+  }
+
+  private defaultRow(module: LifecycleModuleDef): LifecycleRecord | null {
+    const latest = this.items(module)[0] || null;
+    if (module.readonly || module.singleRecord) {
+      // Singleton stages always open with the existing row in the form.
+      return latest;
+    }
+    return this.canAdd() ? null : latest;
+  }
+
+  protected fieldsIn(module: LifecycleModuleDef, group: string): LifecycleField[] {
+    return module.fields.filter((field) => field.group === group);
+  }
+
+  protected cell(row: LifecycleRecord, key: string): string {
+    const value = key === 'agency_name' ? row['agency_name'] : row[key];
+    if (key === 'event_completed') {
+      return value ? 'Yes' : 'No';
+    }
+    if (key === 'resolution_status') {
+      return (
+        {
+          OPEN: 'Open',
+          IN_PROGRESS: 'In Progress',
+          RESOLVED: 'Resolved',
+          CLOSED: 'Closed',
+        }[String(value)] || String(value || '—')
+      );
+    }
+    if (value == null || value === '') {
+      return '—';
+    }
+    return String(value);
+  }
+
+  protected agencyLabel(agency: TenderAgencyOption): string {
+    if (!agency.current_status || agency.current_status === 'ACTIVE') {
+      return agency.name;
+    }
+    return `${agency.name} (${agency.current_status_label || agency.current_status})`;
+  }
+
+  protected consultantTypes(): ConsultantTypeOption[] {
+    return this.bundle()?.consultant_types || [];
+  }
+
+  protected consultantsForSelectedType(): ConsultantOption[] {
+    const typeId = Number(this.draft()['consultant_type_id'] || 0);
+    return (this.bundle()?.consultants || []).filter(
+      (consultant) => !typeId || consultant.consultant_type_id === typeId,
+    );
+  }
+
+  protected eventTypes(): EventTypeOption[] {
+    return this.bundle()?.event_types || [];
+  }
+
+  protected factTypes(): FactTypeOption[] {
+    return this.bundle()?.fact_types || [];
+  }
+
+  protected units(): UnitOption[] {
+    return this.bundle()?.units || [];
+  }
+
+  protected issueCategories(): IssueCategoryOption[] {
+    return this.bundle()?.issue_categories || [];
+  }
+
+  protected fileName(row: LifecycleRecord | null, key: string): string {
+    return row ? String(row[key] || '') : '';
+  }
+
+  protected fileUrl(row: LifecycleRecord | null, key: string): string {
+    return row ? String(row[`${key}_url`] || '') : '';
+  }
+
+  protected openFile(row: LifecycleRecord | null, key: string, event?: Event): void {
+    this.protectedFiles.open(this.fileUrl(row, key), this.fileName(row, key), event);
+  }
+
+  protected bills(): LifecycleRecord[] {
+    return this.bundle()?.modules?.['project-bills']?.items || [];
+  }
+
+  protected billLabel(row: LifecycleRecord): string {
+    const number = row['ra_bill_number'] || `Bill #${row.id}`;
+    const date = row['ra_bill_date'] || '';
+    return date ? `${number} · ${date}` : String(number);
+  }
+
+  protected startNew(module: LifecycleModuleDef): void {
+    if (!this.canAdd() || this.saving()) {
+      return;
+    }
+    this.openForm(module, null);
+  }
+
+  protected openForm(module: LifecycleModuleDef, row: LifecycleRecord | null): void {
+    this.error.set('');
+    this.saved.set('');
+    this.files.set({});
+    this.cleared.set({});
+    this.loadSitePhotos(row);
+    const draft: Record<string, string> = {};
+    for (const field of module.fields) {
+      const value = row?.[field.key];
+      draft[field.key] =
+        field.type === 'date' ? dateInputValue(value) : value == null ? '' : String(value);
+    }
+    if (!row && module.key === 'project-events') {
+      draft['event_completed'] = 'false';
+    }
+    if (!row && module.key === 'project-issues') {
+      draft['resolution_status'] = 'OPEN';
+    }
+    this.draft.set(draft);
+    this.editing.set(row);
+    if (row) {
+      this.refreshAgencies(Number(row['agency_id'] || 0) || null);
+      this.ensureAgencyOption(row);
+    } else {
+      this.refreshAgencies();
+    }
+  }
+
+  protected setDraft(key: string, value: string): void {
+    this.draft.update((current) => {
+      const next = { ...current, [key]: value };
+      if (key === 'consultant_type_id') {
+        const selected = (this.bundle()?.consultants || []).find(
+          (consultant) => consultant.id === Number(next['consultant_id'] || 0),
+        );
+        if (selected && selected.consultant_type_id !== Number(value || 0)) {
+          next['consultant_id'] = '';
+        }
+      }
+      if (key === 'start_date' || key === 'duration_months') {
+        next['completion_date'] = completionFromStartAndDuration(
+          next['start_date'],
+          next['duration_months'],
+        );
+      }
+      if (
+        key === 'assumed_expenditure_amount' ||
+        key === 'actual_expenditure_amount'
+      ) {
+        next['difference_amount'] = projectionDifference(
+          next['assumed_expenditure_amount'],
+          next['actual_expenditure_amount'],
+        );
+      }
+      return next;
+    });
+  }
+
+  protected setFile(key: string, file: File | null): void {
+    if (file) {
+      const error = this.fileLimits.errorFor(file, 'document');
+      if (error) {
+        this.error.set(error);
+        return;
+      }
+    }
+    this.files.update((current) => ({ ...current, [key]: file }));
+    if (file) {
+      this.cleared.update((current) => ({ ...current, [key]: false }));
+    }
+  }
+
+  protected onPhotoSelected(key: string, result: PhotoCaptureResult): void {
+    if (key !== 'photo' && key !== 'images') {
+      this.setFile(key, result.file);
+      return;
+    }
+    this.sitePhotos.update((photos) => [
+      ...photos,
+      {
+        key: newPhotoKey(),
+        id: null,
+        url: URL.createObjectURL(result.file),
+        file: result.file,
+        latitude: result.latitude,
+        longitude: result.longitude,
+        address: result.address,
+        original_name: result.file.name,
+      },
+    ]);
+    if (result.latitude && !this.draft()['latitude']) {
+      this.setDraft('latitude', result.latitude);
+    }
+    if (result.longitude && !this.draft()['longitude']) {
+      this.setDraft('longitude', result.longitude);
+    }
+    if (result.address && !this.draft()['address']) {
+      this.setDraft('address', result.address);
+    }
+  }
+
+  protected rowPhotos(row: LifecycleRecord): SitePhoto[] {
+    return photosFromRow(row);
+  }
+
+  protected openSlideshow(photos: SitePhoto[], index = 0): void {
+    if (!photos.length) {
+      return;
+    }
+    this.slideshow.set({ photos, index });
+  }
+
+  protected closeSlideshow(): void {
+    this.slideshow.set(null);
+  }
+
+  protected removeSitePhoto(photo: SitePhoto): void {
+    const projectId = this.project()?.id;
+    const rowId = this.editing()?.id;
+    if (photo.id && projectId && rowId) {
+      const request =
+        this.selected()?.key === 'project-events'
+          ? this.api.deleteProjectEventImage(projectId, rowId, photo.id)
+          : this.api.deletePhysicalProgressPhoto(projectId, rowId, photo.id);
+      request.subscribe({
+        next: (res) => this.loadSitePhotos(res.item),
+        error: (err) => {
+          this.error.set(err?.error?.error || 'Could not remove the photo.');
+        },
+      });
+      return;
+    }
+    revokePhotoUrl(photo);
+    this.sitePhotos.update((photos) => photos.filter((item) => item.key !== photo.key));
+  }
+
+  protected openMap(row?: LifecycleRecord | null): void {
+    const source = row || this.draft();
+    const latitude = String(source?.['latitude'] || '').trim();
+    const longitude = String(source?.['longitude'] || '').trim();
+    const address = String(source?.['address'] || '').trim();
+    if (!latitude || !longitude) {
+      return;
+    }
+    openGoogleMapDialog(latitude, longitude, address);
+  }
+
+  protected hasMap(row?: LifecycleRecord | null): boolean {
+    const source = row || this.draft();
+    const lat = String(source?.['latitude'] || '').trim();
+    const lng = String(source?.['longitude'] || '').trim();
+    return !!(lat && lng);
+  }
+
+  protected clearFile(key: string): void {
+    this.files.update((current) => ({ ...current, [key]: null }));
+    this.cleared.update((current) => ({ ...current, [key]: true }));
+  }
+
+  protected save(): void {
+    if (this.masterSelected()) {
+      this.saveMaster();
+      return;
+    }
+    const module = this.selected();
+    const projectId = this.project()?.id;
+    if (!module || !projectId || this.saving() || this.formLocked()) {
+      return;
+    }
+    if (module.key === 'project-consultants') {
+      const consultantId = Number(this.draft()['consultant_id'] || 0);
+      const editingId = this.editing()?.id;
+      const duplicate = this.items(module).some(
+        (row) => row.id !== editingId && Number(row['consultant_id']) === consultantId,
+      );
+      if (consultantId && duplicate) {
+        this.error.set('That consultant is already assigned to this project.');
+        return;
+      }
+    }
+    if (module.key === 'project-events') {
+      const eventTypeId = Number(this.draft()['event_type_id'] || 0);
+      const editingId = this.editing()?.id;
+      const duplicate = this.items(module).some(
+        (row) => row.id !== editingId && Number(row['event_type_id']) === eventTypeId,
+      );
+      if (eventTypeId && duplicate) {
+        this.error.set('That event type already exists for this project.');
+        return;
+      }
+    }
+    if (module.key === 'project-key-facts') {
+      const factTypeId = Number(this.draft()['fact_type_id'] || 0);
+      const editingId = this.editing()?.id;
+      const duplicate = this.items(module).some(
+        (row) => row.id !== editingId && Number(row['fact_type_id']) === factTypeId,
+      );
+      if (factTypeId && duplicate) {
+        this.error.set('That fact type already exists for this project.');
+        return;
+      }
+    }
+    const draftError = validateLifecycleDraft(module.key, this.draft());
+    if (draftError) {
+      this.error.set(draftError);
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    this.saved.set('');
+    const payload: Record<string, string | number | null> = { ...this.draft() };
+    for (const [key, cleared] of Object.entries(this.cleared())) {
+      if (cleared) {
+        payload[`${key}_clear`] = '1';
+      }
+    }
+    this.api
+      .saveLifecycleRow(projectId, module.key, payload, this.files(), this.editing()?.id)
+      .pipe(
+        switchMap((res) => {
+          const pending = this.sitePhotos().filter((photo) => photo.file);
+          if (!['physical-progress', 'project-events'].includes(module.key) || !pending.length) {
+            return of(res);
+          }
+          return from(pending).pipe(
+            concatMap((photo) => {
+              if (module.key === 'project-events') {
+                return this.api.uploadProjectEventImage(projectId, res.item.id, photo.file as File);
+              }
+              return this.api.uploadPhysicalProgressPhoto(
+                projectId,
+                res.item.id,
+                photo.file as File,
+                {
+                  latitude: photo.latitude,
+                  longitude: photo.longitude,
+                  address: photo.address,
+                },
+              );
+            }),
+            toArray(),
+            map(() => res),
+          );
+        }),
+      )
+      .subscribe({
+        next: (res) => {
+          this.saving.set(false);
+          this.saved.set(this.editing() ? 'Record saved.' : 'Record created.');
+          this.load(projectId, module.key, res.item?.id);
+        },
+        error: (err) => {
+          this.saving.set(false);
+          this.error.set(err?.error?.error || err?.error?.message || 'Could not save this record.');
+        },
+      });
+  }
+
+  protected saveMaster(): void {
+    const projectId = this.project()?.id;
+    if (!projectId || this.saving() || this.formLocked()) {
+      return;
+    }
+    const payload = payloadFromDraft(this.masterDraft());
+    if (!payload['district']) {
+      this.error.set('District Name is required');
+      return;
+    }
+    if (!payload['project_name']) {
+      this.error.set('Name of Project is required');
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    this.saved.set('');
+    this.api.updateProjectMaster(projectId, payload).subscribe({
+      next: (res) => {
+        this.saving.set(false);
+        this.saved.set('Project saved.');
+        this.project.set(res.project);
+        this.masterDraft.set(draftFromProject(res.project));
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.error.set(
+          err?.error?.error || err?.error?.message || 'Could not save project master.',
+        );
+      },
+    });
+  }
+
+  protected askDelete(row?: LifecycleRecord | null): void {
+    const target = row || this.editing();
+    if (target) {
+      this.confirmDelete.set(target);
+    }
+  }
+
+  protected cancelDelete(): void {
+    this.confirmDelete.set(null);
+  }
+
+  protected confirmRemove(): void {
+    const pending = this.confirmDelete();
+    const module = this.selected();
+    const projectId = this.project()?.id;
+    if (!pending || !module || !projectId || this.saving()) {
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    this.api.deleteLifecycleRow(projectId, module.key, pending.id).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.confirmDelete.set(null);
+        const keepId = this.editing()?.id === pending.id ? undefined : this.editing()?.id;
+        this.load(projectId, module.key, keepId);
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.error.set(err?.error?.error || err?.error?.message || 'Could not delete this record.');
+      },
+    });
+  }
+
+  private load(projectId: number, keepModule?: string, keepRowId?: number): void {
+    this.loading.set(true);
+    this.error.set('');
+    forkJoin({
+      master: this.api.projectMaster({ id: projectId, limit: 1 }),
+      project: this.api.projects({ id: projectId, limit: 1 }),
+      bundle: this.api.projectLifecycle(projectId),
+    }).subscribe({
+      next: ({ master, project, bundle }) => {
+        const row =
+          master.projects.find((item) => item.id === projectId) ||
+          master.projects[0] ||
+          project.projects.find((item) => item.id === projectId) ||
+          project.projects[0] ||
+          null;
+        this.project.set(row);
+        this.bundle.set(bundle);
+        this.agencies.set(bundle.agencies || []);
+        const requested = keepModule || this.selectedKey();
+        const moduleKey =
+          requested === MASTER_MODULE_KEY || this.moduleByKey(requested)
+            ? requested
+            : this.selectedKey();
+        this.selectedKey.set(moduleKey);
+        this.openGroupKey.set(
+          moduleKey === MASTER_MODULE_KEY ? 'project' : this.groupKeyFor(moduleKey),
+        );
+        this.masterDraft.set(draftFromProject(row));
+        this.loading.set(false);
+        if (moduleKey === MASTER_MODULE_KEY) {
+          this.editing.set(null);
+        } else {
+          const module = this.moduleByKey(moduleKey);
+          const records = this.items(module);
+          const keep = keepRowId ? records.find((item) => item.id === keepRowId) : null;
+          if (module) {
+            this.openForm(module, keep || this.defaultRow(module));
+          }
+        }
+        if (!row) {
+          this.error.set('This project was not found or is outside your district access.');
+        }
+      },
+      error: (err) => {
+        this.loading.set(false);
+        this.error.set(
+          err?.error?.error || err?.error?.message || 'Could not load project stages.',
+        );
+      },
+    });
+  }
+
+  private moduleByKey(key: string): LifecycleModuleDef | null {
+    for (const group of GROUPS) {
+      const match = group.modules.find((module) => module.key === key);
+      if (match) {
+        return match;
+      }
+    }
+    return null;
+  }
+
+  private loadSitePhotos(row: LifecycleRecord | null): void {
+    this.resetSitePhotos();
+    this.sitePhotos.set(photosFromRow(row));
+  }
+
+  private resetSitePhotos(): void {
+    this.sitePhotos().forEach((photo) => revokePhotoUrl(photo));
+    this.sitePhotos.set([]);
+  }
+
+  private refreshAgencies(includeId?: number | null): void {
+    this.api.tenderAgencyPicker(includeId).subscribe({
+      next: (res) => this.agencies.set(res.items || []),
+      error: () => undefined,
+    });
+  }
+
+  private ensureAgencyOption(row: LifecycleRecord): void {
+    const id = Number(row['agency_id'] || 0);
+    if (!id || this.agencies().some((agency) => agency.id === id)) {
+      return;
+    }
+    const name = String(row['agency_name'] || `Agency #${id}`);
+    this.agencies.update((list) => [
+      ...list,
+      {
+        id,
+        name,
+        current_status: String(row['agency_status'] || ''),
+        current_status_label: String(row['agency_status'] || ''),
+      },
+    ]);
+  }
+}

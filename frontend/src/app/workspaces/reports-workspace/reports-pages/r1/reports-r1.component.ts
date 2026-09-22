@@ -1,4 +1,4 @@
-import { Component, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -15,6 +15,7 @@ import {
   localIsoDate,
   compareMixedText,
 } from '../../reports-services/reports-api.service';
+import { DistrictScopeService } from '../../reports-services/district-scope.service';
 import {
   EXCEL_COLUMNS,
   isDateField as fieldIsDate,
@@ -70,6 +71,15 @@ export class ReportsR1Component {
   private readonly api = inject(ReportsApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly auth = inject(AuthService);
+  private readonly scope = inject(DistrictScopeService);
+  private readonly reloadOnScope = effect(() => {
+    this.scope.revision();
+    untracked(() => {
+      if (this.code()) {
+        this.reloadPreview();
+      }
+    });
+  });
 
   protected readonly isAdmin = this.auth.isAdmin();
 

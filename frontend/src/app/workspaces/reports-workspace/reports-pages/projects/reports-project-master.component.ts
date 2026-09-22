@@ -1,0 +1,357 @@
+import { Component, HostListener, computed, effect, inject, OnDestroy, OnInit, signal, untracked } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+import { ProtectedFileService } from '../../../../shared/components/protected-file/protected-file.service';
+import { Spinner } from '../../../../shared/components/spinner/spinner';
+import { Btn } from '../../../../shared/components/btn/btn';
+import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
+import { ReportProject, ReportsApiService } from '../../reports-services/reports-api.service';
+import { ReportsColumnOrderService } from '../../reports-services/reports-column-order.service';
+import { DistrictScopeService } from '../../reports-services/district-scope.service';
+import { ReportsDataTabs } from '../data-tabs/reports-data-tabs.component';
+import { ExcelColumn, MASTER_EXCEL_COLUMNS } from './reports-projects.component';
+import { ProjectMetadataFields } from './project-metadata-fields.component';
+import { emptyMasterDraft, payloadFromDraft } from './project-master-identity';
+import { openGoogleMapDialog, resolveMapCoords } from '../../../../shared/components/photo-capture/photo-location';
+
+const PAGE_SIZE = 50;
+const MULTI_SEP = '||';
+
+@Component({
+  selector: 'app-reports-project-master',
+  imports: [FormsModule, Spinner, ReportsDataTabs, Btn, ProjectMetadataFields],
+  templateUrl: './reports-project-master.component.html',
+  styleUrl: './reports-projects.component.scss',
+})
+export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
+  private readonly api = inject(ReportsApiService);
+  private readonly auth = inject(AuthService);
+  protected readonly files = inject(ProtectedFileService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly columnOrder = inject(ReportsColumnOrderService);
+  private readonly scope = inject(DistrictScopeService);
+  private readonly reloadOnScope = effect(() => {
+    this.scope.revision();
+    untracked(() => this.load());
+  });
+
+  protected readonly columns = computed(() =>
+    this.columnOrder.order('project-master', MASTER_EXCEL_COLUMNS),
+  );
+  protected readonly pageSize = PAGE_SIZE;
+  protected district = '';
+  protected q = '';
+  protected searchInput = '';
+  protected page = 1;
+  protected pageInput = 1;
+  protected sort = '';
+  protected dir: 'asc' | 'desc' = 'asc';
+  protected selectedKey: string | null = null;
+
+  protected readonly loading = signal(false);
+  protected readonly count = signal(0);
+  protected readonly rows = signal<ReportProject[]>([]);
+  protected readonly districts = signal<{ name: string; count: number }[]>([]);
+  protected readonly createOpen = signal(false);
+  protected readonly creating = signal(false);
+  protected createDraft: Record<string, string> = emptyMasterDraft();
+  protected createError = '';
+
+  protected get canAdd(): boolean {
+    return this.auth.canAdd();
+  }
+
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  protected get pageCount(): number {
+    return Math.max(1, Math.ceil(this.count() / PAGE_SIZE));
+  }
+
+  protected get sheetTitle(): string {
+    const names = this.district.split(MULTI_SEP).filter(Boolean);
+    if (!names.length) {
+      return 'Projects';
+    }
+    if (names.length === 1) {
+      return `District - ${names[0]}`;
+    }
+    return `${names.length} districts`;
+  }
+
+  protected get rangeLabel(): string {
+    const total = this.count();
+    if (!total) {
+      return '0 rows';
+    }
+    const start = (this.page - 1) * PAGE_SIZE + 1;
+    const end = Math.min(this.page * PAGE_SIZE, total);
+    return `${start}–${end} of ${total}`;
+  }
+
+  protected get districtTotal(): number {
+    return this.districts().reduce((sum, item) => sum + item.count, 0);
+  }
+
+  ngOnInit(): void {
+    this.route.queryParamMap.subscribe((params) => {
+      this.district = params.get('district') ?? '';
+      this.q = params.get('q') ?? '';
+      this.searchInput = this.q;
+      this.page = Math.max(1, Number(params.get('page') || 1) || 1);
+      this.pageInput = this.page;
+      this.sort = params.get('sort') ?? '';
+      this.dir = params.get('dir') === 'desc' ? 'desc' : 'asc';
+      this.load();
+    });
+  }
+
+  ngOnDestroy(): void {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+    }
+  }
+
+  protected onSearchInput(): void {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+    }
+    this.searchTimer = setTimeout(() => this.commitSearch(), 300);
+  }
+
+  protected commitSearch(): void {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+    const next = this.searchInput.trim();
+    if (next === this.q) {
+      return;
+    }
+    this.q = next;
+    this.page = 1;
+    this.writeQuery();
+  }
+
+  protected isDistrictChipActive(name: string): boolean {
+    return this.district.split(MULTI_SEP).includes(name);
+  }
+
+  protected toggleDistrict(name: string): void {
+    if (!name) {
+      this.district = '';
+      this.page = 1;
+      this.writeQuery();
+      return;
+    }
+    const current = this.district.split(MULTI_SEP).filter(Boolean);
+    const next = current.includes(name)
+      ? current.filter((item) => item !== name)
+      : [...current, name];
+    this.district = next.join(MULTI_SEP);
+    this.page = 1;
+    this.writeQuery();
+  }
+
+  protected sortBy(key: string, dir: 'asc' | 'desc'): void {
+    this.sort = key;
+    this.dir = dir;
+    this.writeQuery();
+  }
+
+  protected cell(row: ReportProject, key: string): string {
+    const value = (row as unknown as Record<string, unknown>)[key];
+    if (value == null || value === '') {
+      return '';
+    }
+    return String(value);
+  }
+
+  protected hasGpsMap(row: ReportProject): boolean {
+    return !!resolveMapCoords(row.latitude, row.longitude, row.gps_location);
+  }
+
+  protected openGpsMap(row: ReportProject, event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const coords = resolveMapCoords(row.latitude, row.longitude, row.gps_location);
+    if (!coords) {
+      return;
+    }
+    openGoogleMapDialog(coords.latitude, coords.longitude, row.location || '');
+  }
+
+  protected pctWidth(row: ReportProject, key: string): string {
+    const raw = this.cell(row, key).replace('%', '');
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) {
+      return '0%';
+    }
+    return `${Math.min(100, n)}%`;
+  }
+
+  protected isSelected(row: ReportProject, col: ExcelColumn): boolean {
+    return this.selectedKey === `${row.id}:${col.key}`;
+  }
+
+  protected isRowSelected(row: ReportProject): boolean {
+    return !!this.selectedKey?.startsWith(`${row.id}:`);
+  }
+
+  protected selectCell(row: ReportProject, col: ExcelColumn, event: Event): void {
+    event.stopPropagation();
+    this.selectedKey = `${row.id}:${col.key}`;
+  }
+
+  protected isFiltered(key: string): boolean {
+    return key === 'district' && !!this.district;
+  }
+
+  protected openRecord(row: ReportProject, event?: Event): void {
+    event?.stopPropagation();
+    event?.preventDefault();
+    this.router.navigate(['/reports/register', row.id, 'stages']);
+  }
+
+  protected openCreate(): void {
+    if (!this.canAdd || this.creating()) {
+      return;
+    }
+    this.createError = '';
+    this.createDraft = emptyMasterDraft();
+    const names = this.district.split(MULTI_SEP).filter(Boolean);
+    if (names.length === 1) {
+      this.createDraft['district'] = names[0];
+    }
+    this.createOpen.set(true);
+  }
+
+  protected closeCreate(): void {
+    if (this.creating()) {
+      return;
+    }
+    this.createOpen.set(false);
+    this.createError = '';
+    this.createDraft = emptyMasterDraft();
+  }
+
+  protected saveCreate(): void {
+    if (!this.canAdd || this.creating()) {
+      return;
+    }
+    const payload = payloadFromDraft(this.createDraft);
+    if (!payload['district']) {
+      this.createError = 'District Name is required';
+      return;
+    }
+    if (!payload['project_name']) {
+      this.createError = 'Name of Project is required';
+      return;
+    }
+    this.creating.set(true);
+    this.createError = '';
+    this.api.createProjectMaster(payload).subscribe({
+      next: () => {
+        this.creating.set(false);
+        this.createOpen.set(false);
+        this.createDraft = emptyMasterDraft();
+        this.page = 1;
+        this.writeQuery();
+        this.load();
+      },
+      error: (err) => {
+        this.creating.set(false);
+        this.createError = err?.error?.error || 'Could not add this project.';
+      },
+    });
+  }
+
+  protected prevPage(): void {
+    if (this.page <= 1) {
+      return;
+    }
+    this.page -= 1;
+    this.pageInput = this.page;
+    this.writeQuery();
+  }
+
+  protected nextPage(): void {
+    if (this.page >= this.pageCount) {
+      return;
+    }
+    this.page += 1;
+    this.pageInput = this.page;
+    this.writeQuery();
+  }
+
+  protected goToPage(): void {
+    const next = Math.min(this.pageCount, Math.max(1, Number(this.pageInput) || 1));
+    this.pageInput = next;
+    if (next === this.page) {
+      return;
+    }
+    this.page = next;
+    this.writeQuery();
+  }
+
+  protected clearAll(): void {
+    this.district = '';
+    this.q = '';
+    this.searchInput = '';
+    this.page = 1;
+    this.sort = '';
+    this.dir = 'asc';
+    this.writeQuery();
+  }
+
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    if (this.createOpen()) {
+      this.closeCreate();
+      return;
+    }
+    this.selectedKey = null;
+  }
+
+  private writeQuery(): void {
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        district: this.district || null,
+        q: this.q || null,
+        page: this.page > 1 ? this.page : null,
+        sort: this.sort || null,
+        dir: this.sort && this.dir === 'desc' ? 'desc' : null,
+      },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  private load(): void {
+    this.loading.set(true);
+    this.api
+      .projectMaster({
+        q: this.q || undefined,
+        district: this.district || undefined,
+        limit: PAGE_SIZE,
+        offset: (this.page - 1) * PAGE_SIZE,
+        sort: this.sort || undefined,
+        dir: this.sort ? this.dir : undefined,
+      })
+      .subscribe({
+        next: (res) => {
+          this.count.set(res.count);
+          this.rows.set(res.projects || []);
+          this.districts.set(
+            (res.districts || []).filter((item) => item.name && item.name !== 'Unassigned'),
+          );
+          this.loading.set(false);
+        },
+        error: () => {
+          this.rows.set([]);
+          this.count.set(0);
+          this.loading.set(false);
+        },
+      });
+  }
+}

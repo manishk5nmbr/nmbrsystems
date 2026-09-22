@@ -1,6 +1,7 @@
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
 import { ActivityEvent, ReportsApiService } from '../../reports-services/reports-api.service';
+import { displayReportDateTime } from '../../reports-services/reports-date';
 
 @Component({
   selector: 'app-project-activity-log',
@@ -132,13 +133,6 @@ export class ProjectActivityLog {
   }
 
   protected formatWhen(value: string | null): string {
-    if (!value) {
-      return '—';
-    }
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      return value;
-    }
-    return date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+    return displayReportDateTime(value);
   }
 }

@@ -1,0 +1,516 @@
+@if (showList()) {
+  @if (loading()) {
+    <div class="status">
+      <app-spinner />
+      Loading project records…
+    </div>
+  } @else {
+    <p class="lead">
+      Planning, approvals, tender, progress and bills for this project. Single-record stages edit
+      inline; multi-row stages use Add / Edit.
+    </p>
+
+    <div class="stack">
+      @for (group of groups; track group.key) {
+        <section class="group">
+          <h3>{{ group.title }}</h3>
+          <div class="cards">
+            @for (module of group.modules; track module.key) {
+              <article
+                class="card"
+                [class.card--single]="module.singleRecord"
+                [id]="'lifecycle-' + module.key"
+              >
+                <header class="card__head">
+                  <div>
+                    <h4>{{ module.title }}</h4>
+                    <p>
+                      @if (module.singleRecord) {
+                        {{ singleRecordLabel(module) }}
+                      } @else {
+                        {{ items(module).length }} record{{ items(module).length === 1 ? '' : 's' }}
+                      }
+                    </p>
+                  </div>
+                  @if (canAdd() && !module.readonly && !module.singleRecord) {
+                    <app-btn size="sm" (click)="openCreate(module)">Add</app-btn>
+                  }
+                </header>
+
+                @if (module.singleRecord) {
+                  <div class="card__form">
+                    @for (section of module.groups; track section.key) {
+                      <fieldset>
+                        <legend>{{ section.title }}</legend>
+                        <div class="grid">
+                          @for (field of fieldsIn(module, section.key); track field.key) {
+                            <label [class.wide]="field.wide">
+                              {{ field.label }}
+                              @if (field.type === 'textarea') {
+                                <textarea
+                                  rows="3"
+                                  [ngModel]="singleState(module).draft[field.key]"
+                                  (ngModelChange)="setSingleDraft(module, field.key, $event)"
+                                  [disabled]="saving() || !canSaveSingle(module)"
+                                ></textarea>
+                              } @else if (field.type === 'select') {
+                                <select
+                                  [ngModel]="singleState(module).draft[field.key]"
+                                  (ngModelChange)="setSingleDraft(module, field.key, $event)"
+                                  [disabled]="saving() || !canSaveSingle(module)"
+                                >
+                                  @for (option of field.options || []; track option.value) {
+                                    <option [value]="option.value">{{ option.label }}</option>
+                                  }
+                                </select>
+                              } @else if (field.type === 'file') {
+                                <input
+                                  type="file"
+                                  [accept]="fileLimits.documentAccept()"
+                                  (change)="
+                                    setSingleFile(
+                                      module,
+                                      field.key,
+                                      $any($event.target).files?.[0] || null
+                                    )
+                                  "
+                                  [disabled]="saving() || !canSaveSingle(module)"
+                                />
+                                <app-upload-hint [text]="fileLimits.documentHint()" />
+                                @if (singleState(module).files[field.key]) {
+                                  <small>Selected {{ singleState(module).files[field.key]?.name }}</small>
+                                } @else if (
+                                  !singleState(module).cleared[field.key] &&
+                                  fileName(singleState(module).row, field.key)
+                                ) {
+                                  <small>
+                                    @if (fileUrl(singleState(module).row, field.key)) {
+                                      <button
+                                        type="button"
+                                        class="file-link"
+                                        (click)="openFile(singleState(module).row, field.key, $event)"
+                                      >
+                                        {{ fileName(singleState(module).row, field.key) }}
+                                      </button>
+                                    } @else {
+                                      {{ fileName(singleState(module).row, field.key) }}
+                                    }
+                                    @if (canSaveSingle(module)) {
+                                      <button
+                                        type="button"
+                                        class="link"
+                                        (click)="clearSingleFile(module, field.key)"
+                                      >
+                                        Remove
+                                      </button>
+                                    }
+                                  </small>
+                                }
+                              } @else {
+                                <input
+                                  [type]="
+                                    field.type === 'date'
+                                      ? 'date'
+                                      : field.type === 'int'
+                                        ? 'number'
+                                        : 'text'
+                                  "
+                                  [step]="
+                                    field.type === 'decimal'
+                                      ? '0.01'
+                                      : field.type === 'int'
+                                        ? '1'
+                                        : null
+                                  "
+                                  [ngModel]="singleState(module).draft[field.key]"
+                                  (ngModelChange)="setSingleDraft(module, field.key, $event)"
+                                  [disabled]="saving() || !canSaveSingle(module)"
+                                />
+                              }
+                            </label>
+                          }
+                        </div>
+                      </fieldset>
+                    }
+                    @if (error() && savingModule() === module.key) {
+                      <p class="error form-status">{{ error() }}</p>
+                    }
+                    @if (!module.readonly) {
+                      <footer class="card__foot">
+                        @if (singleState(module).row?.can_delete) {
+                          <button
+                            type="button"
+                            class="danger"
+                            (click)="askDelete(module, singleState(module).row!)"
+                            [disabled]="saving()"
+                          >
+                            Delete
+                          </button>
+                        }
+                        <app-btn
+                          (click)="saveSingle(module)"
+                          [loading]="saving() && savingModule() === module.key"
+                          [disabled]="!canSaveSingle(module)"
+                        >
+                          {{
+                            saving() && savingModule() === module.key
+                              ? 'Saving…'
+                              : singleState(module).row
+                                ? 'Save changes'
+                                : 'Save record'
+                          }}
+                        </app-btn>
+                      </footer>
+                    }
+                  </div>
+                } @else if (!items(module).length) {
+                  <p class="empty">No records yet.</p>
+                } @else {
+                  <div class="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          @for (col of displayColumns(module); track col.key) {
+                            <th>{{ col.label }}</th>
+                          }
+                          <th></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (row of items(module); track row.id) {
+                          <tr>
+                            @for (col of displayColumns(module); track col.key) {
+                              <td>
+                                @if (col.key === 'map_url') {
+                                  @if (hasMap(row)) {
+                                    <button type="button" class="map-link" (click)="openMap(row)">
+                                      View map
+                                    </button>
+                                  } @else {
+                                    —
+                                  }
+                                } @else if (col.key === 'photos' || col.key === 'images') {
+                                  @if (rowPhotos(row).length) {
+                                    <button
+                                      type="button"
+                                      class="photo-grid-btn"
+                                      title="View photos"
+                                      (click)="openSlideshow(rowPhotos(row))"
+                                    >
+                                      <svg
+                                        viewBox="0 0 24 24"
+                                        width="18"
+                                        height="18"
+                                        aria-hidden="true"
+                                      >
+                                        <path
+                                          fill="currentColor"
+                                          d="M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4 2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z"
+                                        />
+                                      </svg>
+                                    </button>
+                                  } @else {
+                                    —
+                                  }
+                                } @else if (isFileColumn(module, col.key)) {
+                                  @if (fileUrl(row, col.key)) {
+                                    <button
+                                      type="button"
+                                      class="file-link"
+                                      (click)="openFile(row, col.key, $event)"
+                                    >
+                                      {{ fileName(row, col.key) || 'View' }}
+                                    </button>
+                                  } @else {
+                                    —
+                                  }
+                                } @else {
+                                  {{ cell(row, col.key) }}
+                                }
+                              </td>
+                            }
+                            <td class="actions">
+                              @if (row.can_edit && !module.readonly) {
+                                <button type="button" (click)="openEdit(module, row)">Edit</button>
+                              }
+                              @if (row.can_delete && !module.readonly) {
+                                <button
+                                  type="button"
+                                  class="danger"
+                                  (click)="askDelete(module, row)"
+                                >
+                                  Delete
+                                </button>
+                              }
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                }
+              </article>
+            }
+          </div>
+        </section>
+      }
+    </div>
+  }
+}
+
+@if (dialog(); as open) {
+  <div class="overlay" (click)="closeDialog()">
+    <div class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <header class="dialog__head">
+        <div>
+          <p>{{ open.row ? 'Edit record' : 'Add record' }}</p>
+          <h2>{{ open.module.title }}</h2>
+        </div>
+        <button type="button" class="ghost" (click)="closeDialog()" [disabled]="saving()">
+          Close
+        </button>
+      </header>
+      <div class="dialog__body">
+        @for (group of open.module.groups; track group.key) {
+          <fieldset>
+            <legend>{{ group.title }}</legend>
+            <div class="grid">
+              @for (field of fieldsIn(open.module, group.key); track field.key) {
+                <label [class.wide]="field.wide">
+                  {{ field.label }}
+                  @if (field.type === 'textarea') {
+                    <textarea
+                      rows="3"
+                      [ngModel]="draft()[field.key]"
+                      (ngModelChange)="setDraft(field.key, $event)"
+                      [disabled]="saving()"
+                    ></textarea>
+                  } @else if (field.type === 'select') {
+                    <select
+                      [ngModel]="draft()[field.key]"
+                      (ngModelChange)="setDraft(field.key, $event)"
+                      [disabled]="saving()"
+                    >
+                      @for (option of field.options || []; track option.value) {
+                        <option [value]="option.value">{{ option.label }}</option>
+                      }
+                    </select>
+                  } @else if (field.type === 'event_type') {
+                    <select
+                      [ngModel]="draft()[field.key]"
+                      (ngModelChange)="setDraft(field.key, $event)"
+                      [disabled]="saving()"
+                    >
+                      <option value="">Select an event type</option>
+                      @for (type of eventTypes(); track type.id) {
+                        <option [value]="type.id">{{ type.name }}</option>
+                      }
+                    </select>
+                  } @else if (field.type === 'fact_type') {
+                    <select
+                      [ngModel]="draft()[field.key]"
+                      (ngModelChange)="setDraft(field.key, $event)"
+                      [disabled]="saving()"
+                    >
+                      <option value="">Select a fact type</option>
+                      @for (type of factTypes(); track type.id) {
+                        <option [value]="type.id">{{ type.name }}</option>
+                      }
+                    </select>
+                  } @else if (field.type === 'unit') {
+                    <select
+                      [ngModel]="draft()[field.key]"
+                      (ngModelChange)="setDraft(field.key, $event)"
+                      [disabled]="saving()"
+                    >
+                      <option value="">Select a unit</option>
+                      @for (unit of units(); track unit.id) {
+                        <option [value]="unit.id">{{ unit.name }}</option>
+                      }
+                    </select>
+                  } @else if (field.type === 'issue_category') {
+                    <select
+                      [ngModel]="draft()[field.key]"
+                      (ngModelChange)="setDraft(field.key, $event)"
+                      [disabled]="saving()"
+                    >
+                      <option value="">Select an issue category</option>
+                      @for (category of issueCategories(); track category.id) {
+                        <option [value]="category.id">{{ category.name }}</option>
+                      }
+                    </select>
+                  } @else if (field.type === 'consultant_type') {
+                    <select
+                      [ngModel]="draft()[field.key]"
+                      (ngModelChange)="setDraft(field.key, $event)"
+                      [disabled]="saving()"
+                    >
+                      <option value="">Select a consultant type</option>
+                      @for (type of consultantTypes(); track type.id) {
+                        <option [value]="type.id">{{ type.name }}</option>
+                      }
+                    </select>
+                  } @else if (field.type === 'consultant') {
+                    <select
+                      [ngModel]="draft()[field.key]"
+                      (ngModelChange)="setDraft(field.key, $event)"
+                      [disabled]="saving() || !draft()['consultant_type_id']"
+                    >
+                      <option value="">Select a consultant</option>
+                      @for (consultant of consultantsForSelectedType(); track consultant.id) {
+                        <option [value]="consultant.id">{{ consultant.name }}</option>
+                      }
+                    </select>
+                  } @else if (field.type === 'agency') {
+                    <select
+                      [ngModel]="draft()[field.key]"
+                      (ngModelChange)="setDraft(field.key, $event)"
+                      [disabled]="saving()"
+                    >
+                      <option value="">Select an agency</option>
+                      @for (agency of agencies(); track agency.id) {
+                        <option [value]="agency.id">{{ agencyLabel(agency) }}</option>
+                      }
+                    </select>
+                  } @else if (field.type === 'fk') {
+                    <select
+                      [ngModel]="draft()[field.key]"
+                      (ngModelChange)="setDraft(field.key, $event)"
+                      [disabled]="saving()"
+                    >
+                      <option value="">Select a bill</option>
+                      @for (bill of bills(); track bill.id) {
+                        <option [value]="bill.id">{{ billLabel(bill) }}</option>
+                      }
+                    </select>
+                  } @else if (field.type === 'file') {
+                    @if (field.capture === 'image') {
+                      <div class="thumbs">
+                        @for (photo of sitePhotos(); track photo.key; let i = $index) {
+                          <span class="thumb">
+                            <img
+                              [src]="photo.url | protectedSrc | async"
+                              [alt]="photo.original_name || 'Progress photo'"
+                              (click)="openSlideshow(sitePhotos(), i)"
+                            />
+                            <button
+                              type="button"
+                              class="thumb__remove"
+                              (click)="removeSitePhoto(photo)"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        }
+                      </div>
+                      <app-photo-capture
+                        [disabled]="saving()"
+                        [maxBytes]="fileLimits.imageMaxBytes()"
+                        [accept]="fileLimits.imageAccept()"
+                        [hint]="fileLimits.imageHint()"
+                        (selected)="onPhotoSelected(field.key, $event)"
+                      />
+                    } @else {
+                      <input
+                        type="file"
+                        [accept]="fileLimits.documentAccept()"
+                        (change)="setFile(field.key, $any($event.target).files?.[0] || null)"
+                        [disabled]="saving()"
+                      />
+                      <app-upload-hint [text]="fileLimits.documentHint()" />
+                    }
+                    @if (field.capture !== 'image' && files()[field.key]) {
+                      <small>Selected {{ files()[field.key]?.name }}</small>
+                    } @else if (
+                      field.capture !== 'image' &&
+                      !cleared()[field.key] &&
+                      fileName(open.row, field.key)
+                    ) {
+                      <small>
+                        @if (fileUrl(open.row, field.key)) {
+                          <button
+                            type="button"
+                            class="file-link"
+                            (click)="openFile(open.row, field.key, $event)"
+                          >
+                            {{ fileName(open.row, field.key) }}
+                          </button>
+                        } @else {
+                          {{ fileName(open.row, field.key) }}
+                        }
+                        <button type="button" class="link" (click)="clearFile(field.key)">
+                          Remove
+                        </button>
+                      </small>
+                    }
+                  } @else if (field.type === 'map') {
+                    @if (hasMap()) {
+                      <button type="button" class="map-link" (click)="openMap()">
+                        View on Google Maps
+                      </button>
+                    } @else {
+                      <small>Take a photo to capture the site location.</small>
+                    }
+                  } @else {
+                    <input
+                      [type]="
+                        field.type === 'date' ? 'date' : field.type === 'int' ? 'number' : 'text'
+                      "
+                      [step]="field.type === 'decimal' ? '0.01' : field.type === 'int' ? '1' : null"
+                      [ngModel]="draft()[field.key]"
+                      (ngModelChange)="setDraft(field.key, $event)"
+                      [attr.readonly]="field.readonly ? true : null"
+                      [disabled]="saving()"
+                    />
+                  }
+                </label>
+              }
+            </div>
+          </fieldset>
+        }
+        @if (error()) {
+          <p class="error form-status">{{ error() }}</p>
+        }
+      </div>
+      <footer class="dialog__foot">
+        <app-btn variant="ghost" (click)="closeDialog()" [disabled]="saving()">Cancel</app-btn>
+        <app-btn (click)="save()" [loading]="saving()" [disabled]="saving()">
+          {{ saving() ? 'Saving…' : open.row ? 'Save changes' : 'Create record' }}
+        </app-btn>
+      </footer>
+    </div>
+  </div>
+}
+
+@if (confirmDelete(); as pending) {
+  <div class="overlay overlay--confirm" (click)="cancelDelete()">
+    <div class="confirm" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <h2>Delete this {{ pending.module.title.toLowerCase() }}?</h2>
+      <p>
+        The current row is copied to audit before it is removed. Super User can restore it later.
+      </p>
+      @if (error()) {
+        <p class="error">{{ error() }}</p>
+      }
+      <div class="dialog__foot">
+        <app-btn variant="ghost" (click)="cancelDelete()" [disabled]="saving()">Cancel</app-btn>
+        <app-btn
+          variant="secondary"
+          (click)="confirmRemove()"
+          [loading]="saving()"
+          [disabled]="saving()"
+        >
+          {{ saving() ? 'Deleting…' : 'Delete record' }}
+        </app-btn>
+      </div>
+    </div>
+  </div>
+}
+
+@if (slideshow(); as show) {
+  <app-photo-slideshow
+    [photos]="show.photos"
+    [startIndex]="show.index"
+    (closed)="closeSlideshow()"
+  />
+}

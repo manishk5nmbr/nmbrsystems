@@ -1,0 +1,133 @@
+<app-page-header
+  title="Reporting superset"
+  subtitle="Catalog only — one row per project. Existing reports still run on their current queries."
+/>
+
+<section class="panel gpms-card intro">
+  <h2>Grain</h2>
+  <p>
+    The superset is a <strong>project-level row</strong>: metadata from
+    <code>rg_projects</code>, lookup names (district, scheme, facility), the
+    <strong>active contract</strong>, and the <strong>latest</strong> progress
+    (progression, else snapshot). Child history stays on its own tables so a
+    project is never duplicated.
+  </p>
+  <div class="stats">
+    <span>{{ counts().one }} × 1:1</span>
+    <span>{{ counts().latest }} × latest child</span>
+    <span>{{ counts().own }} × own table</span>
+  </div>
+</section>
+
+<section class="panel gpms-card">
+  <h2>Which screens would read it</h2>
+  <div class="screen-grid">
+    @for (screen of screens; track screen.key) {
+      <a class="screen" [routerLink]="screen.route">
+        <header>
+          <h3>{{ screen.name }}</h3>
+          <small [class.screen__on]="readsSuperset(screen)">
+            {{ readsSuperset(screen) ? 'Would read superset' : screen.reads === 'masters' ? 'Masters' : 'Own table' }}
+          </small>
+        </header>
+        <p class="screen__grain">{{ screen.grain }}</p>
+        <p>{{ screen.note }}</p>
+      </a>
+    }
+  </div>
+</section>
+
+<section class="panel gpms-card">
+  <header class="table-head">
+    <div>
+      <h2>Columns</h2>
+      <p>{{ counts().shown }} shown</p>
+    </div>
+    <label class="search">
+      <span class="visually-hidden">Search columns</span>
+      <input
+        type="search"
+        [ngModel]="query()"
+        (ngModelChange)="query.set($event)"
+        placeholder="Search label, key, or table"
+      />
+    </label>
+  </header>
+
+  <div class="filters" role="group" aria-label="Grain">
+    @for (item of grainFilters; track item.id) {
+      <button
+        type="button"
+        class="chip"
+        [class.chip--on]="grain() === item.id"
+        (click)="grain.set(item.id)"
+      >
+        {{ item.label }}
+      </button>
+    }
+  </div>
+  <div class="filters" role="group" aria-label="Status">
+    @for (item of statusFilters; track item.id) {
+      <button
+        type="button"
+        class="chip"
+        [class.chip--on]="status() === item.id"
+        (click)="status.set(item.id)"
+      >
+        {{ item.label }}
+      </button>
+    }
+  </div>
+  <label class="screen-filter">
+    Screen
+    <select [ngModel]="screenKey()" (ngModelChange)="screenKey.set($event)">
+      <option value="all">All screens</option>
+      @for (screen of screens; track screen.key) {
+        <option [value]="screen.key">{{ screen.name }}</option>
+      }
+    </select>
+  </label>
+
+  <div class="sheet-scroll">
+    <table class="sheet">
+      <thead>
+        <tr>
+          <th>Column</th>
+          <th>Grain</th>
+          <th>Source</th>
+          <th>Screens</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (col of columns(); track col.key) {
+          <tr>
+            <td>
+              <strong>{{ col.label }}</strong>
+              <code>{{ col.key }}</code>
+            </td>
+            <td>
+              <span class="tag" [attr.data-grain]="col.grain">{{ grainLabel[col.grain] }}</span>
+              @if (col.latestRule) {
+                <p class="rule">{{ col.latestRule }}</p>
+              }
+            </td>
+            <td class="source">{{ col.source }}</td>
+            <td>
+              @for (key of col.screens; track key) {
+                <span class="pill">{{ screenName(key) }}</span>
+              }
+            </td>
+            <td>
+              <span class="tag" [attr.data-status]="col.status">{{ statusLabel[col.status] }}</span>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5" class="empty">No columns match those filters.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

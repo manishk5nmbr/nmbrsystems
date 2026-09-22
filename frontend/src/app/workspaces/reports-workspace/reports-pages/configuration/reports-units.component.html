@@ -1,0 +1,73 @@
+<a class="back" routerLink="/reports/configuration/software">← Software configuration</a>
+<app-page-header title="Units" subtitle="Manage units available in Project Key Facts. Super User only." />
+
+@if (loading()) {
+  <div class="panel gpms-card"><app-spinner /></div>
+} @else {
+  <section class="panel gpms-card">
+    <header class="head">
+      <div>
+        <h2 class="panel__title">Units</h2>
+        <p class="panel__lead">Active units appear in the Key Facts unit dropdown.</p>
+      </div>
+    </header>
+    @if (error()) { <p class="rg-error">{{ error() }}</p> }
+    <form class="add" (submit)="add(); $event.preventDefault()">
+      <label>
+        New unit
+        <input
+          name="unitName"
+          [(ngModel)]="draftName"
+          [disabled]="saving() || !canEdit()"
+          placeholder="e.g. Cu. Mtr."
+        />
+      </label>
+      <label class="add__active">
+        <input
+          type="checkbox"
+          name="draftActive"
+          [(ngModel)]="draftActive"
+          [disabled]="saving() || !canEdit()"
+        />
+        Active
+      </label>
+      <app-btn size="sm" [disabled]="saving() || !canEdit() || !draftName.trim()" (click)="add()">
+        Add unit
+      </app-btn>
+    </form>
+    <table class="rg-table">
+      <thead><tr><th>Unit</th><th>Active</th><th>Project facts</th><th></th></tr></thead>
+      <tbody>
+        @for (row of items(); track row.id) {
+          <tr [class.inactive]="!row.is_active">
+            <td>
+              @if (editingId() === row.id) {
+                <input name="editName" [(ngModel)]="editName" [disabled]="saving()" />
+              } @else {
+                {{ row.name }}
+              }
+            </td>
+            <td>
+              <input
+                type="checkbox"
+                [checked]="row.is_active"
+                [disabled]="saving() || !canEdit()"
+                (change)="toggleActive(row, $event)"
+              />
+            </td>
+            <td>{{ row.facts }}</td>
+            <td class="actions">
+              @if (editingId() === row.id) {
+                <app-btn size="sm" [disabled]="!editName.trim()" (click)="saveEdit(row)">Save</app-btn>
+                <app-btn size="sm" variant="ghost" (click)="cancelEdit()">Cancel</app-btn>
+              } @else {
+                <app-btn size="sm" variant="ghost" (click)="startEdit(row)">Edit</app-btn>
+                <app-btn size="sm" variant="ghost" [disabled]="!!row.facts" (click)="remove(row)">Delete</app-btn>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </section>
+}

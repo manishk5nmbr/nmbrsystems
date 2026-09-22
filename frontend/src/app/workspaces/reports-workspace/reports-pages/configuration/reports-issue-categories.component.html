@@ -1,0 +1,76 @@
+<a class="back" routerLink="/reports/configuration/software">← Software configuration</a>
+<app-page-header
+  title="Issue categories"
+  subtitle="Manage categories available in Project Issues. Super User only."
+/>
+
+@if (loading()) {
+  <div class="panel gpms-card"><app-spinner /></div>
+} @else {
+  <section class="panel gpms-card">
+    <header class="head">
+      <div>
+        <h2 class="panel__title">Issue categories</h2>
+        <p class="panel__lead">Active categories appear on the Project Issues form.</p>
+      </div>
+    </header>
+    @if (error()) { <p class="rg-error">{{ error() }}</p> }
+    <form class="add" (submit)="add(); $event.preventDefault()">
+      <label>
+        New category
+        <input
+          name="categoryName"
+          [(ngModel)]="draftName"
+          [disabled]="saving() || !canEdit()"
+          placeholder="e.g. Utility Shifting"
+        />
+      </label>
+      <label class="add__active">
+        <input
+          type="checkbox"
+          name="draftActive"
+          [(ngModel)]="draftActive"
+          [disabled]="saving() || !canEdit()"
+        />
+        Active
+      </label>
+      <app-btn size="sm" [disabled]="saving() || !canEdit() || !draftName.trim()" (click)="add()">
+        Add category
+      </app-btn>
+    </form>
+    <table class="rg-table">
+      <thead><tr><th>Category</th><th>Active</th><th>Project issues</th><th></th></tr></thead>
+      <tbody>
+        @for (row of items(); track row.id) {
+          <tr [class.inactive]="!row.is_active">
+            <td>
+              @if (editingId() === row.id) {
+                <input name="editName" [(ngModel)]="editName" [disabled]="saving()" />
+              } @else {
+                {{ row.name }}
+              }
+            </td>
+            <td>
+              <input
+                type="checkbox"
+                [checked]="row.is_active"
+                [disabled]="saving() || !canEdit()"
+                (change)="toggleActive(row, $event)"
+              />
+            </td>
+            <td>{{ row.issues }}</td>
+            <td class="actions">
+              @if (editingId() === row.id) {
+                <app-btn size="sm" [disabled]="!editName.trim()" (click)="saveEdit(row)">Save</app-btn>
+                <app-btn size="sm" variant="ghost" (click)="cancelEdit()">Cancel</app-btn>
+              } @else {
+                <app-btn size="sm" variant="ghost" (click)="startEdit(row)">Edit</app-btn>
+                <app-btn size="sm" variant="ghost" [disabled]="!!row.issues" (click)="remove(row)">Delete</app-btn>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </section>
+}

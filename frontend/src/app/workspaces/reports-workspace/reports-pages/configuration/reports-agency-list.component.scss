@@ -1,0 +1,84 @@
+.back {
+  display: inline-block;
+  margin: 0 0 0.75rem;
+  color: #1f4e79;
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.panel {
+  padding: 16px;
+}
+
+.panel__title {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
+
+.panel__lead {
+  margin: 0;
+  color: var(--muted, #667085);
+  font-size: 0.875rem;
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+  margin-bottom: 1rem;
+}
+
+.status-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.status-list li {
+  margin: 0 0 0.65rem;
+}
+
+.status-list label {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--sheet-line, #eceef2);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.status-list label.locked {
+  background: #f8fafc;
+}
+
+.status-list input {
+  margin-top: 0.2rem;
+}
+
+.status-list strong {
+  display: block;
+}
+
+.status-list small {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--muted, #667085);
+}
+
+.rg-ok {
+  color: #067647;
+  margin: 0 0 0.75rem;
+}
+
+.rg-error {
+  color: #b42318;
+  margin: 0 0 0.75rem;
+}
+
+@media (max-width: 800px) {
+  .head {
+    flex-direction: column;
+  }
+}

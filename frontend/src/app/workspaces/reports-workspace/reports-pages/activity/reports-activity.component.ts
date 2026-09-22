@@ -10,6 +10,7 @@ import {
   ActivityFieldOption,
   ReportsApiService,
 } from '../../reports-services/reports-api.service';
+import { displayReportDateTime } from '../../reports-services/reports-date';
 
 const PAGE_SIZE = 50;
 
@@ -109,14 +110,7 @@ export class ReportsActivityComponent implements OnInit {
   }
 
   protected formatWhen(value: string | null): string {
-    if (!value) {
-      return '';
-    }
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      return value;
-    }
-    return date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+    return displayReportDateTime(value, '');
   }
 
   protected sourceLabel(source: string): string {

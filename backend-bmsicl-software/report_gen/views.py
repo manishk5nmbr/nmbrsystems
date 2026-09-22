@@ -1,3 +1,4 @@
+import re
 from calendar import month_abbr, monthrange
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -10,6 +11,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.db.models import (CharField, Count, Exists, OuterRef, Q, Subquery,
                               Sum, Value)
+from django.db.models.deletion import ProtectedError
 from django.db.models.functions import (Coalesce, Concat, Lower, Trim,
                                         TruncMonth)
 from django.http import FileResponse, HttpResponse, JsonResponse
@@ -20,8 +22,9 @@ from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 
 from authentication.models import User as AuthUser
-from core_app.view_helpers import (method_not_allowed, parse_int,
-                                   parse_request_body)
+from core_app.view_helpers import (method_not_allowed, parse_bool,
+                                   parse_date_value, parse_decimal, parse_int,
+                                   parse_request_body, serialize_date)
 
 from .abstract import ABS_DEFINITION
 from .activity import FIELD_LABELS, record_activity, serialize_activity_event
@@ -33,30 +36,55 @@ from .generators import (SCHEME_EXTRACTS, _data_style, _header_style,
 from .interactive import (build_interactive_preview, build_interactive_setup,
                           interactive_export_response, interactive_meta,
                           preset_config_from_payload, serialize_preset)
-from .models import (PROGRESSION_FILE_LIMIT, PROGRESSION_PHOTO_LIMIT,
-                     ActivityEvent, ActivitySource, Agency, AmountUnit, Block,
-                     Constituency, Contract, District, FacilityType,
+from .presentations import (build_presentation_photos, build_presentation_preview,
+                            build_presentation_setup, presentation_meta,
+                            presentation_pptx_response,
+                            preset_config_from_payload as presentation_preset_config,
+                            serialize_preset as serialize_presentation_preset)
+from .models import (DEFAULT_AGENCY_TYPES, DEFAULT_CONSULTANT_TYPES,
+                     DEFAULT_EVENT_TYPES, DEFAULT_FACT_TYPES,
+                     DEFAULT_ISSUE_CATEGORIES, DEFAULT_UNITS,
+                     DEFAULT_COUNTRY_CODE, PROGRESSION_FILE_LIMIT,
+                     PROGRESSION_PHOTO_LIMIT, ActivityEvent, ActivitySource,
+                     Agency, AgencyStatus, AgencyStatusEvent, AgencyType,
+                     AmountUnit, Block, Constituency, ConsultantMaster,
+                     ConsultantType, Contract, Country, District, EventType,
+                     FactType, FacilityType, IssueCategory,
                      FinancialForecast, FinancialReport, ImportBatch,
                      ImportBatchStatus, ImportIssue, InteractivePreset,
-                     ProgressionFile, ProgressionPhoto, ProgressSnapshot,
-                     Project, ProjectProgression, ProjectStatus, ReportRun,
-                     Scheme)
+                     PresentationPreset,
+                     Panchayat, PhysicalProgressPhoto, ProgressionFile,
+                     ProgressionPhoto, ProgressSnapshot, Project, ProjectAgreement,
+                     ProjectBill,
+                     ProjectBillPayment, ProjectProgression, ProjectStatus,
+                     ReportRun, Scheme, Subdivision, UnitMaster)
 from .official_geo import (official_geo_payload, suggest_block,
                            suggest_constituency)
 from .parser import (build_import_template_bytes, inspect_workbook_mapping,
                      parse_date, parse_district_wise, parse_number, slug)
 from .services import (APPLY_REQUEST_BUDGET_SECONDS, CR_TO_RUPEES,
-                       OFFICIAL_DISTRICT_KEYS, apply_import_batch,
+                       OFFICIAL_DISTRICT_KEYS, AgencyProfileError,
+                       ConsultantProfileError, apply_agency_profile,
+                       apply_consultant_profile, apply_import_batch,
                        create_import_batch, get_or_create_block,
                        get_or_create_constituency, get_or_create_district,
-                       get_or_create_scheme, infer_status, remap_import_batch,
-                       resolve_agency, retain_geo_names, seed_reference_data)
+                       get_or_create_panchayat, get_or_create_scheme,
+                       get_or_create_subdivision, infer_status,
+                       parse_agency_status, remap_import_batch, resolve_agency,
+                       retain_geo_names, seed_reference_data)
+from .software_settings import upload_error
 
 CREATE_FIELDS = [
     "district",
     "constituency",
+    "subdivision",
     "block",
+    "panchayat",
+    "ward_no",
     "location",
+    "gps_location",
+    "latitude",
+    "longitude",
     "fund",
     "project_group_name",
     "project_name",
@@ -91,6 +119,7 @@ CREATE_FIELDS = [
     "current_status",
     "remarks",
     "expected_completion",
+    "actual_completion_date",
 ]
 
 
@@ -156,17 +185,27 @@ REPORTS = [
 
 
 def _parse_date(value):
+    return parse_date_value(value)
+
+
+def _iso_date(value):
     if not value:
-        return None
-    return datetime.strptime(str(value)[:10], "%Y-%m-%d").date()
+        return ""
+    try:
+        parsed = parse_date_value(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return serialize_date(parsed) or ""
 
 
-def _serialize_batch(batch: ImportBatch):
+def _serialize_batch(batch: ImportBatch, request=None):
+    from .stored_files import stored_file_url
+
     actor = batch.imported_by
     return {
         "id": batch.id,
         "source_filename": batch.source_filename,
-        "as_on_date": batch.as_on_date.isoformat(),
+        "as_on_date": serialize_date(batch.as_on_date),
         "status": batch.status,
         "row_count": batch.row_count,
         "warning_count": batch.warning_count,
@@ -180,6 +219,8 @@ def _serialize_batch(batch: ImportBatch):
         "imported_by": (actor.get_full_name() or actor.username) if actor else "",
         "column_map": batch.column_map or {},
         "mapping_confirmed": bool(batch.mapping_confirmed),
+        # Download icon only when the upload file is still on disk/storage.
+        "upload_url": stored_file_url(request, batch.upload, require_present=True),
     }
 
 
@@ -206,7 +247,9 @@ def _serialize_issue(issue: ImportIssue):
     }
 
 
-def _ingest_preview(batch: ImportBatch, *, issue_limit=ISSUE_PREVIEW_LIMIT):
+def _ingest_preview(
+    batch: ImportBatch, *, issue_limit=ISSUE_PREVIEW_LIMIT, mapping: dict | None = None
+):
     issues = list(batch.issues.all()[:issue_limit])
     skip_rows = 0
     parsed_by_key = {
@@ -243,7 +286,9 @@ def _ingest_preview(batch: ImportBatch, *, issue_limit=ISSUE_PREVIEW_LIMIT):
         "issue_rows": list(grouped.values()),
         "will_import": max((batch.row_count or 0) - skip_rows, 0),
         "will_skip": skip_rows,
-        "mapping": _ingest_mapping(batch),
+        "mapping": mapping
+        if mapping is not None
+        else _ingest_mapping(batch),
     }
 
 
@@ -263,14 +308,6 @@ def _ingest_mapping(batch: ImportBatch) -> dict:
         column_map=batch.column_map or None,
         confirmed=bool(batch.mapping_confirmed),
     )
-
-
-def _iso_date(value):
-    if not value:
-        return ""
-    if hasattr(value, "isoformat"):
-        return value.isoformat()[:10]
-    return str(value)[:10]
 
 
 def _fmt_pct(value):
@@ -294,7 +331,7 @@ def _fmt_dt(value):
         return ""
     if timezone.is_naive(value):
         value = timezone.make_aware(value)
-    return timezone.localtime(value).strftime("%Y-%m-%d %H:%M")
+    return timezone.localtime(value).strftime("%d/%m/%Y %H:%M")
 
 
 def _status_label(code):
@@ -364,8 +401,14 @@ FUND_LABELS = {
 SORT_FIELDS = {
     "district": "district__name_en",
     "constituency": "constituency__name_en",
+    "subdivision": "subdivision__name_en",
     "block": "block__name_en",
+    "panchayat": "panchayat__name_en",
+    "ward_no": "ward_no",
     "location": "location_text",
+    "gps_location": "gps_location",
+    "latitude": "latitude",
+    "longitude": "longitude",
     "project_name": "project_name",
     "description": "description",
     "fund": "scheme__code",
@@ -396,6 +439,7 @@ SORT_FIELDS = {
     "duration_tentative": "duration_tentative_raw",
     "duration_actual": "duration_actual_raw",
     "completion_date": "completion_raw",
+    "actual_completion_date": "actual_completion_date",
     "physical_pct": "latest_physical",
     "financial_pct": "latest_financial",
     "status_label": "status",
@@ -423,24 +467,33 @@ def _loa_file_name(project: Project) -> str:
     return ""
 
 
+def _project_loa_url(project_id) -> str:
+    from django.urls import reverse
+
+    if not project_id:
+        return ""
+    return reverse("report_gen:project_loa_file", args=[project_id])
+
+
 def _serialize_project(project: Project, sl_no=None, request=None):
     district = project.district
     loa_name = _loa_file_name(project)
-    loa_url = ""
-    if request:
-        loa_url = _media_abs(request, project.loa_issued_file)
-    elif project.loa_issued_file:
-        try:
-            loa_url = project.loa_issued_file.url
-        except ValueError:
-            loa_url = ""
+    loa_url = (
+        _project_loa_url(project.id) if loa_name or project.loa_issued_file else ""
+    )
     return {
         "id": project.id,
         "sl_no": sl_no,
         "district": district.name_en if district else "",
         "constituency": project.constituency.name_en if project.constituency else "",
+        "subdivision": project.subdivision.name_en if project.subdivision else "",
         "block": project.block.name_en if project.block else "",
+        "panchayat": project.panchayat.name_en if project.panchayat else "",
+        "ward_no": project.ward_no or "",
         "location": project.location_text,
+        "gps_location": project.gps_location or "",
+        "latitude": project.latitude or "",
+        "longitude": project.longitude or "",
         "fund": _fund_label(project),
         "project_group_name": project.project_group_name or "",
         "project_name": project.project_name,
@@ -452,39 +505,37 @@ def _serialize_project(project: Project, sl_no=None, request=None):
         or _fmt_cr(project.revised_aa_amount_rupees),
         "aa_amount_revision_date": _iso_date(project.aa_amount_revision_date),
         "revised_aa_comments": project.revised_aa_comments or "",
-        "nit_publish_date": project.nit_publish_date_raw or "",
+        "nit_publish_date": _iso_date(project.nit_publish_date_raw),
         "nit_publish_comment": project.nit_publish_comment or "",
-        "tec_completed": project.tec_completed_raw or "",
+        "tec_completed": _iso_date(project.tec_completed_raw),
         "tec_completed_comment": project.tec_completed_comment or "",
-        "financial_complete": project.financial_complete_raw or "",
+        "financial_complete": _iso_date(project.financial_complete_raw),
         "financial_complete_comment": project.financial_complete_comment or "",
-        "loa_issued": project.loa_issued_raw or "",
+        "loa_issued": _iso_date(project.loa_issued_raw),
         "loa_issued_file": loa_name,
         "loa_issued_file_url": loa_url,
         "loa_issued_note": project.loa_issued_note or "",
         "agency": getattr(project, "agency_name", None) or "",
         "agency_notes": getattr(project, "agency_notes", None) or "",
         "agreement_amount": getattr(project, "agreement_raw", None) or "",
-        "agreement_amount_comments": getattr(
-            project, "agreement_amount_comments", None
-        )
+        "agreement_amount_comments": getattr(project, "agreement_amount_comments", None)
         or "",
         "revised_amount": getattr(project, "revised_raw", None) or "",
-        "agreement_date": getattr(project, "agreement_date_raw", None) or "",
-        "work_order_date": getattr(project, "work_order_date_raw", None) or "",
-        "start_date": getattr(project, "start_raw", None) or "",
+        "agreement_date": _iso_date(getattr(project, "agreement_date_raw", None)),
+        "work_order_date": _iso_date(getattr(project, "work_order_date_raw", None)),
+        "start_date": _iso_date(getattr(project, "start_raw", None)),
         "duration_tentative": project.duration_tentative_raw or "",
         "duration_actual": project.duration_actual_raw or "",
-        "completion_date": getattr(project, "completion_raw", None) or "",
+        "completion_date": _iso_date(getattr(project, "completion_raw", None)),
+        "actual_completion_date": _iso_date(
+            getattr(project, "actual_completion_date", None)
+        ),
         "physical_pct": _fmt_pct(getattr(project, "latest_physical", None)),
         "financial_pct": _fmt_pct(getattr(project, "latest_financial", None)),
         "current_status": getattr(project, "latest_status_text", None) or "",
         "remarks": getattr(project, "latest_remarks", None) or "",
-        "expected_completion": project.expected_completion_raw
-        or (
-            project.expected_completion_date.isoformat()
-            if project.expected_completion_date
-            else ""
+        "expected_completion": _iso_date(
+            project.expected_completion_raw or project.expected_completion_date
         ),
         "region": district.region if district else "",
         "scheme": project.scheme.code if project.scheme else "",
@@ -507,12 +558,18 @@ def _search_projects(qs, request):
         | Q(project_group_name__icontains=q)
         | Q(description__icontains=q)
         | Q(location_text__icontains=q)
+        | Q(gps_location__icontains=q)
+        | Q(latitude__icontains=q)
+        | Q(longitude__icontains=q)
         | Q(aa_amount_raw__icontains=q)
         | Q(aa_amount_comments__icontains=q)
         | Q(expected_completion_raw__icontains=q)
         | Q(district__name_en__icontains=q)
         | Q(constituency__name_en__icontains=q)
+        | Q(subdivision__name_en__icontains=q)
         | Q(block__name_en__icontains=q)
+        | Q(panchayat__name_en__icontains=q)
+        | Q(ward_no__icontains=q)
         | Q(scheme__name_en__icontains=q)
         | Q(scheme__code__icontains=q)
         | Q(agency_name__icontains=q)
@@ -541,6 +598,9 @@ def _search_projects(qs, request):
 
 
 def _filter_projects(qs, request):
+    from authentication.access import apply_project_scope
+
+    qs = apply_project_scope(qs, request)
     project_id = (request.GET.get("id") or "").strip()
     if project_id:
         try:
@@ -615,6 +675,28 @@ def _date_or_filter(qs, field, raw):
     return qs.filter(combined) if combined else qs
 
 
+def _date_text_or_filter(qs, field, raw):
+    combined = Q()
+    for part in _split_filter_values(raw):
+        value = _norm_filter(part)
+        if value == "":
+            combined |= Q(**{f"{field}__isnull": True}) | Q(**{field: ""})
+            continue
+        try:
+            parsed = _parse_date(value)
+        except (TypeError, ValueError):
+            combined |= Q(pk__in=[])
+            continue
+        variants = {
+            parsed.strftime("%Y-%m-%d"),
+            parsed.strftime("%d/%m/%Y"),
+            parsed.strftime("%d-%m-%Y"),
+            parsed.strftime("%d.%m.%Y"),
+        }
+        combined |= Q(**{f"{field}__in": variants})
+    return qs.filter(combined) if combined else qs
+
+
 def _pct_q(field, raw):
     raw = _norm_filter(raw)
     if raw == "":
@@ -648,9 +730,14 @@ def _datetime_filter(qs, field, raw):
         if text == "":
             combined |= Q(**{f"{field}__isnull": True})
             continue
-        try:
-            start = datetime.strptime(text, "%Y-%m-%d %H:%M")
-        except ValueError:
+        start = None
+        for fmt in ("%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M"):
+            try:
+                start = datetime.strptime(text, fmt)
+                break
+            except ValueError:
+                continue
+        if start is None:
             continue
         if timezone.is_naive(start):
             start = timezone.make_aware(start)
@@ -663,8 +750,14 @@ def _datetime_filter(qs, field, raw):
 def _filter_excel_columns(qs, request):
     exact = {
         "constituency": "constituency__name_en",
+        "subdivision": "subdivision__name_en",
         "block": "block__name_en",
+        "panchayat": "panchayat__name_en",
+        "ward_no": "ward_no",
         "location": "location_text",
+        "gps_location": "gps_location",
+        "latitude": "latitude",
+        "longitude": "longitude",
         "project_name": "project_name",
         "description": "description",
         "project_group_name": "project_group_name",
@@ -673,13 +766,9 @@ def _filter_excel_columns(qs, request):
         "aa_amount_comments": "aa_amount_comments",
         "revised_aa_amount": "revised_aa_amount_raw",
         "revised_aa_comments": "revised_aa_comments",
-        "nit_publish_date": "nit_publish_date_raw",
         "nit_publish_comment": "nit_publish_comment",
-        "tec_completed": "tec_completed_raw",
         "tec_completed_comment": "tec_completed_comment",
-        "financial_complete": "financial_complete_raw",
         "financial_complete_comment": "financial_complete_comment",
-        "loa_issued": "loa_issued_raw",
         "loa_issued_file": "loa_issued_file_name",
         "loa_issued_note": "loa_issued_note",
         "agency": "agency_name",
@@ -687,20 +776,35 @@ def _filter_excel_columns(qs, request):
         "agreement_amount": "agreement_raw",
         "agreement_amount_comments": "agreement_amount_comments",
         "revised_amount": "revised_raw",
-        "agreement_date": "agreement_date_raw",
-        "work_order_date": "work_order_date_raw",
-        "start_date": "start_raw",
         "duration_tentative": "duration_tentative_raw",
         "duration_actual": "duration_actual_raw",
-        "completion_date": "completion_raw",
         "current_status": "latest_status_text",
         "remarks": "latest_remarks",
-        "expected_completion": "expected_completion_raw",
     }
     for param, field in exact.items():
         if param not in request.GET:
             continue
         qs = _exact_or_filter(qs, field, request.GET.get(param) or "")
+    date_text = {
+        "nit_publish_date": "nit_publish_date_raw",
+        "tec_completed": "tec_completed_raw",
+        "financial_complete": "financial_complete_raw",
+        "loa_issued": "loa_issued_raw",
+        "agreement_date": "agreement_date_raw",
+        "work_order_date": "work_order_date_raw",
+        "start_date": "start_raw",
+        "completion_date": "completion_raw",
+        "expected_completion": "expected_completion_raw",
+    }
+    for param, field in date_text.items():
+        if param in request.GET:
+            qs = _date_text_or_filter(qs, field, request.GET.get(param) or "")
+    if "actual_completion_date" in request.GET:
+        qs = _date_or_filter(
+            qs,
+            "actual_completion_date",
+            request.GET.get("actual_completion_date") or "",
+        )
     if "aa_amount_revision_date" in request.GET:
         qs = _date_or_filter(
             qs,
@@ -786,6 +890,11 @@ def _annotate_latest(qs):
         work_order_date_raw=Subquery(contract.values("work_order_date_raw")[:1]),
         start_raw=Subquery(contract.values("start_date_raw")[:1]),
         completion_raw=Subquery(contract.values("scheduled_completion_raw")[:1]),
+        actual_completion_date=Subquery(
+            ProjectAgreement.objects.filter(project_id=OuterRef("pk"))
+            .order_by("-agreement_date", "-id")
+            .values("actual_completion_date")[:1]
+        ),
     )
 
 
@@ -857,7 +966,7 @@ def _status_counts():
     }
 
 
-def _serialize_district_row(name, region, division, stats):
+def _serialize_district_row(name, region, division, stats, aa_in_crore=False):
     projects = stats.get("project_count") or 0
     in_progress = stats.get("in_progress") or 0
     completed = stats.get("completed") or 0
@@ -869,6 +978,8 @@ def _serialize_district_row(name, region, division, stats):
     unknowns = stats.get("unknowns")
     if unknowns is None:
         unknowns = max(0, projects - classified)
+    # Lifecycle AA amounts are stored in rupees; always format as crore for display.
+    aa_cr = _fmt_cr(stats.get("aa_rupees"))
     return {
         "name": name,
         "region": region or "",
@@ -880,9 +991,75 @@ def _serialize_district_row(name, region, division, stats):
         "tender": tender,
         "held": held,
         "unknowns": unknowns,
-        "land_issue": stats.get("land_issue") or 0,
-        "aa_cr": _fmt_cr(stats.get("aa_rupees")),
+        "land_issue": land_issue,
+        "aa_cr": aa_cr,
     }
+
+
+def _empty_master_district_stats():
+    return {
+        "project_count": 0,
+        "in_progress": 0,
+        "completed": 0,
+        "not_started": 0,
+        "tender": 0,
+        "held": 0,
+        "unknowns": 0,
+        "land_issue": 0,
+        "aa_rupees": None,
+    }
+
+
+def _add_master_status(stats, status):
+    stats["project_count"] += 1
+    if status == ProjectStatus.IN_PROGRESS:
+        stats["in_progress"] += 1
+    elif status in {ProjectStatus.COMPLETED, ProjectStatus.HANDED_OVER}:
+        stats["completed"] += 1
+    elif status == ProjectStatus.NOT_STARTED:
+        stats["not_started"] += 1
+    elif status in {
+        ProjectStatus.IN_TENDER,
+        ProjectStatus.TENDER_FINALISED,
+        ProjectStatus.LOA_ISSUED,
+    }:
+        stats["tender"] += 1
+    elif status in {
+        ProjectStatus.ON_HOLD,
+        ProjectStatus.TO_BE_DROPPED,
+        ProjectStatus.DROPPED,
+    }:
+        stats["held"] += 1
+    elif status == ProjectStatus.LAND_ISSUE:
+        stats["land_issue"] += 1
+    else:
+        stats["unknowns"] += 1
+
+
+def _master_district_stat_map(request):
+    from authentication.access import apply_project_scope
+
+    from .master_grid import _latest, master_base_qs
+    from .models import AdministrativeApproval
+
+    qs = apply_project_scope(master_base_qs(), request).annotate(
+        latest_aa=_latest(AdministrativeApproval, "amount", "-approval_date", "-id")
+    )
+    by_id = {}
+    for row in qs.values("pk", "district_id", "status", "latest_aa"):
+        key = row["district_id"]
+        if key not in by_id:
+            by_id[key] = _empty_master_district_stats()
+        stats = by_id[key]
+        _add_master_status(stats, row["status"] or "")
+        amount = row["latest_aa"]
+        if amount is None:
+            continue
+        current = stats["aa_rupees"]
+        stats["aa_rupees"] = (Decimal("0") if current is None else current) + Decimal(
+            str(amount)
+        )
+    return by_id
 
 
 @csrf_exempt
@@ -894,17 +1071,21 @@ def definitions(request):
 @csrf_exempt
 @require_GET
 def stats(request):
+    from authentication.access import apply_district_scope, apply_project_scope
+
+    from .master_grid import master_base_qs
     from .models import District, Scheme
 
-    status = Project.objects.aggregate(
+    projects = apply_project_scope(master_base_qs(), request)
+    status = projects.aggregate(
         completed=Count(
-            "id",
+            "pk",
             filter=Q(status__in=[ProjectStatus.COMPLETED, ProjectStatus.HANDED_OVER]),
         ),
-        in_progress=Count("id", filter=Q(status=ProjectStatus.IN_PROGRESS)),
-        not_started=Count("id", filter=Q(status=ProjectStatus.NOT_STARTED)),
+        in_progress=Count("pk", filter=Q(status=ProjectStatus.IN_PROGRESS)),
+        not_started=Count("pk", filter=Q(status=ProjectStatus.NOT_STARTED)),
         tender=Count(
-            "id",
+            "pk",
             filter=Q(
                 status__in=[
                     ProjectStatus.IN_TENDER,
@@ -914,7 +1095,7 @@ def stats(request):
             ),
         ),
         held=Count(
-            "id",
+            "pk",
             filter=Q(
                 status__in=[
                     ProjectStatus.ON_HOLD,
@@ -923,14 +1104,14 @@ def stats(request):
                 ]
             ),
         ),
-        blank=Count("id", filter=Q(status="") | Q(status__isnull=True)),
-        unknowns=Count("id", filter=_unknown_status_q()),
-        land_issue=Count("id", filter=Q(status=ProjectStatus.LAND_ISSUE)),
+        blank=Count("pk", filter=Q(status="") | Q(status__isnull=True)),
+        unknowns=Count("pk", filter=_unknown_status_q()),
+        land_issue=Count("pk", filter=Q(status=ProjectStatus.LAND_ISSUE)),
     )
     funds = []
     for row in (
-        Project.objects.values("scheme__code", "scheme__name_en")
-        .annotate(count=Count("id"))
+        projects.values("scheme__code", "scheme__name_en")
+        .annotate(count=Count("pk"))
         .order_by("-count")
     ):
         code = row["scheme__code"] or ""
@@ -940,29 +1121,23 @@ def stats(request):
         funds.append(
             {"code": code or "UNASSIGNED", "label": label, "count": row["count"]}
         )
+    by_district = _master_district_stat_map(request)
     districts = [
         _serialize_district_row(
             d.name_en,
             d.region,
             d.division,
-            {
-                "project_count": d.project_count,
-                "in_progress": d.in_progress,
-                "completed": d.completed,
-                "not_started": d.not_started,
-                "tender": d.tender,
-                "held": d.held,
-                "unknowns": d.unknowns,
-                "land_issue": d.land_issue,
-                "aa_rupees": d.aa_rupees,
-            },
+            by_district.get(d.id) or _empty_master_district_stats(),
+            aa_in_crore=True,
         )
-        for d in District.objects.annotate(**_status_counts()).order_by("name_en")
+        for d in apply_district_scope(District.objects.all(), request).order_by(
+            "name_en"
+        )
     ]
     return JsonResponse(
         {
-            "districts": District.objects.count(),
-            "projects": Project.objects.count(),
+            "districts": apply_district_scope(District.objects.all(), request).count(),
+            "projects": projects.count(),
             "schemes": Scheme.objects.count(),
             "batches": ImportBatch.objects.count(),
             "runs": ReportRun.objects.count(),
@@ -1003,6 +1178,8 @@ def _month_label(value: date):
 @csrf_exempt
 @require_GET
 def progress_overview(request):
+    from authentication.access import apply_project_scope
+
     today = timezone.localdate()
     current = today.replace(day=1)
     selected = _parse_month_param(request.GET.get("month"))
@@ -1018,7 +1195,11 @@ def progress_overview(request):
 
     month_counts = {}
     for row in (
-        ProjectProgression.objects.filter(report_date__gte=history_start)
+        apply_project_scope(
+            ProjectProgression.objects.filter(report_date__gte=history_start),
+            request,
+            field="project__district_id",
+        )
         .annotate(month=TruncMonth("report_date"))
         .values("month")
         .annotate(
@@ -1045,14 +1226,19 @@ def progress_overview(request):
         )
         cursor = _shift_month(cursor, 1)
 
-    month_qs = ProjectProgression.objects.filter(
-        report_date__gte=selected, report_date__lt=selected_end
+    month_qs = apply_project_scope(
+        ProjectProgression.objects.filter(
+            report_date__gte=selected, report_date__lt=selected_end
+        ),
+        request,
+        field="project__district_id",
     )
     projects_updated = month_qs.values("project_id").distinct().count()
     reports_filed = month_qs.count()
-    project_total = Project.objects.count()
-    never_updated = Project.objects.filter(progressions__isnull=True).count()
-    in_progress_total = Project.objects.filter(status=ProjectStatus.IN_PROGRESS).count()
+    scoped_projects = apply_project_scope(Project.objects.all(), request)
+    project_total = scoped_projects.count()
+    never_updated = scoped_projects.filter(progressions__isnull=True).count()
+    in_progress_total = scoped_projects.filter(status=ProjectStatus.IN_PROGRESS).count()
     in_progress_updated = (
         month_qs.filter(project__status=ProjectStatus.IN_PROGRESS)
         .values("project_id")
@@ -1101,7 +1287,7 @@ def progress_overview(request):
                 "district": (
                     row.project.district.name_en if row.project.district else ""
                 ),
-                "report_date": row.report_date.isoformat(),
+                "report_date": serialize_date(row.report_date),
                 "physical_pct": (
                     "" if row.physical_pct is None else str(row.physical_pct)
                 ),
@@ -1117,8 +1303,12 @@ def progress_overview(request):
             "month": {**_month_label(selected), "current": selected == current},
             "totals": {
                 "projects": project_total,
-                "reports": ProjectProgression.objects.count(),
-                "projects_with_report": Project.objects.filter(
+                "reports": apply_project_scope(
+                    ProjectProgression.objects.all(),
+                    request,
+                    field="project__district_id",
+                ).count(),
+                "projects_with_report": scoped_projects.filter(
                     progressions__isnull=False
                 )
                 .distinct()
@@ -1168,11 +1358,117 @@ def _serialize_name_district(district):
     }
 
 
-def _serialize_name_agency(agency):
+def _serialize_name_country(country):
     return {
+        "id": country.id,
+        "name": country.name,
+        "code": country.code,
+        "is_active": country.is_active,
+        "projects": _project_count(country),
+        "seeded": (country.code or "").upper() == DEFAULT_COUNTRY_CODE,
+    }
+
+
+def _serialize_agency_status_event(event, request=None):
+    actor = event.changed_by
+    file_url = ""
+    if request and event.order_file:
+        file_url = _media_abs(request, event.order_file)
+    return {
+        "id": event.id,
+        "from_status": event.from_status or "",
+        "from_status_label": (
+            AgencyStatus(event.from_status).label if event.from_status else ""
+        ),
+        "to_status": event.to_status,
+        "to_status_label": (
+            AgencyStatus(event.to_status).label if event.to_status else ""
+        ),
+        "effected_from": serialize_date(event.effected_from),
+        "effected_to": serialize_date(event.effected_to),
+        "order_no": event.order_no or "",
+        "order_date": serialize_date(event.order_date),
+        "order_file": event.order_file_name
+        or (Path(event.order_file.name).name if event.order_file else ""),
+        "order_file_url": file_url,
+        "remarks": event.remarks or "",
+        "changed_by": (actor.get_full_name() or actor.username) if actor else "",
+        "created_date": event.created_date.isoformat() if event.created_date else None,
+    }
+
+
+def _serialize_name_agency(agency, *, include_events=False, request=None):
+    country = agency.country
+    payload = {
         "id": agency.id,
         "name": agency.name,
+        "registration_number": agency.registration_number or "",
+        "company_type_id": agency.company_type_id,
+        "company_type": agency.company_type.name if agency.company_type_id else "",
+        "contact_no1": agency.contact_no1 or "",
+        "contact_no2": agency.contact_no2 or "",
+        "email_id": agency.email_id or "",
+        "address": agency.address or "",
+        "city": agency.city or "",
+        "state": agency.state or "",
+        "pin_code": agency.pin_code or "",
+        "country_id": agency.country_id,
+        "country_code": country.code if country else DEFAULT_COUNTRY_CODE,
+        "country": country.name if country else "India",
+        "cin_no": agency.cin_no or "",
+        "pan_no": agency.pan_no or "",
+        "gst_no": agency.gst_no or "",
+        "aadhar_no": agency.aadhar_no or "",
+        "registration_valid_from": serialize_date(agency.registration_valid_from),
+        "registration_valid_to": serialize_date(agency.registration_valid_to),
+        "current_status": agency.current_status or AgencyStatus.ACTIVE,
+        "current_status_label": (
+            AgencyStatus(agency.current_status).label
+            if agency.current_status
+            else AgencyStatus.ACTIVE.label
+        ),
+        "status_effected_from": serialize_date(agency.status_effected_from),
+        "status_effected_to": serialize_date(agency.status_effected_to),
+        "is_jv": agency.is_jv,
+        "is_blacklisted": agency.is_blacklisted,
+        "blacklist_count": getattr(agency, "blacklist_count", None),
         "projects": _project_count(agency),
+    }
+    if payload["blacklist_count"] is None:
+        payload["blacklist_count"] = agency.status_events.filter(
+            to_status=AgencyStatus.BLACKLISTED
+        ).count()
+    if include_events:
+        payload["status_events"] = [
+            _serialize_agency_status_event(event, request)
+            for event in agency.status_events.select_related("changed_by")[:80]
+        ]
+    return payload
+
+
+def _serialize_name_consultant(consultant):
+    country = consultant.country
+    return {
+        "id": consultant.id,
+        "name": consultant.name,
+        "consultant_type_id": consultant.consultant_type_id,
+        "consultant_type": (
+            consultant.consultant_type.name if consultant.consultant_type_id else ""
+        ),
+        "contact_no1": consultant.contact_no1 or "",
+        "contact_no2": consultant.contact_no2 or "",
+        "city": consultant.city or "",
+        "state": consultant.state or "",
+        "pin_code": consultant.pin_code or "",
+        "country_id": consultant.country_id,
+        "country_code": country.code if country else DEFAULT_COUNTRY_CODE,
+        "country": country.name if country else "India",
+        "cin_no": consultant.cin_no or "",
+        "pan_no": consultant.pan_no or "",
+        "gst_no": consultant.gst_no or "",
+        "aadhar_no": consultant.aadhar_no or "",
+        "is_active": consultant.is_active,
+        "projects": _master_project_count("consultants", consultant),
     }
 
 
@@ -1210,6 +1506,35 @@ def _serialize_name_constituency(item):
     }
     payload["official"] = suggest_constituency(district, item.name_en).as_dict()
     return payload
+
+
+def _serialize_name_place(item):
+    return {
+        "id": item.id,
+        "name": item.name_en,
+        "district_id": item.district_id,
+        "district": item.district.name_en if item.district_id else "",
+        "projects": _project_count(item),
+    }
+
+
+def _district_scoped_spec(kind):
+    return {
+        "blocks": (Block, "Block", "block", _serialize_name_block),
+        "constituencies": (
+            Constituency,
+            "Vidhan Sabha",
+            "constituency",
+            _serialize_name_constituency,
+        ),
+        "subdivisions": (
+            Subdivision,
+            "Sub Division",
+            "subdivision",
+            _serialize_name_place,
+        ),
+        "panchayats": (Panchayat, "Panchayat", "panchayat", _serialize_name_place),
+    }.get(kind)
 
 
 def _serialize_name_facility(item):
@@ -1251,34 +1576,47 @@ def _log_master_change(request, entity_type, obj, label, field, old, new):
     )
 
 
-def _list_master_items(kind):
+def _list_master_items(kind, request=None):
     if kind == "districts":
-        qs = District.objects.annotate(project_count=Count("projects")).order_by(
-            "name_en"
-        )
+        from authentication.access import apply_district_scope
+
+        qs = apply_district_scope(
+            District.objects.annotate(project_count=Count("projects")), request
+        ).order_by("name_en")
         return [_serialize_name_district(item) for item in qs]
     if kind == "agencies":
-        qs = Agency.objects.annotate(
-            project_count=Count("contracts__project", distinct=True)
-        ).order_by("name")
+        qs = (
+            Agency.objects.select_related("country", "company_type")
+            .annotate(
+                project_count=Count("contracts__project", distinct=True),
+                blacklist_count=Count(
+                    "status_events",
+                    filter=Q(status_events__to_status=AgencyStatus.BLACKLISTED),
+                ),
+            )
+            .order_by("name")
+        )
         return [_serialize_name_agency(item) for item in qs]
+    if kind == "consultants":
+        qs = ConsultantMaster.objects.select_related(
+            "country", "consultant_type"
+        ).order_by("name")
+        return [_serialize_name_consultant(item) for item in qs]
+    if kind == "countries":
+        qs = Country.objects.annotate(project_count=Count("agencies")).order_by("name")
+        return [_serialize_name_country(item) for item in qs]
     if kind == "schemes":
         qs = Scheme.objects.annotate(project_count=Count("projects")).order_by("code")
         return [_serialize_name_scheme(item) for item in qs]
-    if kind == "blocks":
+    spec = _district_scoped_spec(kind)
+    if spec:
+        model, _noun, _entity, serialize = spec
         qs = (
-            Block.objects.select_related("district")
+            model.objects.select_related("district")
             .annotate(project_count=Count("projects"))
             .order_by("district__name_en", "name_en")
         )
-        return [_serialize_name_block(item) for item in qs]
-    if kind == "constituencies":
-        qs = (
-            Constituency.objects.select_related("district")
-            .annotate(project_count=Count("projects"))
-            .order_by("district__name_en", "name_en")
-        )
-        return [_serialize_name_constituency(item) for item in qs]
+        return [serialize(item) for item in qs]
     if kind == "facilities":
         qs = FacilityType.objects.annotate(project_count=Count("projects")).order_by(
             "code"
@@ -1308,9 +1646,52 @@ def _create_master_item(request, kind, body):
             return JsonResponse({"error": "Name is required"}, status=400)
         if Agency.objects.filter(name__iexact=name).exists():
             return JsonResponse({"error": "That agency already exists"}, status=409)
-        obj = Agency.objects.create(name=name)
+        if (
+            body.get("current_status")
+            and parse_agency_status(body.get("current_status")) is None
+        ):
+            return JsonResponse(
+                {"error": "Status must be Active, De-barred, or Blacklisted"},
+                status=400,
+            )
+        obj = Agency(name=name)
+        try:
+            apply_agency_profile(obj, {**body, "name": name}, user=request.user)
+        except AgencyProfileError as exc:
+            return JsonResponse({"error": str(exc)}, status=exc.status)
         _log_master_change(request, "agency", obj, obj.name, "name", "", obj.name)
-        return JsonResponse({"item": _serialize_name_agency(obj)}, status=201)
+        return JsonResponse(
+            {"item": _serialize_name_agency(obj, include_events=True)}, status=201
+        )
+    if kind == "consultants":
+        if not name:
+            return JsonResponse({"error": "Name is required"}, status=400)
+        if ConsultantMaster.objects.filter(name__iexact=name).exists():
+            return JsonResponse({"error": "That consultant already exists"}, status=409)
+        obj = ConsultantMaster(name=name)
+        try:
+            apply_consultant_profile(obj, {**body, "name": name}, user=request.user)
+        except ConsultantProfileError as exc:
+            return JsonResponse({"error": str(exc)}, status=exc.status)
+        _log_master_change(request, "consultant", obj, obj.name, "name", "", obj.name)
+        return JsonResponse({"item": _serialize_name_consultant(obj)}, status=201)
+    if kind == "countries":
+        code = _clean_name(body.get("code")).upper()
+        if not code or not name:
+            return JsonResponse(
+                {"error": "Country code and name are required"}, status=400
+            )
+        if Country.objects.filter(code__iexact=code).exists():
+            return JsonResponse(
+                {"error": "That country code already exists"}, status=409
+            )
+        obj = Country.objects.create(
+            code=code[:3],
+            name=name,
+            is_active=parse_bool(body.get("is_active"), True),
+        )
+        _log_master_change(request, "country", obj, obj.name, "name", "", obj.name)
+        return JsonResponse({"item": _serialize_name_country(obj)}, status=201)
     if kind == "schemes":
         code = _clean_name(body.get("code")).upper().replace(" ", "-")
         if not code or not name:
@@ -1326,21 +1707,19 @@ def _create_master_item(request, kind, body):
         )
         _log_master_change(request, "scheme", obj, obj.name_en, "name", "", obj.name_en)
         return JsonResponse({"item": _serialize_name_scheme(obj)}, status=201)
-    if kind in {"blocks", "constituencies"}:
+    spec = _district_scoped_spec(kind)
+    if spec:
+        model, noun, entity, serialize = spec
         district = _lookup_district(body)
         if not district:
             return JsonResponse({"error": "Choose a district"}, status=400)
         if not name:
             return JsonResponse({"error": "Name is required"}, status=400)
-        model = Block if kind == "blocks" else Constituency
         if model.objects.filter(district=district, name_en__iexact=name).exists():
-            label = "block" if kind == "blocks" else "Vidhan Sabha"
-            return JsonResponse({"error": f"That {label} already exists"}, status=409)
+            return JsonResponse(
+                {"error": f"That {noun.lower()} already exists"}, status=409
+            )
         obj = model.objects.create(district=district, name_en=name)
-        entity = "block" if kind == "blocks" else "constituency"
-        serialize = (
-            _serialize_name_block if kind == "blocks" else _serialize_name_constituency
-        )
         _log_master_change(request, entity, obj, obj.name_en, "name", "", obj.name_en)
         return JsonResponse({"item": serialize(obj)}, status=201)
     if kind == "facilities":
@@ -1368,6 +1747,10 @@ def _master_project_count(kind, obj):
         return (
             Contract.objects.filter(agency=obj).values("project_id").distinct().count()
         )
+    if kind == "consultants":
+        return obj.project_assignments.values("project_id").distinct().count()
+    if kind == "countries":
+        return obj.agencies.count()
     return obj.projects.count()
 
 
@@ -1375,9 +1758,13 @@ def _master_kind_spec(kind):
     specs = {
         "districts": (District, "District", "district", "name_en"),
         "agencies": (Agency, "Agency", "agency", "name"),
+        "consultants": (ConsultantMaster, "Consultant master", "consultant", "name"),
+        "countries": (Country, "Country", "country", "name"),
         "schemes": (Scheme, "Scheme", "scheme", "name_en"),
         "blocks": (Block, "Block", "block", "name_en"),
         "constituencies": (Constituency, "Vidhan Sabha", "constituency", "name_en"),
+        "subdivisions": (Subdivision, "Sub Division", "subdivision", "name_en"),
+        "panchayats": (Panchayat, "Panchayat", "panchayat", "name_en"),
         "facilities": (FacilityType, "Facility type", "facility_type", "name_en"),
     }
     return specs.get(kind)
@@ -1388,6 +1775,8 @@ def _unused_master_qs(kind, district_id=None):
         linked = Project.objects.filter(
             Q(block__district_id=OuterRef("pk"))
             | Q(constituency__district_id=OuterRef("pk"))
+            | Q(subdivision__district_id=OuterRef("pk"))
+            | Q(panchayat__district_id=OuterRef("pk"))
         )
         return (
             District.objects.annotate(
@@ -1402,19 +1791,24 @@ def _unused_master_qs(kind, district_id=None):
         return Agency.objects.annotate(
             project_count=Count("contracts__project", distinct=True)
         ).filter(project_count=0)
+    if kind == "consultants":
+        return ConsultantMaster.objects.annotate(
+            project_count=Count("project_assignments", distinct=True)
+        ).filter(project_count=0)
+    if kind == "countries":
+        return (
+            Country.objects.annotate(project_count=Count("agencies"))
+            .filter(project_count=0)
+            .exclude(code=DEFAULT_COUNTRY_CODE)
+        )
     if kind == "schemes":
         return Scheme.objects.annotate(project_count=Count("projects")).filter(
             project_count=0
         )
-    if kind == "blocks":
-        qs = Block.objects.annotate(project_count=Count("projects")).filter(
-            project_count=0
-        )
-        if district_id:
-            qs = qs.filter(district_id=district_id)
-        return qs
-    if kind == "constituencies":
-        qs = Constituency.objects.annotate(project_count=Count("projects")).filter(
+    spec = _district_scoped_spec(kind)
+    if spec:
+        model = spec[0]
+        qs = model.objects.annotate(project_count=Count("projects")).filter(
             project_count=0
         )
         if district_id:
@@ -1476,6 +1870,8 @@ UNUSED_MASTER_KINDS = (
     "schemes",
     "blocks",
     "constituencies",
+    "subdivisions",
+    "panchayats",
     "facilities",
     "districts",
 )
@@ -1501,17 +1897,25 @@ def _delete_master_item(request, kind, pk):
         return _name_kind_error(kind)
     model, noun, entity, label_field = spec
     qs = model.objects.filter(pk=pk)
-    if kind in {"blocks", "constituencies"}:
+    if _district_scoped_spec(kind):
         qs = qs.select_related("district")
     obj = qs.first()
     if not obj:
         return JsonResponse({"error": f"{noun} not found"}, status=404)
+    if kind == "countries" and (obj.code or "").upper() == DEFAULT_COUNTRY_CODE:
+        return JsonResponse(
+            {"error": "India is the default country and cannot be removed."},
+            status=409,
+        )
     if kind == "districts":
         count = obj.projects.count()
         if not count:
             count = (
                 Project.objects.filter(
-                    Q(block__district=obj) | Q(constituency__district=obj)
+                    Q(block__district=obj)
+                    | Q(constituency__district=obj)
+                    | Q(subdivision__district=obj)
+                    | Q(panchayat__district=obj)
                 )
                 .distinct()
                 .count()
@@ -1572,18 +1976,135 @@ def _update_master_item(request, kind, pk, body):
         )
         return JsonResponse({"item": _serialize_name_district(obj)})
     if kind == "agencies":
-        obj = Agency.objects.filter(pk=pk).first()
+        obj = (
+            Agency.objects.select_related("country", "company_type")
+            .filter(pk=pk)
+            .first()
+        )
         if not obj:
             return JsonResponse({"error": "Agency not found"}, status=404)
         if not name:
             return JsonResponse({"error": "Name is required"}, status=400)
         if Agency.objects.exclude(pk=pk).filter(name__iexact=name).exists():
             return JsonResponse({"error": "That name is already in use"}, status=409)
+        if (
+            body.get("current_status")
+            and parse_agency_status(body.get("current_status")) is None
+        ):
+            return JsonResponse(
+                {"error": "Status must be Active, De-barred, or Blacklisted"},
+                status=400,
+            )
         old = obj.name
-        obj.name = name
-        obj.save(update_fields=["name", "updated_date"])
+        old_status = obj.current_status
+        old_type = obj.company_type.name if obj.company_type_id else ""
+        try:
+            apply_agency_profile(obj, {**body, "name": name}, user=request.user)
+        except AgencyProfileError as exc:
+            return JsonResponse({"error": str(exc)}, status=exc.status)
+        obj.refresh_from_db()
+        obj = (
+            Agency.objects.select_related("country", "company_type")
+            .filter(pk=obj.pk)
+            .first()
+            or obj
+        )
         _log_master_change(request, "agency", obj, obj.name, "name", old, obj.name)
-        return JsonResponse({"item": _serialize_name_agency(obj)})
+        _log_master_change(
+            request,
+            "agency",
+            obj,
+            obj.name,
+            "current_status",
+            old_status,
+            obj.current_status,
+        )
+        _log_master_change(
+            request,
+            "agency",
+            obj,
+            obj.name,
+            "company_type",
+            old_type,
+            obj.company_type.name if obj.company_type_id else "",
+        )
+        return JsonResponse({"item": _serialize_name_agency(obj, include_events=True)})
+    if kind == "consultants":
+        obj = (
+            ConsultantMaster.objects.select_related("country", "consultant_type")
+            .filter(pk=pk)
+            .first()
+        )
+        if not obj:
+            return JsonResponse({"error": "Consultant not found"}, status=404)
+        if not name:
+            return JsonResponse({"error": "Name is required"}, status=400)
+        if ConsultantMaster.objects.exclude(pk=pk).filter(name__iexact=name).exists():
+            return JsonResponse({"error": "That name is already in use"}, status=409)
+        old = obj.name
+        old_type = obj.consultant_type.name if obj.consultant_type_id else ""
+        try:
+            apply_consultant_profile(obj, {**body, "name": name}, user=request.user)
+        except ConsultantProfileError as exc:
+            return JsonResponse({"error": str(exc)}, status=exc.status)
+        obj.refresh_from_db()
+        obj = (
+            ConsultantMaster.objects.select_related("country", "consultant_type")
+            .filter(pk=obj.pk)
+            .first()
+            or obj
+        )
+        _log_master_change(request, "consultant", obj, obj.name, "name", old, obj.name)
+        _log_master_change(
+            request,
+            "consultant",
+            obj,
+            obj.name,
+            "consultant_type",
+            old_type,
+            obj.consultant_type.name if obj.consultant_type_id else "",
+        )
+        return JsonResponse({"item": _serialize_name_consultant(obj)})
+    if kind == "countries":
+        obj = Country.objects.filter(pk=pk).first()
+        if not obj:
+            return JsonResponse({"error": "Country not found"}, status=404)
+        if not name:
+            return JsonResponse({"error": "Name is required"}, status=400)
+        code = _clean_name(body.get("code", obj.code)).upper() or obj.code
+        if (
+            obj.code or ""
+        ).upper() == DEFAULT_COUNTRY_CODE and code != DEFAULT_COUNTRY_CODE:
+            return JsonResponse(
+                {"error": "The default country code IN cannot be changed."},
+                status=409,
+            )
+        if Country.objects.exclude(pk=pk).filter(code__iexact=code).exists():
+            return JsonResponse(
+                {"error": "That country code already exists"}, status=409
+            )
+        old_name, old_code, old_active = obj.name, obj.code, obj.is_active
+        obj.name = name
+        obj.code = code[:3]
+        if "is_active" in body:
+            obj.is_active = parse_bool(body.get("is_active"), obj.is_active)
+        obj.save(update_fields=["name", "code", "is_active", "updated_date"])
+        _log_master_change(
+            request, "country", obj, obj.name, "name", old_name, obj.name
+        )
+        _log_master_change(
+            request, "country", obj, obj.name, "code", old_code, obj.code
+        )
+        _log_master_change(
+            request,
+            "country",
+            obj,
+            obj.name,
+            "is_active",
+            str(old_active),
+            str(obj.is_active),
+        )
+        return JsonResponse({"item": _serialize_name_country(obj)})
     if kind == "schemes":
         obj = Scheme.objects.filter(pk=pk).first()
         if not obj:
@@ -1619,13 +2140,9 @@ def _update_master_item(request, kind, pk, body):
             obj.report_code,
         )
         return JsonResponse({"item": _serialize_name_scheme(obj)})
-    if kind in {"blocks", "constituencies"}:
-        model = Block if kind == "blocks" else Constituency
-        noun = "Block" if kind == "blocks" else "Vidhan Sabha"
-        entity = "block" if kind == "blocks" else "constituency"
-        serialize = (
-            _serialize_name_block if kind == "blocks" else _serialize_name_constituency
-        )
+    spec = _district_scoped_spec(kind)
+    if spec:
+        model, noun, entity, serialize = spec
         obj = model.objects.select_related("district").filter(pk=pk).first()
         if not obj:
             return JsonResponse({"error": f"{noun} not found"}, status=404)
@@ -1716,10 +2233,74 @@ def official_geo(request):
     return JsonResponse(official_geo_payload())
 
 
+def _agency_status_history_payload(agency, request=None):
+    events = agency.status_events.select_related("changed_by")
+    return {
+        "agency_id": agency.id,
+        "blacklist_count": events.filter(to_status=AgencyStatus.BLACKLISTED).count(),
+        "events": [_serialize_agency_status_event(event, request) for event in events],
+        "item": _serialize_name_agency(agency, include_events=True, request=request),
+    }
+
+
+@csrf_exempt
+def agency_status_events(request, pk):
+    agency = Agency.objects.select_related("country").filter(pk=pk).first()
+    if not agency:
+        return JsonResponse({"error": "Agency not found"}, status=404)
+    if request.method == "GET":
+        return JsonResponse(_agency_status_history_payload(agency, request))
+    if request.method == "POST":
+        denied = _admin_guard(request)
+        if denied:
+            return denied
+        body = parse_request_body(request) or {}
+        next_status = parse_agency_status(
+            body.get("to_status") or body.get("current_status")
+        )
+        if not next_status:
+            return JsonResponse({"error": "Choose the new status"}, status=400)
+        if next_status == (agency.current_status or AgencyStatus.ACTIVE):
+            return JsonResponse(
+                {"error": "Choose a different status to add a history row"},
+                status=400,
+            )
+        upload = request.FILES.get("order_file") or request.FILES.get("file")
+        if upload:
+            too_large = _reject_large_upload(upload, kind="pdf", noun="Order file")
+            if too_large:
+                return too_large
+        try:
+            event = apply_agency_profile(
+                agency,
+                {
+                    "name": agency.name,
+                    "current_status": next_status,
+                    "status_effected_from": body.get("status_effected_from")
+                    or body.get("effected_from"),
+                    "status_effected_to": body.get("status_effected_to")
+                    or body.get("effected_to"),
+                    "order_no": body.get("order_no"),
+                    "order_date": body.get("order_date"),
+                    "remarks": body.get("remarks"),
+                },
+                user=request.user,
+            )
+        except AgencyProfileError as exc:
+            return JsonResponse({"error": str(exc)}, status=exc.status)
+        if event and upload:
+            event.order_file = upload
+            event.order_file_name = (upload.name or "")[:255]
+            event.save(update_fields=["order_file", "order_file_name", "updated_date"])
+        agency.refresh_from_db()
+        return JsonResponse(_agency_status_history_payload(agency, request), status=201)
+    return method_not_allowed()
+
+
 @csrf_exempt
 def names_collection(request, kind):
     if request.method == "GET":
-        items = _list_master_items(kind)
+        items = _list_master_items(kind, request)
         if items is None:
             return _name_kind_error(kind)
         return JsonResponse({"items": items})
@@ -1765,66 +2346,34 @@ def names_unused_delete(request, kind):
 @csrf_exempt
 @require_GET
 def district_summary(request):
-    qs = District.objects.annotate(**_status_counts()).order_by("name_en")
+    from authentication.access import apply_district_scope, apply_project_scope
+
+    from .master_grid import master_base_qs
+
+    by_district = _master_district_stat_map(request)
+    qs = apply_district_scope(District.objects.all(), request).order_by("name_en")
     districts = [
         _serialize_district_row(
             d.name_en,
             d.region,
             d.division,
-            {
-                "project_count": d.project_count,
-                "in_progress": d.in_progress,
-                "completed": d.completed,
-                "not_started": d.not_started,
-                "tender": d.tender,
-                "held": d.held,
-                "unknowns": d.unknowns,
-                "land_issue": d.land_issue,
-                "aa_rupees": d.aa_rupees,
-            },
+            by_district.get(d.id) or _empty_master_district_stats(),
+            aa_in_crore=True,
         )
         for d in qs
     ]
-    unassigned_stats = Project.objects.filter(district__isnull=True).aggregate(
-        project_count=Count("id"),
-        in_progress=Count("id", filter=Q(status=ProjectStatus.IN_PROGRESS)),
-        completed=Count(
-            "id",
-            filter=Q(status__in=[ProjectStatus.COMPLETED, ProjectStatus.HANDED_OVER]),
-        ),
-        not_started=Count("id", filter=Q(status=ProjectStatus.NOT_STARTED)),
-        tender=Count(
-            "id",
-            filter=Q(
-                status__in=[
-                    ProjectStatus.IN_TENDER,
-                    ProjectStatus.TENDER_FINALISED,
-                    ProjectStatus.LOA_ISSUED,
-                ]
-            ),
-        ),
-        held=Count(
-            "id",
-            filter=Q(
-                status__in=[
-                    ProjectStatus.ON_HOLD,
-                    ProjectStatus.TO_BE_DROPPED,
-                    ProjectStatus.DROPPED,
-                ]
-            ),
-        ),
-        land_issue=Count("id", filter=Q(status=ProjectStatus.LAND_ISSUE)),
-        unknowns=Count("id", filter=_unknown_status_q()),
-        aa_rupees=Sum("aa_amount_rupees"),
-    )
+    scoped_projects = apply_project_scope(master_base_qs(), request)
+    unassigned_stats = by_district.get(None)
     unassigned = None
-    if unassigned_stats["project_count"]:
-        unassigned = _serialize_district_row("Unassigned", "", "", unassigned_stats)
+    if unassigned_stats and unassigned_stats["project_count"]:
+        unassigned = _serialize_district_row(
+            "Unassigned", "", "", unassigned_stats, aa_in_crore=True
+        )
     return JsonResponse(
         {
             "districts": districts,
             "unassigned": unassigned,
-            "total_projects": Project.objects.count(),
+            "total_projects": scoped_projects.count(),
         }
     )
 
@@ -1832,6 +2381,8 @@ def district_summary(request):
 @csrf_exempt
 @require_GET
 def filter_options(request):
+    from authentication.access import apply_district_scope, apply_project_scope
+
     district = (request.GET.get("district") or "").strip()
     districts = [
         {
@@ -1840,11 +2391,15 @@ def filter_options(request):
             "division": d["division"],
             "count": d["count"],
         }
-        for d in District.objects.annotate(count=Count("projects"))
+        for d in apply_district_scope(
+            District.objects.annotate(count=Count("projects")), request
+        )
         .order_by("name_en")
         .values("name_en", "region", "division", "count")
     ]
-    unassigned_count = Project.objects.filter(district__isnull=True).count()
+    unassigned_count = apply_project_scope(
+        Project.objects.filter(district__isnull=True), request
+    ).count()
     if unassigned_count:
         districts.append(
             {
@@ -1909,7 +2464,13 @@ def filter_options(request):
 @require_GET
 def project_list(request):
     qs = Project.objects.select_related(
-        "district", "block", "scheme", "facility_type", "constituency"
+        "district",
+        "subdivision",
+        "block",
+        "panchayat",
+        "scheme",
+        "facility_type",
+        "constituency",
     )
     qs = _filter_projects(qs, request)
     qs = _annotate_latest(qs)
@@ -1959,7 +2520,19 @@ def _facet_values(qs, field, formatter=None):
 @csrf_exempt
 @require_GET
 def project_facets(request):
-    qs = Project.objects.select_related("district", "block", "scheme", "constituency")
+    from authentication.access import apply_project_scope
+
+    qs = apply_project_scope(
+        Project.objects.select_related(
+            "district",
+            "subdivision",
+            "block",
+            "panchayat",
+            "scheme",
+            "constituency",
+        ),
+        request,
+    )
     district = (request.GET.get("district") or "").strip()
     if district:
         qs = _apply_district_filter(qs, district)
@@ -1975,8 +2548,14 @@ def project_facets(request):
         {
             "district": _facet_values(qs, "district__name_en"),
             "constituency": _facet_values(qs, "constituency__name_en"),
+            "subdivision": _facet_values(qs, "subdivision__name_en"),
             "block": _facet_values(qs, "block__name_en"),
+            "panchayat": _facet_values(qs, "panchayat__name_en"),
+            "ward_no": _facet_values(qs, "ward_no"),
             "location": _facet_values(qs, "location_text"),
+            "gps_location": _facet_values(qs, "gps_location"),
+            "latitude": _facet_values(qs, "latitude"),
+            "longitude": _facet_values(qs, "longitude"),
             "project_name": _facet_values(qs, "project_name"),
             "description": _facet_values(qs, "description"),
             "project_group_name": _facet_values(qs, "project_group_name"),
@@ -1990,36 +2569,41 @@ def project_facets(request):
                 qs, "aa_amount_revision_date", _iso_date
             ),
             "revised_aa_comments": _facet_values(qs, "revised_aa_comments"),
-            "nit_publish_date": _facet_values(qs, "nit_publish_date_raw"),
+            "nit_publish_date": _facet_values(qs, "nit_publish_date_raw", _iso_date),
             "nit_publish_comment": _facet_values(qs, "nit_publish_comment"),
-            "tec_completed": _facet_values(qs, "tec_completed_raw"),
+            "tec_completed": _facet_values(qs, "tec_completed_raw", _iso_date),
             "tec_completed_comment": _facet_values(qs, "tec_completed_comment"),
-            "financial_complete": _facet_values(qs, "financial_complete_raw"),
+            "financial_complete": _facet_values(
+                qs, "financial_complete_raw", _iso_date
+            ),
             "financial_complete_comment": _facet_values(
                 qs, "financial_complete_comment"
             ),
-            "loa_issued": _facet_values(qs, "loa_issued_raw"),
+            "loa_issued": _facet_values(qs, "loa_issued_raw", _iso_date),
             "loa_issued_file": _facet_values(qs, "loa_issued_file_name"),
             "loa_issued_note": _facet_values(qs, "loa_issued_note"),
             "agency": _facet_values(qs, "agency_name"),
             "agency_notes": _facet_values(qs, "agency_notes"),
             "agreement_amount": _facet_values(qs, "agreement_raw"),
-            "agreement_amount_comments": _facet_values(
-                qs, "agreement_amount_comments"
-            ),
+            "agreement_amount_comments": _facet_values(qs, "agreement_amount_comments"),
             "revised_amount": _facet_values(qs, "revised_raw"),
-            "agreement_date": _facet_values(qs, "agreement_date_raw"),
-            "work_order_date": _facet_values(qs, "work_order_date_raw"),
-            "start_date": _facet_values(qs, "start_raw"),
+            "agreement_date": _facet_values(qs, "agreement_date_raw", _iso_date),
+            "work_order_date": _facet_values(qs, "work_order_date_raw", _iso_date),
+            "start_date": _facet_values(qs, "start_raw", _iso_date),
             "duration_tentative": _facet_values(qs, "duration_tentative_raw"),
             "duration_actual": _facet_values(qs, "duration_actual_raw"),
-            "completion_date": _facet_values(qs, "completion_raw"),
+            "completion_date": _facet_values(qs, "completion_raw", _iso_date),
+            "actual_completion_date": _facet_values(
+                qs, "actual_completion_date", _iso_date
+            ),
             "physical_pct": _facet_values(qs, "latest_physical", _fmt_pct),
             "financial_pct": _facet_values(qs, "latest_financial", _fmt_pct),
             "status_label": _status_label_facets(qs),
             "current_status": _facet_values(qs, "latest_status_text"),
             "remarks": _facet_values(qs, "latest_remarks"),
-            "expected_completion": _facet_values(qs, "expected_completion_raw"),
+            "expected_completion": _facet_values(
+                qs, "expected_completion_raw", _iso_date
+            ),
             "created_date": _facet_values(qs, "created_date", _fmt_dt),
             "updated_date": _facet_values(qs, "updated_date", _fmt_dt),
         }
@@ -2053,7 +2637,13 @@ def _active_progression(project: Project) -> ProjectProgression:
 def _loaded_project(project_id):
     qs = _annotate_latest(
         Project.objects.filter(pk=project_id).select_related(
-            "district", "block", "scheme", "facility_type", "constituency"
+            "district",
+            "subdivision",
+            "block",
+            "panchayat",
+            "scheme",
+            "facility_type",
+            "constituency",
         )
     )
     return qs.first()
@@ -2088,6 +2678,15 @@ def apply_project_field(project: Project, field: str, value: str) -> tuple[str, 
             project.constituency = get_or_create_constituency(
                 project.district, value[:255]
             )
+    elif field == "subdivision":
+        if not value.strip():
+            project.subdivision = None
+        elif not project.district:
+            raise FieldEditError("Set the district first")
+        else:
+            project.subdivision = get_or_create_subdivision(
+                project.district, value[:255]
+            )
     elif field == "block":
         if not value.strip():
             project.block = None
@@ -2095,8 +2694,23 @@ def apply_project_field(project: Project, field: str, value: str) -> tuple[str, 
             raise FieldEditError("Set the district first")
         else:
             project.block = get_or_create_block(project.district, value[:255])
+    elif field == "panchayat":
+        if not value.strip():
+            project.panchayat = None
+        elif not project.district:
+            raise FieldEditError("Set the district first")
+        else:
+            project.panchayat = get_or_create_panchayat(project.district, value[:255])
+    elif field == "ward_no":
+        project.ward_no = value.strip()
     elif field == "location":
         project.location_text = value[:500]
+    elif field == "gps_location":
+        project.gps_location = value[:255]
+    elif field == "latitude":
+        project.latitude = value[:40]
+    elif field == "longitude":
+        project.longitude = value[:40]
     elif field == "project_group_name":
         project.project_group_name = value[:255]
     elif field == "project_name":
@@ -2179,7 +2793,11 @@ def apply_project_field(project: Project, field: str, value: str) -> tuple[str, 
         contract.save()
     elif field == "agreement_amount":
         contract = _active_contract(project)
+        amount, _raw = parse_number(value)
         contract.agreement_amount_raw = value
+        contract.agreement_amount_rupees = (
+            (amount * CR_TO_RUPEES) if amount is not None else None
+        )
         contract.is_package = "package" in value.lower()
         contract.save()
     elif field == "agreement_amount_comments":
@@ -2210,15 +2828,29 @@ def apply_project_field(project: Project, field: str, value: str) -> tuple[str, 
         contract = _active_contract(project)
         contract.scheduled_completion_raw = value[:255]
         contract.save()
+    elif field == "actual_completion_date":
+        agreement = (
+            ProjectAgreement.objects.filter(project=project)
+            .order_by("-agreement_date", "-id")
+            .first()
+        )
+        if agreement is None:
+            raise FieldEditError("Add a project agreement first")
+        agreement.actual_completion_date = _parse_date(value) if value.strip() else None
+        agreement.save()
     elif field in {"physical_pct", "financial_pct", "current_status", "remarks"}:
         snap = _active_snapshot(project)
         prog = _active_progression(project)
         if field == "physical_pct":
             amount, _raw = parse_number(value.replace("%", ""))
+            if amount is not None and not Decimal("0") <= amount <= Decimal("100"):
+                raise FieldEditError("Physical progress must be between 0 and 100")
             snap.physical_pct = amount
             prog.physical_pct = amount
         elif field == "financial_pct":
             amount, _raw = parse_number(value.replace("%", ""))
+            if amount is not None and not Decimal("0") <= amount <= Decimal("100"):
+                raise FieldEditError("Financial progress must be between 0 and 100")
             snap.financial_pct = amount
             prog.financial_pct = amount
         elif field == "current_status":
@@ -2243,21 +2875,52 @@ def apply_project_field(project: Project, field: str, value: str) -> tuple[str, 
 
 
 def _is_reports_admin(user) -> bool:
+    role = getattr(user, "role", None)
     return bool(
         user
         and user.is_authenticated
-        and (getattr(user, "role", None) == AuthUser.Role.ADMIN or user.is_superuser)
+        and (
+            role in {AuthUser.Role.ADMIN, getattr(AuthUser.Role, "SU", "SU")}
+            or user.is_superuser
+        )
+    )
+
+
+def _is_reports_su(user) -> bool:
+    return bool(
+        user
+        and user.is_authenticated
+        and getattr(user, "role", None) == getattr(AuthUser.Role, "SU", "SU")
     )
 
 
 def _can_edit_progressions(user) -> bool:
-    if _is_reports_admin(user):
-        return True
-    return bool(
-        user
-        and user.is_authenticated
-        and getattr(user, "role", None) == AuthUser.Role.EDITOR
-    )
+    from authentication.access import can_edit
+
+    return can_edit(user)
+
+
+def _deny_report_write(user, operation: str, *dates, created=None, owner=None):
+    from authentication.access import can_add, record_mutation_error
+
+    if operation == "add":
+        if not can_add(user):
+            return JsonResponse({"error": "Add access required"}, status=403)
+        return _deny_engineer_outside_month(user, *dates)
+    if operation in {"edit", "delete"}:
+        message = record_mutation_error(user, operation, created, owner)
+        if message:
+            return JsonResponse({"error": message}, status=403)
+        return None
+    return JsonResponse({"error": "Write access required"}, status=403)
+
+
+def _deny_district_access(user, district_id):
+    from authentication.access import can_access_district
+
+    if can_access_district(user, district_id):
+        return None
+    return JsonResponse({"error": "This district is outside your access"}, status=403)
 
 
 def _is_current_month(value) -> bool:
@@ -2277,8 +2940,6 @@ def _engineer_month_error():
 def _deny_engineer_outside_month(user, *dates):
     if _is_reports_admin(user):
         return None
-    if not _can_edit_progressions(user):
-        return JsonResponse({"error": "Engineer or admin access required"}, status=403)
     if any(not _is_current_month(value) for value in dates if value is not None):
         return _engineer_month_error()
     return None
@@ -2315,15 +2976,30 @@ def _log_project_cell(
 @csrf_exempt
 @require_POST
 def project_update(request, project_id):
+    from authentication.access import can_access_district, can_edit
+
+    if not can_edit(request.user):
+        return JsonResponse({"error": "Edit access required"}, status=403)
     if not _is_reports_admin(request.user):
         return JsonResponse({"error": "Admin access required"}, status=403)
     project = (
         Project.objects.filter(pk=project_id)
-        .select_related("district", "block", "scheme", "constituency")
+        .select_related(
+            "district",
+            "subdivision",
+            "block",
+            "panchayat",
+            "scheme",
+            "constituency",
+        )
         .first()
     )
     if not project:
         return JsonResponse({"error": "Project not found"}, status=404)
+    if not can_access_district(request.user, project.district_id):
+        return JsonResponse(
+            {"error": "This district is outside your access"}, status=403
+        )
     body = parse_request_body(request) or {}
     field = (body.get("field") or "").strip()
     value = "" if body.get("value") is None else str(body.get("value"))
@@ -2371,6 +3047,10 @@ def _assign_natural_key(project: Project):
 @csrf_exempt
 @require_POST
 def project_create(request):
+    from authentication.access import can_add
+
+    if not can_add(request.user):
+        return JsonResponse({"error": "Add access required"}, status=403)
     if not _is_reports_admin(request.user):
         return JsonResponse({"error": "Admin access required"}, status=403)
     body = parse_request_body(request) or {}
@@ -2416,6 +3096,10 @@ def project_create(request):
             status_text = str(body.get("current_status") or "").strip()
             if status_text:
                 project.status = infer_status(status_text)
+            from authentication.access import can_access_district
+
+            if not can_access_district(request.user, project.district_id):
+                raise FieldEditError("This district is outside your access", 403)
             _assign_natural_key(project)
             project.save()
             record_activity(
@@ -2471,6 +3155,10 @@ def _delete_project_uploads(project: Project):
 @csrf_exempt
 @require_POST
 def project_delete(request, project_id):
+    from authentication.access import can_access_district, can_delete
+
+    if not can_delete(request.user):
+        return JsonResponse({"error": "Delete access required"}, status=403)
     if not _is_reports_admin(request.user):
         return JsonResponse({"error": "Admin access required"}, status=403)
     body = parse_request_body(request) or {}
@@ -2488,6 +3176,10 @@ def project_delete(request, project_id):
     )
     if not project:
         return JsonResponse({"error": "Project not found"}, status=404)
+    if not can_access_district(request.user, project.district_id):
+        return JsonResponse(
+            {"error": "This district is outside your access"}, status=403
+        )
     label = project.project_name
     district = project.district.name_en if project.district else ""
     with transaction.atomic():
@@ -2507,10 +3199,56 @@ def project_delete(request, project_id):
     return JsonResponse({"message": f"Removed {label}", "id": project_id})
 
 
+def _stream_project_loa(request, project_id):
+    from authentication.access import can_access_district, can_view
+
+    from .models import TenderDetail
+    from .stored_files import error_response, file_response
+
+    if not can_view(request.user):
+        return error_response("View access required", 403)
+    project = Project.objects.filter(pk=project_id).first()
+    if not project:
+        return error_response("Project not found", 404)
+    if not can_access_district(request.user, project.district_id):
+        return error_response("View access required", 403)
+    stored = project.loa_issued_file
+    instance = project
+    field_name = "loa_issued_file"
+    try:
+        has_file = bool(stored and stored.name)
+    except ValueError:
+        has_file = False
+    if not has_file:
+        tender = (
+            TenderDetail.objects.filter(project_id=project_id)
+            .exclude(loa_attachment="")
+            .order_by("-id")
+            .first()
+        )
+        if tender is not None:
+            stored = tender.loa_attachment
+            instance = tender
+            field_name = "loa_attachment"
+            try:
+                has_file = bool(stored and stored.name)
+            except ValueError:
+                has_file = False
+    if not has_file:
+        return error_response("File not found", 404)
+    try:
+        return file_response(instance, field_name, stored)
+    except ValueError as exc:
+        return error_response(str(exc), 404)
+
+
 @login_required
 @csrf_exempt
-@require_POST
 def project_loa_file(request, project_id):
+    if request.method == "GET":
+        return _stream_project_loa(request, project_id)
+    if request.method != "POST":
+        return method_not_allowed()
     if not _is_reports_admin(request.user):
         return JsonResponse({"error": "Admin access required"}, status=403)
     project = Project.objects.filter(pk=project_id).first()
@@ -2519,14 +3257,9 @@ def project_loa_file(request, project_id):
     upload = request.FILES.get("file")
     if not upload:
         return JsonResponse({"error": "Choose a LoA file to upload"}, status=400)
-    if getattr(upload, "size", 0) and upload.size > PROGRESSION_UPLOAD_MAX:
-        return JsonResponse({"error": "File must be 10 MB or smaller"}, status=400)
-    ext = Path(upload.name or "").suffix.lower()
-    if ext and ext not in PROGRESSION_FILE_EXTS:
-        return JsonResponse(
-            {"error": "LoA file must be PDF, Office, CSV, ZIP or text"},
-            status=400,
-        )
+    too_large = _reject_large_upload(upload, kind="pdf", noun="LoA file")
+    if too_large:
+        return too_large
     old_name = _loa_file_name(project)
     if project.loa_issued_file:
         try:
@@ -2717,7 +3450,12 @@ def activity_undo(request, event_id):
             return JsonResponse({"error": "This change was already undone"}, status=409)
         project = (
             Project.objects.select_related(
-                "district", "block", "scheme", "constituency"
+                "district",
+                "subdivision",
+                "block",
+                "panchayat",
+                "scheme",
+                "constituency",
             )
             .filter(pk=event.entity_id)
             .first()
@@ -2756,7 +3494,7 @@ def activity_undo(request, event_id):
     )
 
 
-def _ingest_batches_payload(limit=200):
+def _ingest_batches_payload(request, limit=200):
     qs = (
         ImportBatch.objects.select_related("imported_by")
         .defer("parsed_rows")
@@ -2765,7 +3503,7 @@ def _ingest_batches_payload(limit=200):
     total = qs.count()
     return {
         "count": total,
-        "batches": [_serialize_batch(batch) for batch in qs[:limit]],
+        "batches": [_serialize_batch(batch, request) for batch in qs[:limit]],
     }
 
 
@@ -2773,7 +3511,7 @@ def _ingest_batches_payload(limit=200):
 @csrf_exempt
 def ingest_upload(request):
     if request.method == "GET":
-        return JsonResponse(_ingest_batches_payload())
+        return JsonResponse(_ingest_batches_payload(request))
     if request.method != "POST":
         return method_not_allowed()
     upload = request.FILES.get("file")
@@ -2807,8 +3545,8 @@ def ingest_upload(request):
     return JsonResponse(
         {
             "message": "Import parsed",
-            "batch": _serialize_batch(batch),
-            **_ingest_preview(batch),
+            "batch": _serialize_batch(batch, request),
+            **_ingest_preview(batch, mapping=mapping),
         },
         status=201,
     )
@@ -2826,6 +3564,37 @@ def ingest_template(request):
     return response
 
 
+@login_required
+@require_GET
+def ingest_file(request, batch_id):
+    from urllib.parse import quote
+
+    from .stored_files import error_response, file_response, stored_file_present
+
+    batch = ImportBatch.objects.filter(pk=batch_id).first()
+    if batch is None:
+        return error_response("Batch not found", 404)
+    stored = batch.upload
+    if not stored_file_present(stored):
+        return error_response("File not found", 404)
+    try:
+        response = file_response(batch, "upload", stored)
+    except ValueError as exc:
+        return error_response(str(exc), 404)
+    name = (
+        "".join(
+            ch
+            for ch in str(batch.source_filename or "import.xlsx")
+            if ch not in '"\\\r\n'
+        )[:180].strip()
+        or "import.xlsx"
+    )
+    response["Content-Disposition"] = (
+        f"attachment; filename=\"{name}\"; filename*=UTF-8''{quote(name)}"
+    )
+    return response
+
+
 @csrf_exempt
 @require_POST
 def ingest_clear(request):
@@ -2833,10 +3602,13 @@ def ingest_clear(request):
     if denied:
         return denied
     body = parse_request_body(request) or {}
-    if str(body.get("confirm") or "").strip().upper() != "DELETE":
+    password = str(body.get("password") or "")
+    if not password:
         return JsonResponse(
-            {"error": "Type DELETE to confirm clearing the register"}, status=400
+            {"error": "Password is required to clear the register"}, status=400
         )
+    if not request.user.check_password(password):
+        return JsonResponse({"error": "Invalid password"}, status=403)
     with transaction.atomic():
         counts = {
             "projects": Project.objects.count(),
@@ -2942,7 +3714,9 @@ def ingest_batch_detail(request, batch_id):
     )
     if not batch:
         return JsonResponse({"error": "Batch not found"}, status=404)
-    return JsonResponse({"batch": _serialize_batch(batch), **_ingest_preview(batch)})
+    return JsonResponse(
+        {"batch": _serialize_batch(batch, request), **_ingest_preview(batch)}
+    )
 
 
 @login_required
@@ -2968,7 +3742,7 @@ def ingest_remap(request, batch_id):
     return JsonResponse(
         {
             "message": "Column mapping applied",
-            "batch": _serialize_batch(batch),
+            "batch": _serialize_batch(batch, request),
             **_ingest_preview(batch),
         }
     )
@@ -2988,7 +3762,7 @@ def ingest_apply(request, batch_id):
         return JsonResponse({"error": "Batch not found"}, status=404)
     if batch.status == ImportBatchStatus.REJECTED:
         return JsonResponse(
-            {"error": "Batch was rejected", "batch": _serialize_batch(batch)},
+            {"error": "Batch was rejected", "batch": _serialize_batch(batch, request)},
             status=400,
         )
     try:
@@ -3007,7 +3781,11 @@ def ingest_apply(request, batch_id):
             ]
         )
         return JsonResponse(
-            {"error": str(exc), "batch": _serialize_batch(batch), "done": False},
+            {
+                "error": str(exc),
+                "batch": _serialize_batch(batch, request),
+                "done": False,
+            },
             status=500,
         )
     batch.refresh_from_db(
@@ -3027,7 +3805,7 @@ def ingest_apply(request, batch_id):
         {
             "message": "Batch applied" if done else "Apply in progress",
             "done": done,
-            "batch": _serialize_batch(batch),
+            "batch": _serialize_batch(batch, request),
             **result,
         }
     )
@@ -3039,16 +3817,22 @@ def report_preview(request, code):
     code = (code or "").upper()
     as_on = _parse_date(request.GET.get("as_on_date"))
     try:
-        return JsonResponse(build_report_preview(code, as_on))
+        return JsonResponse(build_report_preview(code, as_on, request))
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
 
 
-MASTER_EXPORT_COLUMNS = [
+PROJECT_EXPORT_COLUMNS = [
     ("district", "District Name"),
     ("constituency", "Vidhan Sabha"),
+    ("subdivision", "Sub Division"),
     ("block", "Block"),
+    ("panchayat", "Panchayat"),
+    ("ward_no", "Ward No."),
     ("location", "Location"),
+    ("gps_location", "GPS Location"),
+    ("latitude", "Latitude"),
+    ("longitude", "Longitude"),
     ("fund", "Source of Fund"),
     ("project_group_name", "Project Group"),
     ("project_name", "Name of Project"),
@@ -3085,6 +3869,55 @@ MASTER_EXPORT_COLUMNS = [
     ("current_status", "Current Status"),
     ("remarks", "Remarks"),
     ("expected_completion", "Expected date of Completion"),
+    ("actual_completion_date", "Actual Date of Completion"),
+]
+
+MASTER_EXPORT_COLUMNS = [
+    ("district", "District Name"),
+    ("constituency", "Vidhan Sabha"),
+    ("subdivision", "Subdivision"),
+    ("block", "Block"),
+    ("panchayat", "Panchayat"),
+    ("ward_no", "Ward"),
+    ("location", "Location"),
+    ("project_name", "Name of Project"),
+    ("fund", "Source of Fund"),
+    ("aa_amount", "A. A Amount (Cr)"),
+    ("aa_amount_comments", "A.A Comments"),
+    ("revised_aa_amount", "Revised A.A. Amount (In Cr.)"),
+    ("nit_publish_date", "NIT Publish Date"),
+    ("tec_completed", "TEC Completed"),
+    ("financial_complete", "Financial Complete"),
+    ("loa_issued", "LoA Issued"),
+    ("agency", "Name of Agency"),
+    ("agency_notes", "Agency Notes"),
+    ("agreement_amount", "Agreement Amount (Cr.)"),
+    ("agreement_amount_comments", "Agreement Amount Comments"),
+    ("revised_amount", "Revised Amount (In Cr.)"),
+    ("agreement_date", "Agreement Date"),
+    ("work_order_date", "Work Order Date"),
+    ("start_date", "Date of Start"),
+    ("duration_tentative", "Duration \n In Month"),
+    ("completion_date", "Date of Completion"),
+    ("physical_pct", "Present Physical (%)"),
+    ("financial_pct", "Present Financial (%)"),
+    ("previous_physical_pct", "Previous Physical \n (%)"),
+    ("previous_financial_pct", "Previous Financial \n (%)"),
+    ("difference_physical_pct", "Difference in Physical (%)"),
+    ("difference_financial_pct", "Difference in Financial (%)"),
+    ("current_status", "Current Status"),
+    ("remarks", "Remarks"),
+    ("expected_completion", "Expected date of Completion"),
+    ("actual_completion_date", "Actual Date of Completion"),
+    ("land_issue_details", "Land Issue Details"),
+    ("bill_amount_hq", "Bill Amount Submitted in (HQ)"),
+    ("bill_submitted_date", "Date of Bill Submitted"),
+    ("expenditure", "Financial expenditure incurred (in Cr.)"),
+    ("fund_requirement", "Up to Date Fund required in current month (In Cr)"),
+    ("fund_requirement_2026_09", "Fund requirement for September'26 (In Cr)"),
+    ("fund_requirement_2026_10", "Fund requirement for October'26 (In Cr)"),
+    ("fund_requirement_2026_11", "Fund requirement for November'26 (In Cr)"),
+    ("fund_requirement_2026_12", "Fund requirement for December'26 (In Cr)"),
 ]
 
 _FILTER_BLANK = "__blank__"
@@ -3169,7 +4002,13 @@ def _filter_preview_rows(rows, sheet, filters, sort_key, direction):
 @require_GET
 def project_export(request):
     qs = Project.objects.select_related(
-        "district", "block", "scheme", "facility_type", "constituency"
+        "district",
+        "subdivision",
+        "block",
+        "panchayat",
+        "scheme",
+        "facility_type",
+        "constituency",
     )
     qs = _filter_projects(qs, request)
     qs = _annotate_latest(qs)
@@ -3185,8 +4024,10 @@ def project_export(request):
         .values_list("as_on_date", flat=True)
         .first()
     )
+    from .column_layouts import ordered_column_pairs
+
     return _xlsx_response(
-        MASTER_EXPORT_COLUMNS,
+        ordered_column_pairs("projects", list(PROJECT_EXPORT_COLUMNS)),
         rows,
         excel_filename("Project metadata", as_on),
         "Project metadata",
@@ -3200,11 +4041,20 @@ def preview_export(request, code):
     code = (code or "").upper()
     payload = parse_request_body(request) or {}
     as_on = _parse_date(payload.get("as_on_date"))
+    sheet = (payload.get("sheet") or "").strip()
+    if code in {"ABS", "ABSTRACT", "R14"}:
+        from .abstract import export_abstract_preview
+
+        try:
+            return export_abstract_preview(
+                as_on, sheet, request, payload.get("filters")
+            )
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
     try:
-        preview = build_report_preview(code, as_on)
+        preview = build_report_preview(code, as_on, request)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
-    sheet = (payload.get("sheet") or "").strip()
     rows = _filter_preview_rows(
         preview.get("rows") or [],
         sheet,
@@ -3247,6 +4097,7 @@ def _interactive_payload(request):
         payload.get("columns") or [],
         as_on,
         payload.get("setup_filters"),
+        request,
     )
     return payload, as_on, preview
 
@@ -3263,6 +4114,7 @@ def interactive_setup(request):
                 payload.get("sheet_by"),
                 as_on,
                 payload.get("setup_filters"),
+                request,
             )
         )
     except ValueError as exc:
@@ -3367,6 +4219,181 @@ def interactive_preset_delete(request, preset_id):
     return JsonResponse({"message": "Saved report removed.", "id": preset_id})
 
 
+def _serialize_presentation_preset_row(row):
+    item = serialize_presentation_preset(row)
+    item["created_date"] = _fmt_dt(row.created_date)
+    item["updated_date"] = _fmt_dt(row.updated_date)
+    return item
+
+
+@login_required
+@csrf_exempt
+@require_GET
+def presentations_meta_view(request):
+    return JsonResponse(presentation_meta(request))
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def presentations_setup(request):
+    payload = parse_request_body(request) or {}
+    as_on = _parse_date(payload.get("as_on_date"))
+    try:
+        return JsonResponse(
+            build_presentation_setup(
+                as_on,
+                payload.get("setup_filters"),
+                request,
+            )
+        )
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def presentations_photos(request):
+    payload = parse_request_body(request) or {}
+    as_on = _parse_date(payload.get("as_on_date"))
+    try:
+        return JsonResponse(
+            build_presentation_photos(
+                as_on,
+                payload.get("setup_filters"),
+                payload.get("photo_filters"),
+                request,
+                payload.get("limit") or 200,
+            )
+        )
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+
+def _presentation_payload(request):
+    payload = parse_request_body(request) or {}
+    as_on = _parse_date(payload.get("as_on_date"))
+    settings = payload.get("settings") or {}
+    if payload.get("title") and isinstance(settings, dict) and not settings.get("title"):
+        settings = {**settings, "title": payload.get("title")}
+    preview = build_presentation_preview(
+        payload.get("template"),
+        payload.get("title") or "",
+        as_on,
+        payload.get("setup_filters"),
+        settings,
+        request,
+    )
+    return payload, as_on, preview, settings
+
+
+def _public_presentation_preview(preview):
+    """Drop heavy logo bytes from the JSON preview; export still rebuilds with settings."""
+    data = dict(preview or {})
+    slides = []
+    has_logo = False
+    for slide in data.get("slides") or []:
+        item = dict(slide)
+        if item.get("logo_data_url"):
+            has_logo = True
+            item["has_logo"] = True
+            item["logo_data_url"] = ""
+        slides.append(item)
+    data["slides"] = slides
+    settings = dict(data.get("settings") or {})
+    if settings.get("logo_data_url"):
+        has_logo = True
+        settings["logo_data_url"] = ""
+        settings["logo_set"] = True
+    data["settings"] = settings
+    data["has_logo"] = has_logo
+    return data
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def presentations_preview(request):
+    try:
+        _payload, _as_on, preview, _settings = _presentation_payload(request)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    return JsonResponse(_public_presentation_preview(preview))
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def presentations_export(request):
+    try:
+        payload, as_on, preview, settings = _presentation_payload(request)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    try:
+        return presentation_pptx_response(preview, as_on, settings=settings)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+
+@login_required
+@csrf_exempt
+def presentations_presets(request):
+    if request.method == "GET":
+        rows = PresentationPreset.objects.select_related("created_by")
+        return JsonResponse(
+            {"items": [_serialize_presentation_preset_row(row) for row in rows]}
+        )
+    if request.method != "POST":
+        return method_not_allowed()
+    payload = parse_request_body(request) or {}
+    try:
+        fields = presentation_preset_config(payload)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    row = PresentationPreset.objects.create(created_by=request.user, **fields)
+    return JsonResponse(
+        {"item": _serialize_presentation_preset_row(row)},
+        status=201,
+    )
+
+
+def _presentation_preset_or_404(preset_id):
+    try:
+        return PresentationPreset.objects.select_related("created_by").get(pk=preset_id)
+    except PresentationPreset.DoesNotExist:
+        return None
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def presentations_preset_item(request, preset_id):
+    row = _presentation_preset_or_404(preset_id)
+    if row is None:
+        return JsonResponse({"error": "Saved presentation not found."}, status=404)
+    payload = parse_request_body(request) or {}
+    try:
+        fields = presentation_preset_config(payload)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    for key, value in fields.items():
+        setattr(row, key, value)
+    row.save()
+    return JsonResponse({"item": _serialize_presentation_preset_row(row)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def presentations_preset_delete(request, preset_id):
+    row = _presentation_preset_or_404(preset_id)
+    if row is None:
+        return JsonResponse({"error": "Saved presentation not found."}, status=404)
+    row.delete()
+    return JsonResponse({"message": "Saved presentation removed.", "id": preset_id})
+
+
 @login_required
 @csrf_exempt
 def generate(request):
@@ -3379,7 +4406,7 @@ def generate(request):
         return JsonResponse({"error": "Unknown report code"}, status=400)
     if not as_on:
         return JsonResponse(
-            {"error": "as_on_date (YYYY-MM-DD) is required"}, status=400
+            {"error": "as_on_date (DD/MM/YYYY) is required"}, status=400
         )
     try:
         run = generate_report(code, as_on, request.user)
@@ -3391,7 +4418,7 @@ def generate(request):
             "run": {
                 "id": run.id,
                 "code": run.code,
-                "as_on_date": run.as_on_date.isoformat(),
+                "as_on_date": serialize_date(run.as_on_date),
                 "row_count": run.row_count,
                 "download_url": f"/api/app/report-gen/runs/{run.id}/download/",
             },
@@ -3407,7 +4434,7 @@ def run_list(request):
         {
             "id": r.id,
             "code": r.code,
-            "as_on_date": r.as_on_date.isoformat(),
+            "as_on_date": serialize_date(r.as_on_date),
             "row_count": r.row_count,
             "created_date": r.created_date.isoformat() if r.created_date else None,
             "download_url": f"/api/app/report-gen/runs/{r.id}/download/",
@@ -3431,45 +4458,52 @@ def run_download(request, run_id):
     )
 
 
-PROGRESSION_PHOTO_TYPES = {
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "image/gif",
-    "image/jpg",
-}
-PROGRESSION_PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
-PROGRESSION_FILE_EXTS = {
-    ".pdf",
-    ".xlsx",
-    ".xls",
-    ".doc",
-    ".docx",
-    ".csv",
-    ".zip",
-    ".txt",
-    ".ppt",
-    ".pptx",
-}
-PROGRESSION_UPLOAD_MAX = 10 * 1024 * 1024
-
-
 def _media_abs(request, field):
-    if not field:
-        return ""
+    from .stored_files import stored_file_url
+
+    return stored_file_url(request, field)
+
+
+@require_GET
+def stored_file(request, token=""):
+    from .stored_files import (error_response, file_response,
+                               resolve_stored_file)
+
+    if not request.user.is_authenticated:
+        return error_response("Login required", 401)
+    token = (request.GET.get("t") or token or "").strip()
+    if not token:
+        return error_response("Invalid file link", 404)
     try:
-        url = field.url
-    except ValueError:
+        instance, field_name, stored = resolve_stored_file(request.user, token)
+    except PermissionError:
+        return error_response("View access required", 403)
+    except ValueError as exc:
+        return error_response(str(exc), 404)
+    try:
+        return file_response(instance, field_name, stored)
+    except ValueError as exc:
+        return error_response(str(exc), 404)
+
+
+def _google_maps_url(lat, lng) -> str:
+    if lat in (None, "") or lng in (None, ""):
         return ""
-    return request.build_absolute_uri(url)
+    return f"https://www.google.com/maps?q={lat},{lng}"
 
 
 def _serialize_progression_photo(request, photo: ProgressionPhoto):
+    lat = "" if photo.latitude is None else str(photo.latitude)
+    lng = "" if photo.longitude is None else str(photo.longitude)
     return {
         "id": photo.id,
         "url": _media_abs(request, photo.image),
         "caption": photo.caption,
         "original_name": photo.original_name,
+        "latitude": lat,
+        "longitude": lng,
+        "address": photo.address,
+        "map_url": _google_maps_url(lat, lng),
     }
 
 
@@ -3491,7 +4525,7 @@ def _serialize_progression(request, row: ProjectProgression):
     return {
         "id": row.id,
         "project_id": row.project_id,
-        "report_date": row.report_date.isoformat(),
+        "report_date": serialize_date(row.report_date),
         "physical_pct": "" if row.physical_pct is None else str(row.physical_pct),
         "financial_pct": "" if row.financial_pct is None else str(row.financial_pct),
         "amount_spent": spent or "",
@@ -3508,6 +4542,7 @@ def _serialize_progression(request, row: ProjectProgression):
         "created_date": _fmt_dt(row.created_date),
         "updated_date": _fmt_dt(row.updated_date),
         "created_by": actor,
+        "created_by_id": row.created_by_id,
     }
 
 
@@ -3537,6 +4572,19 @@ def _sync_snapshot_from_progression(row: ProjectProgression):
     snap.remarks_text = row.comments
     snap.status = row.status
     snap.save()
+
+
+def _progression_spend_limit_rupees(project_id):
+    contract = (
+        Contract.objects.filter(project_id=project_id, is_active=True)
+        .order_by("-id")
+        .first()
+    )
+    if not contract:
+        return Decimal("0")
+    return (contract.agreement_amount_rupees or Decimal("0")) + (
+        contract.revised_amount_rupees or Decimal("0")
+    )
 
 
 def _apply_progression_payload(row: ProjectProgression, body: dict):
@@ -3578,11 +4626,32 @@ def _apply_progression_payload(row: ProjectProgression, body: dict):
         row.status_text = str(body.get("status_text") or "")
     if "comments" in body:
         row.comments = str(body.get("comments") or "")
+    for value, label in (
+        (row.physical_pct, "Physical progress"),
+        (row.financial_pct, "Financial progress"),
+    ):
+        if value is not None and (value < Decimal("0") or value > Decimal("100")):
+            raise FieldEditError(f"{label} must be between 0 and 100")
+    if row.amount_spent_rupees is not None:
+        if row.amount_spent_rupees < 0:
+            raise FieldEditError("Expenditure amount cannot be negative")
+        limit = _progression_spend_limit_rupees(row.project_id)
+        if row.amount_spent_rupees > limit:
+            raise FieldEditError(
+                "Expenditure amount cannot exceed agreement amount plus revised amount "
+                f"({_fmt_cr(limit)} Cr.)"
+            )
 
 
-def _upload_too_large(upload) -> bool:
-    size = getattr(upload, "size", 0) or 0
-    return size > PROGRESSION_UPLOAD_MAX
+def _upload_error(upload, *, kind=None, noun=None):
+    return upload_error(upload, kind=kind, noun=noun)
+
+
+def _reject_large_upload(upload, *, kind=None, noun=None):
+    error = _upload_error(upload, kind=kind, noun=noun)
+    if error:
+        return JsonResponse({"error": error}, status=400)
+    return None
 
 
 @login_required
@@ -3591,6 +4660,9 @@ def project_progressions(request, project_id):
     project = Project.objects.filter(pk=project_id).first()
     if not project:
         return JsonResponse({"error": "Project not found"}, status=404)
+    blocked = _deny_district_access(request.user, project.district_id)
+    if blocked:
+        return blocked
     if request.method == "GET":
         rows = (
             ProjectProgression.objects.filter(project=project)
@@ -3607,9 +4679,12 @@ def project_progressions(request, project_id):
             }
         )
     if request.method == "POST":
+        blocked = _deny_district_access(request.user, project.district_id)
+        if blocked:
+            return blocked
         body = parse_request_body(request) or {}
         report_date = _parse_date(body.get("report_date")) or timezone.localdate()
-        denied = _deny_engineer_outside_month(request.user, report_date)
+        denied = _deny_report_write(request.user, "add", report_date)
         if denied:
             return denied
         existing = ProjectProgression.objects.filter(
@@ -3632,6 +4707,9 @@ def project_progressions(request, project_id):
             _apply_progression_payload(row, body)
             row.save()
             _sync_snapshot_from_progression(row)
+            from .projections import recalculate_project_projections
+
+            recalculate_project_projections(project.id)
         except FieldEditError as exc:
             return JsonResponse({"error": exc.message}, status=exc.status)
         return JsonResponse(
@@ -3661,13 +4739,26 @@ def project_progression_item(request, project_id, progression_id):
         if "report_date" in body
         else row.report_date
     )
-    denied = _deny_engineer_outside_month(request.user, row.report_date, new_date)
+    blocked = _deny_district_access(request.user, row.project.district_id)
+    if blocked:
+        return blocked
+    denied = _deny_report_write(
+        request.user,
+        "edit",
+        row.report_date,
+        new_date,
+        created=row.created_date,
+        owner=row.created_by_id,
+    )
     if denied:
         return denied
     try:
         _apply_progression_payload(row, body)
         row.save()
         _sync_snapshot_from_progression(row)
+        from .projections import recalculate_project_projections
+
+        recalculate_project_projections(row.project_id)
     except FieldEditError as exc:
         return JsonResponse({"error": exc.message}, status=exc.status)
     return JsonResponse(
@@ -3682,7 +4773,16 @@ def project_progression_delete(request, project_id, progression_id):
     row = _load_progression(project_id, progression_id)
     if not row:
         return JsonResponse({"error": "Progression report not found"}, status=404)
-    denied = _deny_engineer_outside_month(request.user, row.report_date)
+    blocked = _deny_district_access(request.user, row.project.district_id)
+    if blocked:
+        return blocked
+    denied = _deny_report_write(
+        request.user,
+        "delete",
+        row.report_date,
+        created=row.created_date,
+        owner=row.created_by_id,
+    )
     if denied:
         return denied
     for photo in row.photos.all():
@@ -3695,7 +4795,11 @@ def project_progression_delete(request, project_id, progression_id):
             item.file.delete(save=False)
         except OSError:
             pass
+    project_id = row.project_id
     row.delete()
+    from .projections import recalculate_project_projections
+
+    recalculate_project_projections(project_id)
     return JsonResponse({"message": "Progression report deleted"})
 
 
@@ -3703,27 +4807,28 @@ def _save_progression_photo(request, row: ProjectProgression):
     upload = request.FILES.get("file") or request.FILES.get("image")
     if not upload:
         return JsonResponse({"error": "Choose a photo to upload"}, status=400)
-    if _upload_too_large(upload):
-        return JsonResponse({"error": "Photo must be 10 MB or smaller"}, status=400)
-    ext = Path(upload.name or "").suffix.lower()
-    content_type = (getattr(upload, "content_type", "") or "").lower()
-    if (
-        content_type not in PROGRESSION_PHOTO_TYPES
-        and ext not in PROGRESSION_PHOTO_EXTS
-    ):
-        return JsonResponse(
-            {"error": "Photos must be JPG, PNG, WEBP or GIF"}, status=400
-        )
+    too_large = _reject_large_upload(upload, kind="image", noun="Photo")
+    if too_large:
+        return too_large
     if row.photos.count() >= PROGRESSION_PHOTO_LIMIT:
         return JsonResponse(
             {"error": f"At most {PROGRESSION_PHOTO_LIMIT} photos per report"},
             status=400,
         )
+    try:
+        latitude = parse_decimal(request.POST.get("latitude"))
+        longitude = parse_decimal(request.POST.get("longitude"))
+    except (InvalidOperation, ValueError, TypeError):
+        latitude = None
+        longitude = None
     photo = ProgressionPhoto.objects.create(
         progression=row,
         image=upload,
         caption=str(request.POST.get("caption") or "")[:255],
         original_name=(upload.name or "")[:255],
+        latitude=latitude,
+        longitude=longitude,
+        address=str(request.POST.get("address") or "")[:500],
         sort_order=row.photos.count(),
     )
     return JsonResponse(
@@ -3741,13 +4846,9 @@ def _save_progression_file(request, row: ProjectProgression):
     upload = request.FILES.get("file")
     if not upload:
         return JsonResponse({"error": "Choose a file to upload"}, status=400)
-    if _upload_too_large(upload):
-        return JsonResponse({"error": "File must be 10 MB or smaller"}, status=400)
-    ext = Path(upload.name or "").suffix.lower()
-    if ext not in PROGRESSION_FILE_EXTS:
-        return JsonResponse(
-            {"error": "Files must be PDF, Office, CSV, ZIP or text"}, status=400
-        )
+    too_large = _reject_large_upload(upload, kind="pdf", noun="File")
+    if too_large:
+        return too_large
     if row.files.count() >= PROGRESSION_FILE_LIMIT:
         return JsonResponse(
             {"error": f"At most {PROGRESSION_FILE_LIMIT} files per report"}, status=400
@@ -3776,7 +4877,16 @@ def project_progression_photos(request, project_id, progression_id):
     row = _load_progression(project_id, progression_id)
     if not row:
         return JsonResponse({"error": "Progression report not found"}, status=404)
-    denied = _deny_engineer_outside_month(request.user, row.report_date)
+    blocked = _deny_district_access(request.user, row.project.district_id)
+    if blocked:
+        return blocked
+    denied = _deny_report_write(
+        request.user,
+        "edit",
+        row.report_date,
+        created=row.created_date,
+        owner=row.created_by_id,
+    )
     if denied:
         return denied
     return _save_progression_photo(request, row)
@@ -3789,7 +4899,16 @@ def project_progression_photo_delete(request, project_id, progression_id, photo_
     row = _load_progression(project_id, progression_id)
     if not row:
         return JsonResponse({"error": "Progression report not found"}, status=404)
-    denied = _deny_engineer_outside_month(request.user, row.report_date)
+    blocked = _deny_district_access(request.user, row.project.district_id)
+    if blocked:
+        return blocked
+    denied = _deny_report_write(
+        request.user,
+        "edit",
+        row.report_date,
+        created=row.created_date,
+        owner=row.created_by_id,
+    )
     if denied:
         return denied
     photo = row.photos.filter(pk=photo_id).first()
@@ -3812,7 +4931,16 @@ def project_progression_files(request, project_id, progression_id):
     row = _load_progression(project_id, progression_id)
     if not row:
         return JsonResponse({"error": "Progression report not found"}, status=404)
-    denied = _deny_engineer_outside_month(request.user, row.report_date)
+    blocked = _deny_district_access(request.user, row.project.district_id)
+    if blocked:
+        return blocked
+    denied = _deny_report_write(
+        request.user,
+        "edit",
+        row.report_date,
+        created=row.created_date,
+        owner=row.created_by_id,
+    )
     if denied:
         return denied
     return _save_progression_file(request, row)
@@ -3825,7 +4953,16 @@ def project_progression_file_delete(request, project_id, progression_id, file_id
     row = _load_progression(project_id, progression_id)
     if not row:
         return JsonResponse({"error": "Progression report not found"}, status=404)
-    denied = _deny_engineer_outside_month(request.user, row.report_date)
+    blocked = _deny_district_access(request.user, row.project.district_id)
+    if blocked:
+        return blocked
+    denied = _deny_report_write(
+        request.user,
+        "edit",
+        row.report_date,
+        created=row.created_date,
+        owner=row.created_by_id,
+    )
     if denied:
         return denied
     item = row.files.filter(pk=file_id).first()
@@ -3854,38 +4991,39 @@ def _month_key(value):
     return value.replace(day=1).strftime("%Y-%m")
 
 
-def _serialize_financial_report(row: FinancialReport, request=None):
+def _serialize_financial_report(row: ProjectBill, request=None):
     actor = ""
     if row.created_by_id and row.created_by:
         actor = row.created_by.get_full_name() or row.created_by.username
     project = row.project
-    proof_url = ""
-    if row.bill_proof:
-        proof_url = _media_abs(request, row.bill_proof) if request else ""
-        if not proof_url:
-            try:
-                proof_url = row.bill_proof.url
-            except ValueError:
-                proof_url = ""
+    proof_url = _media_abs(request, row.attachment) if row.attachment else ""
+    payment = (
+        row.payments.order_by("-payment_date", "-id").first()
+        if hasattr(row, "payments")
+        else None
+    )
     return {
         "id": row.id,
         "project_id": row.project_id,
         "project_name": project.project_name if project else "",
         "district": project.district.name_en if project and project.district else "",
-        "project_group_name": row.project_group_name or "",
-        "linked_to": "group" if row.project_id is None else "project",
-        "bill_amount": row.bill_amount_hq_raw or _fmt_cr(row.bill_amount_hq_rupees),
-        "bill_amount_hq": row.bill_amount_hq_raw or _fmt_cr(row.bill_amount_hq_rupees),
-        "bill_proof": row.bill_proof_name
-        or (Path(row.bill_proof.name).name if row.bill_proof else ""),
+        "project_group_name": (project.project_group_name or "") if project else "",
+        "linked_to": "project",
+        "bill_amount": _fmt_cr(row.amount_submitted_hq),
+        "bill_amount_hq": _fmt_cr(row.amount_submitted_hq),
+        "bill_proof": row.attachment_name
+        or (Path(row.attachment.name).name if row.attachment else ""),
         "bill_proof_url": proof_url,
-        "bill_date": _iso_date(row.bill_date),
-        "bill_submitted_date": _iso_date(row.bill_submitted_date),
-        "bill_reimbursed_date": _iso_date(row.bill_reimbursed_date),
-        "remarks": row.remarks or "",
-        "created_date": _fmt_dt(row.created_date),
-        "updated_date": _fmt_dt(row.updated_date),
+        "bill_date": _iso_date(row.ra_bill_date),
+        "bill_submitted_date": _iso_date(row.submitted_date),
+        "bill_reimbursed_date": _iso_date(
+            payment.payment_date if payment else None
+        ),
+        "remarks": "",
+        "created_date": _fmt_dt(row.created_on),
+        "updated_date": _fmt_dt(row.updated_on),
         "created_by": actor,
+        "created_by_id": row.created_by_id,
     }
 
 
@@ -3918,13 +5056,14 @@ def _serialize_financial_forecast(row: FinancialForecast):
         "created_date": _fmt_dt(row.created_date),
         "updated_date": _fmt_dt(row.updated_date),
         "created_by": actor,
+        "created_by_id": row.created_by_id,
     }
 
 
 def _financial_qs_for_project(project: Project):
-    return FinancialReport.objects.filter(project=project).select_related(
+    return ProjectBill.objects.filter(project=project).select_related(
         "project", "project__district", "created_by"
-    )
+    ).prefetch_related("payments")
 
 
 def _forecast_qs_for_project(project: Project):
@@ -3933,54 +5072,69 @@ def _forecast_qs_for_project(project: Project):
     )
 
 
-def _apply_financial_payload(row: FinancialReport, body: dict):
+def _apply_financial_payload(row: ProjectBill, body: dict):
     if "bill_submitted_date" in body:
         parsed = _parse_date(body.get("bill_submitted_date"))
         if not parsed:
             raise FieldEditError("Bill submitted date is required", 400)
-        row.bill_submitted_date = parsed
+        row.submitted_date = parsed
     if "bill_date" in body:
-        row.bill_date = _parse_date(body.get("bill_date"))
+        row.ra_bill_date = _parse_date(body.get("bill_date"))
     if "bill_reimbursed_date" in body:
-        row.bill_reimbursed_date = _parse_date(body.get("bill_reimbursed_date"))
+        paid_on = _parse_date(body.get("bill_reimbursed_date"))
+        payment = (
+            row.payments.order_by("-payment_date", "-id").first() if row.pk else None
+        )
+        if paid_on is None and payment is not None:
+            payment.payment_date = None
+            payment.save(update_fields=["payment_date", "updated_on"])
+        elif paid_on is not None:
+            if payment is None:
+                if not row.pk:
+                    row.save()
+                payment = ProjectBillPayment(
+                    project_id=row.project_id,
+                    bill=row,
+                    created_by=row.created_by,
+                )
+            payment.payment_date = paid_on
+            if payment.amount_paid is None:
+                payment.amount_paid = row.amount_submitted_hq
+            payment.save()
     amount_raw = body.get("bill_amount", body.get("bill_amount_hq"))
     if "bill_amount" in body or "bill_amount_hq" in body:
-        row.bill_amount_hq_rupees, row.bill_amount_hq_raw = _cr_from_input(amount_raw)
-    if "remarks" in body:
-        row.remarks = "" if body.get("remarks") is None else str(body.get("remarks"))
+        rupees, _raw = _cr_from_input(amount_raw)
+        row.amount_submitted_hq = rupees
 
 
-def _apply_bill_proof(row: FinancialReport, request, body: dict):
+def _apply_bill_proof(row: ProjectBill, request, body: dict):
     remove = str(body.get("remove_bill_proof") or "").strip().lower() in {
         "1",
         "true",
         "yes",
     }
     if remove:
-        if row.bill_proof:
+        if row.attachment:
             try:
-                row.bill_proof.delete(save=False)
+                row.attachment.delete(save=False)
             except OSError:
                 pass
-        row.bill_proof = ""
-        row.bill_proof_name = ""
+        row.attachment = ""
+        row.attachment_name = ""
         return
     upload = request.FILES.get("bill_proof") or request.FILES.get("file")
     if not upload:
         return
-    if _upload_too_large(upload):
-        raise FieldEditError("Bill proof must be 10 MB or smaller", 400)
-    ext = Path(upload.name or "").suffix.lower()
-    allowed = PROGRESSION_FILE_EXTS | PROGRESSION_PHOTO_EXTS
-    if ext and ext not in allowed:
-        raise FieldEditError("Bill proof must be an image, PDF, or Office file", 400)
-    if row.bill_proof:
+    error = _upload_error(upload, noun="Bill proof")
+    if error:
+        raise FieldEditError(error, 400)
+    if row.attachment:
         try:
-            row.bill_proof.delete(save=False)
+            row.attachment.delete(save=False)
         except OSError:
             pass
-    row.bill_proof = upload
-    row.bill_proof_name = (upload.name or "")[:255]
+    row.attachment = upload
+    row.attachment_name = (upload.name or "")[:255]
 
 
 def _apply_forecast_payload(row: FinancialForecast, body: dict):
@@ -4024,13 +5178,18 @@ def _resolve_financial_link(body, project=None):
 @csrf_exempt
 @require_GET
 def financial_overview(request):
+    from authentication.access import apply_project_scope
+
     today = timezone.localdate()
     current = today.replace(day=1)
     selected = _parse_month_param(request.GET.get("month"))
     if selected is None:
         latest = (
-            FinancialReport.objects.order_by("-bill_submitted_date")
-            .values_list("bill_submitted_date", flat=True)
+            apply_project_scope(
+                ProjectBill.objects.all(), request, field="project__district_id"
+            )
+            .order_by("-submitted_date")
+            .values_list("submitted_date", flat=True)
             .first()
         )
         selected = latest.replace(day=1) if latest else current
@@ -4038,12 +5197,16 @@ def financial_overview(request):
     history_start = _shift_month(current, -17)
     month_counts = {}
     for row in (
-        FinancialReport.objects.filter(bill_submitted_date__gte=history_start)
-        .annotate(month=TruncMonth("bill_submitted_date"))
+        apply_project_scope(
+            ProjectBill.objects.filter(submitted_date__gte=history_start),
+            request,
+            field="project__district_id",
+        )
+        .annotate(month=TruncMonth("submitted_date"))
         .values("month")
         .annotate(
             reports=Count("id"),
-            bill_amount_hq=Sum("bill_amount_hq_rupees"),
+            bill_amount_hq=Sum("amount_submitted_hq"),
         )
     ):
         raw = row["month"]
@@ -4064,43 +5227,53 @@ def financial_overview(request):
             }
         )
         cursor = _shift_month(cursor, 1)
-    month_qs = FinancialReport.objects.filter(
-        bill_submitted_date__gte=selected, bill_submitted_date__lt=selected_end
+    month_qs = apply_project_scope(
+        ProjectBill.objects.filter(
+            submitted_date__gte=selected, submitted_date__lt=selected_end
+        ),
+        request,
+        field="project__district_id",
     )
     month_agg = month_qs.aggregate(
         reports=Count("id"),
         projects=Count("project_id", distinct=True),
-        bill_amount_hq=Sum("bill_amount_hq_rupees"),
+        bill_amount_hq=Sum("amount_submitted_hq"),
         groups=Count(
-            "project_group_name", filter=~Q(project_group_name=""), distinct=True
+            "project__project_group_name",
+            filter=~Q(project__project_group_name=""),
+            distinct=True,
         ),
     )
-    totals = FinancialReport.objects.aggregate(
+    totals = apply_project_scope(
+        ProjectBill.objects.all(), request, field="project__district_id"
+    ).aggregate(
         reports=Count("id"),
         projects=Count("project_id", distinct=True),
-        bill_amount_hq=Sum("bill_amount_hq_rupees"),
+        bill_amount_hq=Sum("amount_submitted_hq"),
     )
     group_rows = [
         {
-            "name": row["project_group_name"] or "Unassigned",
+            "name": row["project__project_group_name"] or "Unassigned",
             "reports": row["reports"],
             "bill_amount_hq": _fmt_cr(row["bill_amount_hq"]),
         }
         for row in (
-            month_qs.exclude(project_group_name="")
-            .values("project_group_name")
+            month_qs.exclude(project__project_group_name="")
+            .values("project__project_group_name")
             .annotate(
                 reports=Count("id"),
-                bill_amount_hq=Sum("bill_amount_hq_rupees"),
+                bill_amount_hq=Sum("amount_submitted_hq"),
             )
-            .order_by("-reports", "project_group_name")
+            .order_by("-reports", "project__project_group_name")
         )
     ]
     recent = [
         _serialize_financial_report(row, request)
         for row in month_qs.select_related(
             "project", "project__district", "created_by"
-        ).order_by("-bill_submitted_date", "-id")[:80]
+        )
+        .prefetch_related("payments")
+        .order_by("-submitted_date", "-id")[:80]
     ]
     groups = sorted(
         {
@@ -4134,9 +5307,13 @@ def financial_overview(request):
 
 
 def _reload_financial_report(pk):
-    return FinancialReport.objects.select_related(
-        "project", "project__district", "created_by"
-    ).get(pk=pk)
+    return (
+        ProjectBill.objects.select_related(
+            "project", "project__district", "created_by"
+        )
+        .prefetch_related("payments")
+        .get(pk=pk)
+    )
 
 
 def _persist_financial_report(row, request, body):
@@ -4161,12 +5338,18 @@ def _fund_month_from_body(body, fallback=None):
 @csrf_exempt
 def financial_reports(request):
     if request.method == "GET":
-        qs = FinancialReport.objects.select_related(
-            "project", "project__district", "created_by"
-        ).order_by("-bill_submitted_date", "-id")
+        from authentication.access import apply_project_scope
+
+        qs = apply_project_scope(
+            ProjectBill.objects.select_related(
+                "project", "project__district", "created_by"
+            ).prefetch_related("payments"),
+            request,
+            field="project__district_id",
+        ).order_by("-submitted_date", "-id")
         group = (request.GET.get("group") or "").strip()
         if group:
-            qs = qs.filter(project_group_name__iexact=group)
+            qs = qs.filter(project__project_group_name__iexact=group)
         return JsonResponse(
             {"items": [_serialize_financial_report(row, request) for row in qs[:200]]}
         )
@@ -4174,21 +5357,24 @@ def financial_reports(request):
         return method_not_allowed()
     body = parse_request_body(request) or {}
     try:
-        project, group = _resolve_financial_link(body)
+        project, _group = _resolve_financial_link(body)
         report_date = (
             _parse_date(body.get("bill_submitted_date")) or timezone.localdate()
         )
-        denied = _deny_engineer_outside_month(request.user, report_date)
+        denied = _deny_report_write(request.user, "add", report_date)
         if denied:
             return denied
-        row = FinancialReport(
+        if project:
+            blocked = _deny_district_access(request.user, project.district_id)
+            if blocked:
+                return blocked
+        row = ProjectBill(
             project=project,
-            project_group_name=group,
-            bill_submitted_date=report_date,
+            submitted_date=report_date,
             created_by=request.user,
         )
         _persist_financial_report(row, request, body)
-        if not row.bill_submitted_date:
+        if not row.submitted_date:
             raise FieldEditError("Bill submitted date is required", 400)
     except FieldEditError as exc:
         return JsonResponse({"error": exc.message}, status=exc.status)
@@ -4206,14 +5392,20 @@ def financial_reports(request):
 @csrf_exempt
 def financial_report_item(request, report_id):
     row = (
-        FinancialReport.objects.select_related(
+        ProjectBill.objects.select_related(
             "project", "project__district", "created_by"
         )
+        .prefetch_related("payments")
         .filter(pk=report_id)
         .first()
     )
     if not row:
         return JsonResponse({"error": "Financial report not found"}, status=404)
+    blocked = _deny_district_access(
+        request.user, row.project.district_id if row.project_id else None
+    )
+    if blocked:
+        return blocked
     if request.method == "GET":
         return JsonResponse({"item": _serialize_financial_report(row, request)})
     if request.method != "POST":
@@ -4222,10 +5414,20 @@ def financial_report_item(request, report_id):
     new_date = (
         _parse_date(body.get("bill_submitted_date"))
         if "bill_submitted_date" in body
-        else row.bill_submitted_date
+        else row.submitted_date
     )
-    denied = _deny_engineer_outside_month(
-        request.user, row.bill_submitted_date, new_date
+    blocked = _deny_district_access(
+        request.user, row.project.district_id if row.project_id else None
+    )
+    if blocked:
+        return blocked
+    denied = _deny_report_write(
+        request.user,
+        "edit",
+        row.submitted_date,
+        new_date,
+        created=row.created_on,
+        owner=row.created_by_id,
     )
     if denied:
         return denied
@@ -4242,15 +5444,26 @@ def financial_report_item(request, report_id):
 @csrf_exempt
 @require_POST
 def financial_report_delete(request, report_id):
-    row = FinancialReport.objects.filter(pk=report_id).first()
+    row = ProjectBill.objects.filter(pk=report_id).first()
     if not row:
         return JsonResponse({"error": "Financial report not found"}, status=404)
-    denied = _deny_engineer_outside_month(request.user, row.bill_submitted_date)
+    blocked = _deny_district_access(
+        request.user, row.project.district_id if row.project_id else None
+    )
+    if blocked:
+        return blocked
+    denied = _deny_report_write(
+        request.user,
+        "delete",
+        row.submitted_date,
+        created=row.created_on,
+        owner=row.created_by_id,
+    )
     if denied:
         return denied
-    if row.bill_proof:
+    if row.attachment:
         try:
-            row.bill_proof.delete(save=False)
+            row.attachment.delete(save=False)
         except OSError:
             pass
     row.delete()
@@ -4263,10 +5476,11 @@ def project_financial_reports(request, project_id):
     project = Project.objects.filter(pk=project_id).first()
     if not project:
         return JsonResponse({"error": "Project not found"}, status=404)
+    blocked = _deny_district_access(request.user, project.district_id)
+    if blocked:
+        return blocked
     if request.method == "GET":
-        rows = _financial_qs_for_project(project).order_by(
-            "-bill_submitted_date", "-id"
-        )
+        rows = _financial_qs_for_project(project).order_by("-submitted_date", "-id")
         return JsonResponse(
             {
                 "items": [_serialize_financial_report(row, request) for row in rows],
@@ -4277,17 +5491,19 @@ def project_financial_reports(request, project_id):
         return method_not_allowed()
     body = parse_request_body(request) or {}
     try:
-        linked, group = _resolve_financial_link(body, project=project)
+        linked, _group = _resolve_financial_link(body, project=project)
         report_date = (
             _parse_date(body.get("bill_submitted_date")) or timezone.localdate()
         )
-        denied = _deny_engineer_outside_month(request.user, report_date)
+        denied = _deny_report_write(request.user, "add", report_date)
         if denied:
             return denied
-        row = FinancialReport(
+        blocked = _deny_district_access(request.user, (linked or project).district_id)
+        if blocked:
+            return blocked
+        row = ProjectBill(
             project=linked,
-            project_group_name=group,
-            bill_submitted_date=report_date,
+            submitted_date=report_date,
             created_by=request.user,
         )
         _persist_financial_report(row, request, body)
@@ -4317,8 +5533,14 @@ def _load_financial_forecast(forecast_id):
 @csrf_exempt
 def financial_forecasts(request):
     if request.method == "GET":
-        qs = FinancialForecast.objects.select_related(
-            "project", "project__district", "created_by"
+        from authentication.access import apply_project_scope
+
+        qs = apply_project_scope(
+            FinancialForecast.objects.select_related(
+                "project", "project__district", "created_by"
+            ),
+            request,
+            field="project__district_id",
         ).order_by("-fund_required_month", "-id")
         return JsonResponse(
             {"items": [_serialize_financial_forecast(row) for row in qs[:200]]}
@@ -4330,9 +5552,13 @@ def financial_forecasts(request):
         project, _group = _resolve_financial_link(body)
         fund_month = _fund_month_from_body(body, timezone.localdate().replace(day=1))
         exp_month = _parse_month_param(body.get("expenditure_as_of_month"))
-        denied = _deny_engineer_outside_month(request.user, fund_month, exp_month)
+        denied = _deny_report_write(request.user, "add", fund_month, exp_month)
         if denied:
             return denied
+        if project:
+            blocked = _deny_district_access(request.user, project.district_id)
+            if blocked:
+                return blocked
         existing = FinancialForecast.objects.filter(
             project=project, fund_required_month=fund_month
         ).first()
@@ -4369,6 +5595,11 @@ def financial_forecast_item(request, forecast_id):
     row = _load_financial_forecast(forecast_id)
     if not row:
         return JsonResponse({"error": "Financial forecast not found"}, status=404)
+    blocked = _deny_district_access(
+        request.user, row.project.district_id if row.project_id else None
+    )
+    if blocked:
+        return blocked
     if request.method == "GET":
         return JsonResponse({"item": _serialize_financial_forecast(row)})
     if request.method != "POST":
@@ -4380,12 +5611,20 @@ def financial_forecast_item(request, forecast_id):
         if "expenditure_as_of_month" in body
         else row.expenditure_as_of_month
     )
-    denied = _deny_engineer_outside_month(
+    blocked = _deny_district_access(
+        request.user, row.project.district_id if row.project_id else None
+    )
+    if blocked:
+        return blocked
+    denied = _deny_report_write(
         request.user,
+        "edit",
         row.fund_required_month,
         new_month,
         row.expenditure_as_of_month,
         new_exp,
+        created=row.created_date,
+        owner=row.created_by_id,
     )
     if denied:
         return denied
@@ -4420,8 +5659,18 @@ def financial_forecast_delete(request, forecast_id):
     row = FinancialForecast.objects.filter(pk=forecast_id).first()
     if not row:
         return JsonResponse({"error": "Financial forecast not found"}, status=404)
-    denied = _deny_engineer_outside_month(
-        request.user, row.fund_required_month, row.expenditure_as_of_month
+    blocked = _deny_district_access(
+        request.user, row.project.district_id if row.project_id else None
+    )
+    if blocked:
+        return blocked
+    denied = _deny_report_write(
+        request.user,
+        "delete",
+        row.fund_required_month,
+        row.expenditure_as_of_month,
+        created=row.created_date,
+        owner=row.created_by_id,
     )
     if denied:
         return denied
@@ -4435,6 +5684,9 @@ def project_financial_forecasts(request, project_id):
     project = Project.objects.filter(pk=project_id).first()
     if not project:
         return JsonResponse({"error": "Project not found"}, status=404)
+    blocked = _deny_district_access(request.user, project.district_id)
+    if blocked:
+        return blocked
     if request.method == "GET":
         rows = _forecast_qs_for_project(project).order_by("-fund_required_month", "-id")
         return JsonResponse(
@@ -4446,7 +5698,7 @@ def project_financial_forecasts(request, project_id):
     try:
         fund_month = _fund_month_from_body(body, timezone.localdate().replace(day=1))
         exp_month = _parse_month_param(body.get("expenditure_as_of_month"))
-        denied = _deny_engineer_outside_month(request.user, fund_month, exp_month)
+        denied = _deny_report_write(request.user, "add", fund_month, exp_month)
         if denied:
             return denied
         existing = FinancialForecast.objects.filter(
@@ -4474,4 +5726,1498 @@ def project_financial_forecasts(request, project_id):
     return JsonResponse(
         {"item": _serialize_financial_forecast(_load_financial_forecast(row.id))},
         status=201,
+    )
+
+
+@login_required
+@csrf_exempt
+def column_layouts(request):
+    from .column_layouts import report_specs, serialize_layout
+    from .models import ReportColumnLayout
+
+    if request.method != "GET":
+        return method_not_allowed()
+    saved = {
+        row.code: {
+            "column_keys": row.column_keys,
+            "hidden_keys": row.hidden_keys if isinstance(row.hidden_keys, list) else [],
+        }
+        for row in ReportColumnLayout.objects.all()
+    }
+    items = []
+    for spec in report_specs():
+        row = saved.get(spec["code"]) or {}
+        payload = serialize_layout(
+            spec["code"],
+            row.get("column_keys"),
+            row.get("hidden_keys"),
+        )
+        if payload:
+            items.append(payload)
+    return JsonResponse({"items": items, "can_edit": _is_reports_su(request.user)})
+
+
+@login_required
+@csrf_exempt
+def column_layout_item(request, code):
+    from .column_layouts import (
+        serialize_layout,
+        sync_interactive_preset_columns,
+        validate_column_keys,
+        validate_hidden_keys,
+    )
+    from .models import ReportColumnLayout
+
+    code = (code or "").strip()
+    if request.method == "GET":
+        payload = serialize_layout(code)
+        if not payload:
+            return JsonResponse({"error": "Unknown report"}, status=404)
+        payload["can_edit"] = _is_reports_su(request.user)
+        return JsonResponse(payload)
+    if request.method != "POST":
+        return method_not_allowed()
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    body = parse_request_body(request) or {}
+    try:
+        keys = validate_column_keys(code, body.get("column_keys"))
+        hidden = validate_hidden_keys(code, body.get("hidden_keys"), keys)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    row, _created = ReportColumnLayout.objects.update_or_create(
+        code=code,
+        defaults={
+            "column_keys": keys,
+            "hidden_keys": hidden,
+            "updated_by": request.user,
+        },
+    )
+    sync_interactive_preset_columns(code, keys, hidden)
+    payload = serialize_layout(code, row.column_keys, row.hidden_keys)
+    payload["can_edit"] = True
+    return JsonResponse(payload)
+
+
+def _serialize_agency_type(item):
+    seeded = {(code or "").upper() for code, _name in DEFAULT_AGENCY_TYPES}
+    agencies = getattr(item, "agency_count", None)
+    if agencies is None:
+        agencies = item.agencies.count()
+    return {
+        "id": item.id,
+        "name": item.name,
+        "code": item.code,
+        "sort_order": item.sort_order,
+        "is_active": item.is_active,
+        "agencies": agencies,
+        "seeded": (item.code or "").upper() in seeded,
+    }
+
+
+def _agency_type_code(name: str) -> str:
+    text = re.sub(r"[^A-Za-z0-9]+", "_", (name or "").strip()).strip("_").upper()
+    return (text or "TYPE")[:40]
+
+
+def _unique_agency_type_code(name: str, *, exclude_id=None) -> str:
+    base = _agency_type_code(name)
+    code = base
+    n = 2
+    qs = AgencyType.objects.all()
+    if exclude_id:
+        qs = qs.exclude(pk=exclude_id)
+    while qs.filter(code=code).exists():
+        suffix = f"_{n}"
+        code = f"{base[: 40 - len(suffix)]}{suffix}"
+        n += 1
+    return code
+
+
+def _agency_type_qs():
+    return AgencyType.objects.annotate(agency_count=Count("agencies")).order_by(
+        "sort_order", "name"
+    )
+
+
+@login_required
+@csrf_exempt
+def software_settings(request):
+    from .software_settings import (save_file_upload_limits,
+                                    save_presentation_default_logo,
+                                    save_tender_agency_statuses,
+                                    serialize_software_settings)
+
+    if request.method == "GET":
+        return JsonResponse(
+            serialize_software_settings(can_edit=_is_reports_su(request.user))
+        )
+    if request.method != "POST":
+        return method_not_allowed()
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    body = parse_request_body(request) or {}
+    if "tender_agency_statuses" in body:
+        save_tender_agency_statuses(
+            body.get("tender_agency_statuses"), user=request.user
+        )
+    if any(key in body for key in ("max_image_mb", "max_pdf_mb", "file_upload_limits")):
+        try:
+            save_file_upload_limits(body, user=request.user)
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+    if any(
+        key in body
+        for key in (
+            "presentation_logo_data_url",
+            "presentation_logo_name",
+            "clear_presentation_logo",
+            "presentation_logo",
+        )
+    ):
+        try:
+            save_presentation_default_logo(body, user=request.user)
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+    return JsonResponse(serialize_software_settings(can_edit=True))
+
+
+@login_required
+@csrf_exempt
+def agency_types(request):
+    if request.method == "GET":
+        return JsonResponse(
+            {
+                "items": [_serialize_agency_type(item) for item in _agency_type_qs()],
+                "can_edit": _is_reports_su(request.user),
+            }
+        )
+    if request.method != "POST":
+        return method_not_allowed()
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name"))
+    if not name:
+        return JsonResponse({"error": "Company type name is required"}, status=400)
+    if AgencyType.objects.filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That company type already exists"}, status=409)
+    requested = _clean_name(body.get("code")).upper().replace(" ", "_")
+    code = requested[:40] if requested else _unique_agency_type_code(name)
+    if AgencyType.objects.filter(code__iexact=code).exists():
+        if requested:
+            return JsonResponse(
+                {"error": "That company type code already exists"}, status=409
+            )
+        code = _unique_agency_type_code(name)
+    last = AgencyType.objects.order_by("-sort_order").first()
+    obj = AgencyType.objects.create(
+        name=name,
+        code=code,
+        sort_order=parse_int(body.get("sort_order"))
+        or ((last.sort_order + 1) if last else 1),
+        is_active=parse_bool(body.get("is_active"), True),
+    )
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="agency_type",
+        entity_id=obj.id,
+        entity_label=obj.name,
+        field="name",
+        old_value="",
+        new_value=obj.name,
+        meta={"action": "create"},
+    )
+    return JsonResponse({"item": _serialize_agency_type(obj)}, status=201)
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def agency_type_item(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = AgencyType.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Company type not found"}, status=404)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name", obj.name))
+    if not name:
+        return JsonResponse({"error": "Company type name is required"}, status=400)
+    if AgencyType.objects.exclude(pk=pk).filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That company type already exists"}, status=409)
+    old_name, old_active = obj.name, obj.is_active
+    obj.name = name
+    if "code" in body:
+        code = _clean_name(body.get("code")).upper().replace(" ", "_")[:40] or obj.code
+        if AgencyType.objects.exclude(pk=pk).filter(code__iexact=code).exists():
+            return JsonResponse(
+                {"error": "That company type code already exists"}, status=409
+            )
+        obj.code = code
+    if "sort_order" in body:
+        obj.sort_order = parse_int(body.get("sort_order")) or 0
+    if "is_active" in body:
+        obj.is_active = parse_bool(body.get("is_active"), obj.is_active)
+    obj.save()
+    _log_master_change(
+        request, "agency_type", obj, obj.name, "name", old_name, obj.name
+    )
+    _log_master_change(
+        request,
+        "agency_type",
+        obj,
+        obj.name,
+        "is_active",
+        "Yes" if old_active else "No",
+        "Yes" if obj.is_active else "No",
+    )
+    return JsonResponse({"item": _serialize_agency_type(obj)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def agency_type_delete(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = AgencyType.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Company type not found"}, status=404)
+    count = obj.agencies.count()
+    if count:
+        word = "agency" if count == 1 else "agencies"
+        return JsonResponse(
+            {
+                "error": (
+                    f"This company type is used by {count} {word}. "
+                    "Move those agencies first."
+                )
+            },
+            status=409,
+        )
+    label = obj.name
+    obj_id = obj.id
+    try:
+        obj.delete()
+    except ProtectedError:
+        return JsonResponse(
+            {"error": "This company type is still in use and cannot be removed."},
+            status=409,
+        )
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="agency_type",
+        entity_id=obj_id,
+        entity_label=label,
+        field="",
+        old_value=label,
+        new_value="",
+        meta={"action": "delete"},
+    )
+    return JsonResponse({"message": "Removed company type", "id": obj_id})
+
+
+def _serialize_consultant_type(item):
+    seeded = {name.casefold() for name in DEFAULT_CONSULTANT_TYPES}
+    consultants = getattr(item, "consultant_count", None)
+    if consultants is None:
+        consultants = item.consultants.count()
+    return {
+        "id": item.id,
+        "name": item.name,
+        "is_active": item.is_active,
+        "consultants": consultants,
+        "seeded": (item.name or "").casefold() in seeded,
+    }
+
+
+def _consultant_type_qs():
+    return ConsultantType.objects.annotate(
+        consultant_count=Count("consultants")
+    ).order_by("name")
+
+
+@login_required
+@csrf_exempt
+def consultant_types(request):
+    if request.method == "GET":
+        return JsonResponse(
+            {
+                "items": [
+                    _serialize_consultant_type(item) for item in _consultant_type_qs()
+                ],
+                "can_edit": _is_reports_su(request.user),
+            }
+        )
+    if request.method != "POST":
+        return method_not_allowed()
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name"))
+    if not name:
+        return JsonResponse({"error": "Consultant type name is required"}, status=400)
+    if ConsultantType.objects.filter(name__iexact=name).exists():
+        return JsonResponse(
+            {"error": "That consultant type already exists"}, status=409
+        )
+    obj = ConsultantType.objects.create(
+        name=name, is_active=parse_bool(body.get("is_active"), True)
+    )
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="consultant_type",
+        entity_id=obj.id,
+        entity_label=obj.name,
+        field="name",
+        old_value="",
+        new_value=obj.name,
+        meta={"action": "create"},
+    )
+    return JsonResponse({"item": _serialize_consultant_type(obj)}, status=201)
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def consultant_type_item(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = ConsultantType.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Consultant type not found"}, status=404)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name", obj.name))
+    if not name:
+        return JsonResponse({"error": "Consultant type name is required"}, status=400)
+    if ConsultantType.objects.exclude(pk=pk).filter(name__iexact=name).exists():
+        return JsonResponse(
+            {"error": "That consultant type already exists"}, status=409
+        )
+    old_name, old_active = obj.name, obj.is_active
+    obj.name = name
+    if "is_active" in body:
+        obj.is_active = parse_bool(body.get("is_active"), obj.is_active)
+    obj.save()
+    _log_master_change(
+        request, "consultant_type", obj, obj.name, "name", old_name, obj.name
+    )
+    _log_master_change(
+        request,
+        "consultant_type",
+        obj,
+        obj.name,
+        "is_active",
+        "Yes" if old_active else "No",
+        "Yes" if obj.is_active else "No",
+    )
+    return JsonResponse({"item": _serialize_consultant_type(obj)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def consultant_type_delete(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = ConsultantType.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Consultant type not found"}, status=404)
+    count = obj.consultants.count()
+    assigned = obj.project_consultants.count()
+    if count or assigned:
+        word = "consultant" if count == 1 else "consultants"
+        return JsonResponse(
+            {
+                "error": (
+                    f"This consultant type is used by {count} {word}. "
+                    "Move those consultants first."
+                )
+            },
+            status=409,
+        )
+    label = obj.name
+    obj_id = obj.id
+    try:
+        obj.delete()
+    except ProtectedError:
+        return JsonResponse(
+            {"error": "This consultant type is still in use and cannot be removed."},
+            status=409,
+        )
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="consultant_type",
+        entity_id=obj_id,
+        entity_label=label,
+        field="",
+        old_value=label,
+        new_value="",
+        meta={"action": "delete"},
+    )
+    return JsonResponse({"message": "Removed consultant type", "id": obj_id})
+
+
+def _serialize_event_type(item):
+    events = getattr(item, "event_count", None)
+    if events is None:
+        events = item.project_events.count()
+    return {
+        "id": item.id,
+        "name": item.name,
+        "is_active": item.is_active,
+        "events": events,
+        "seeded": (item.name or "").casefold()
+        in {name.casefold() for name in DEFAULT_EVENT_TYPES},
+    }
+
+
+def _event_type_qs():
+    return EventType.objects.annotate(event_count=Count("project_events")).order_by(
+        "name"
+    )
+
+
+@login_required
+@csrf_exempt
+def event_types(request):
+    if request.method == "GET":
+        return JsonResponse(
+            {
+                "items": [_serialize_event_type(item) for item in _event_type_qs()],
+                "can_edit": _is_reports_su(request.user),
+            }
+        )
+    if request.method != "POST":
+        return method_not_allowed()
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name"))
+    if not name:
+        return JsonResponse({"error": "Event type name is required"}, status=400)
+    if EventType.objects.filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That event type already exists"}, status=409)
+    obj = EventType.objects.create(
+        name=name, is_active=parse_bool(body.get("is_active"), True)
+    )
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="event_type",
+        entity_id=obj.id,
+        entity_label=obj.name,
+        field="name",
+        old_value="",
+        new_value=obj.name,
+        meta={"action": "create"},
+    )
+    return JsonResponse({"item": _serialize_event_type(obj)}, status=201)
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def event_type_item(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = EventType.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Event type not found"}, status=404)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name", obj.name))
+    if not name:
+        return JsonResponse({"error": "Event type name is required"}, status=400)
+    if EventType.objects.exclude(pk=pk).filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That event type already exists"}, status=409)
+    old_name, old_active = obj.name, obj.is_active
+    obj.name = name
+    if "is_active" in body:
+        obj.is_active = parse_bool(body.get("is_active"), obj.is_active)
+    obj.save()
+    _log_master_change(request, "event_type", obj, obj.name, "name", old_name, obj.name)
+    _log_master_change(
+        request,
+        "event_type",
+        obj,
+        obj.name,
+        "is_active",
+        "Yes" if old_active else "No",
+        "Yes" if obj.is_active else "No",
+    )
+    return JsonResponse({"item": _serialize_event_type(obj)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def event_type_delete(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = EventType.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Event type not found"}, status=404)
+    if obj.project_events.exists():
+        return JsonResponse(
+            {"error": "This event type is used by project events and cannot be removed."},
+            status=409,
+        )
+    label, obj_id = obj.name, obj.id
+    obj.delete()
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="event_type",
+        entity_id=obj_id,
+        entity_label=label,
+        field="",
+        old_value=label,
+        new_value="",
+        meta={"action": "delete"},
+    )
+    return JsonResponse({"message": "Removed event type", "id": obj_id})
+
+
+def _serialize_fact_type(item):
+    facts = getattr(item, "fact_count", None)
+    if facts is None:
+        facts = item.project_facts.count()
+    return {
+        "id": item.id,
+        "name": item.name,
+        "is_active": item.is_active,
+        "facts": facts,
+        "seeded": (item.name or "").casefold()
+        in {name.casefold() for name in DEFAULT_FACT_TYPES},
+    }
+
+
+def _fact_type_qs():
+    return FactType.objects.annotate(fact_count=Count("project_facts")).order_by(
+        "name"
+    )
+
+
+@login_required
+@csrf_exempt
+def fact_types(request):
+    if request.method == "GET":
+        return JsonResponse(
+            {
+                "items": [_serialize_fact_type(item) for item in _fact_type_qs()],
+                "can_edit": _is_reports_su(request.user),
+            }
+        )
+    if request.method != "POST":
+        return method_not_allowed()
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name"))
+    if not name:
+        return JsonResponse({"error": "Fact type name is required"}, status=400)
+    if FactType.objects.filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That fact type already exists"}, status=409)
+    obj = FactType.objects.create(
+        name=name, is_active=parse_bool(body.get("is_active"), True)
+    )
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="fact_type",
+        entity_id=obj.id,
+        entity_label=obj.name,
+        field="name",
+        old_value="",
+        new_value=obj.name,
+        meta={"action": "create"},
+    )
+    return JsonResponse({"item": _serialize_fact_type(obj)}, status=201)
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def fact_type_item(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = FactType.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Fact type not found"}, status=404)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name", obj.name))
+    if not name:
+        return JsonResponse({"error": "Fact type name is required"}, status=400)
+    if FactType.objects.exclude(pk=pk).filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That fact type already exists"}, status=409)
+    old_name, old_active = obj.name, obj.is_active
+    obj.name = name
+    if "is_active" in body:
+        obj.is_active = parse_bool(body.get("is_active"), obj.is_active)
+    obj.save()
+    _log_master_change(request, "fact_type", obj, obj.name, "name", old_name, obj.name)
+    _log_master_change(
+        request,
+        "fact_type",
+        obj,
+        obj.name,
+        "is_active",
+        "Yes" if old_active else "No",
+        "Yes" if obj.is_active else "No",
+    )
+    return JsonResponse({"item": _serialize_fact_type(obj)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def fact_type_delete(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = FactType.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Fact type not found"}, status=404)
+    if obj.project_facts.exists():
+        return JsonResponse(
+            {"error": "This fact type is used by project facts and cannot be removed."},
+            status=409,
+        )
+    label, obj_id = obj.name, obj.id
+    obj.delete()
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="fact_type",
+        entity_id=obj_id,
+        entity_label=label,
+        field="",
+        old_value=label,
+        new_value="",
+        meta={"action": "delete"},
+    )
+    return JsonResponse({"message": "Removed fact type", "id": obj_id})
+
+
+def _serialize_unit(item):
+    facts = getattr(item, "fact_count", None)
+    if facts is None:
+        facts = item.project_facts.count()
+    return {
+        "id": item.id,
+        "name": item.name,
+        "is_active": item.is_active,
+        "facts": facts,
+        "seeded": (item.name or "").casefold()
+        in {name.casefold() for name in DEFAULT_UNITS},
+    }
+
+
+def _unit_qs():
+    return UnitMaster.objects.annotate(fact_count=Count("project_facts")).order_by(
+        "name"
+    )
+
+
+@login_required
+@csrf_exempt
+def units(request):
+    if request.method == "GET":
+        return JsonResponse(
+            {
+                "items": [_serialize_unit(item) for item in _unit_qs()],
+                "can_edit": _is_reports_su(request.user),
+            }
+        )
+    if request.method != "POST":
+        return method_not_allowed()
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name"))
+    if not name:
+        return JsonResponse({"error": "Unit name is required"}, status=400)
+    if UnitMaster.objects.filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That unit already exists"}, status=409)
+    obj = UnitMaster.objects.create(
+        name=name, is_active=parse_bool(body.get("is_active"), True)
+    )
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="unit",
+        entity_id=obj.id,
+        entity_label=obj.name,
+        field="name",
+        old_value="",
+        new_value=obj.name,
+        meta={"action": "create"},
+    )
+    return JsonResponse({"item": _serialize_unit(obj)}, status=201)
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def unit_item(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = UnitMaster.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Unit not found"}, status=404)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name", obj.name))
+    if not name:
+        return JsonResponse({"error": "Unit name is required"}, status=400)
+    if UnitMaster.objects.exclude(pk=pk).filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That unit already exists"}, status=409)
+    old_name, old_active = obj.name, obj.is_active
+    obj.name = name
+    if "is_active" in body:
+        obj.is_active = parse_bool(body.get("is_active"), obj.is_active)
+    obj.save()
+    _log_master_change(request, "unit", obj, obj.name, "name", old_name, obj.name)
+    _log_master_change(
+        request,
+        "unit",
+        obj,
+        obj.name,
+        "is_active",
+        "Yes" if old_active else "No",
+        "Yes" if obj.is_active else "No",
+    )
+    return JsonResponse({"item": _serialize_unit(obj)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def unit_delete(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = UnitMaster.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Unit not found"}, status=404)
+    if obj.project_facts.exists():
+        return JsonResponse(
+            {"error": "This unit is used by project facts and cannot be removed."},
+            status=409,
+        )
+    label, obj_id = obj.name, obj.id
+    obj.delete()
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="unit",
+        entity_id=obj_id,
+        entity_label=label,
+        field="",
+        old_value=label,
+        new_value="",
+        meta={"action": "delete"},
+    )
+    return JsonResponse({"message": "Removed unit", "id": obj_id})
+
+
+def _serialize_issue_category(item):
+    issues = getattr(item, "issue_count", None)
+    if issues is None:
+        issues = item.project_issues.count()
+    return {
+        "id": item.id,
+        "name": item.name,
+        "is_active": item.is_active,
+        "issues": issues,
+        "seeded": (item.name or "").casefold()
+        in {name.casefold() for name in DEFAULT_ISSUE_CATEGORIES},
+    }
+
+
+def _issue_category_qs():
+    return IssueCategory.objects.annotate(
+        issue_count=Count("project_issues")
+    ).order_by("name")
+
+
+@login_required
+@csrf_exempt
+def issue_categories(request):
+    if request.method == "GET":
+        return JsonResponse(
+            {
+                "items": [
+                    _serialize_issue_category(item) for item in _issue_category_qs()
+                ],
+                "can_edit": _is_reports_su(request.user),
+            }
+        )
+    if request.method != "POST":
+        return method_not_allowed()
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name"))
+    if not name:
+        return JsonResponse({"error": "Issue category name is required"}, status=400)
+    if IssueCategory.objects.filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That issue category already exists"}, status=409)
+    obj = IssueCategory.objects.create(
+        name=name, is_active=parse_bool(body.get("is_active"), True)
+    )
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="issue_category",
+        entity_id=obj.id,
+        entity_label=obj.name,
+        field="name",
+        old_value="",
+        new_value=obj.name,
+        meta={"action": "create"},
+    )
+    return JsonResponse({"item": _serialize_issue_category(obj)}, status=201)
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def issue_category_item(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = IssueCategory.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Issue category not found"}, status=404)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name", obj.name))
+    if not name:
+        return JsonResponse({"error": "Issue category name is required"}, status=400)
+    if IssueCategory.objects.exclude(pk=pk).filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That issue category already exists"}, status=409)
+    old_name, old_active = obj.name, obj.is_active
+    obj.name = name
+    if "is_active" in body:
+        obj.is_active = parse_bool(body.get("is_active"), obj.is_active)
+    obj.save()
+    _log_master_change(
+        request, "issue_category", obj, obj.name, "name", old_name, obj.name
+    )
+    _log_master_change(
+        request,
+        "issue_category",
+        obj,
+        obj.name,
+        "is_active",
+        "Yes" if old_active else "No",
+        "Yes" if obj.is_active else "No",
+    )
+    return JsonResponse({"item": _serialize_issue_category(obj)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def issue_category_delete(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = IssueCategory.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Issue category not found"}, status=404)
+    if obj.project_issues.exists():
+        return JsonResponse(
+            {
+                "error": (
+                    "This issue category is used by project issues and cannot be removed."
+                )
+            },
+            status=409,
+        )
+    label, obj_id = obj.name, obj.id
+    obj.delete()
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="issue_category",
+        entity_id=obj_id,
+        entity_label=label,
+        field="",
+        old_value=label,
+        new_value="",
+        meta={"action": "delete"},
+    )
+    return JsonResponse({"message": "Removed issue category", "id": obj_id})
+
+
+@login_required
+@require_GET
+def tender_agency_picker(request):
+    from .software_settings import (serialize_tender_agency_option,
+                                    serialize_tender_agency_settings,
+                                    tender_agency_queryset,
+                                    tender_agency_statuses)
+
+    include_id = parse_int(request.GET.get("include_id"))
+    items = [
+        serialize_tender_agency_option(agency)
+        for agency in tender_agency_queryset(include_id)
+    ]
+    return JsonResponse(
+        {
+            "items": items,
+            "statuses": tender_agency_statuses(),
+            **serialize_tender_agency_settings(can_edit=_is_reports_su(request.user)),
+        }
+    )
+
+
+@login_required
+@require_GET
+def record_audit_list(request):
+    from authentication.access import is_state_level
+
+    from .audit import RecordAudit, serialize_audit
+
+    if not is_state_level(request.user):
+        return JsonResponse({"error": "Admin access required"}, status=403)
+    qs = RecordAudit.objects.select_related("actor", "restored_by")
+    table = (request.GET.get("table") or "").strip()
+    if table:
+        qs = qs.filter(table_name=table)
+    record_id = parse_int(request.GET.get("record_id"))
+    if record_id:
+        qs = qs.filter(record_id=record_id)
+    action = (request.GET.get("action") or "").strip()
+    if action:
+        qs = qs.filter(action=action)
+    limit = parse_int(request.GET.get("limit")) or 50
+    limit = min(max(limit, 1), 200)
+    items = [serialize_audit(row) for row in qs[:limit]]
+    return JsonResponse({"items": items, "count": qs.count()})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def record_audit_restore(request, audit_id):
+    from authentication.access import is_state_level
+
+    from .audit import RecordAudit, restore_audit, serialize_audit
+
+    if not is_state_level(request.user):
+        return JsonResponse({"error": "Admin access required"}, status=403)
+    try:
+        audit = RecordAudit.objects.get(pk=audit_id)
+    except RecordAudit.DoesNotExist:
+        return JsonResponse({"error": "Audit record not found"}, status=404)
+    restored = restore_audit(audit, request.user)
+    return JsonResponse({"audit": serialize_audit(audit), "record_id": restored.pk})
+
+
+def _lifecycle_project(request, project_id):
+    from authentication.access import can_view
+
+    project = Project.objects.filter(pk=project_id).first()
+    if not project:
+        return None, JsonResponse({"error": "Project not found"}, status=404)
+    blocked = _deny_district_access(request.user, project.district_id)
+    if blocked:
+        return None, blocked
+    if request.method == "GET" and not can_view(request.user):
+        return None, JsonResponse({"error": "View access required"}, status=403)
+    return project, None
+
+
+def _serialize_lifecycle_bundle(request, project):
+    from authentication.access import can_add, can_delete, can_edit
+
+    from .lifecycle import LIFECYCLE_MODULES, serialize_lifecycle_row
+    from .models import (
+        ConsultantMaster,
+        ConsultantType,
+        EventType,
+        FactType,
+        IssueCategory,
+        UnitMaster,
+    )
+    from .software_settings import (serialize_tender_agency_option,
+                                    tender_agency_queryset)
+
+    modules = {}
+    for kind, spec in LIFECYCLE_MODULES.items():
+        rows = spec["model"].objects.filter(project=project)
+        if kind == "tender-details":
+            rows = rows.select_related("agency")
+        if kind == "project-agreements":
+            rows = rows.select_related("agency")
+        if kind == "financial-projections":
+            rows = rows.order_by("as_on_date", "id")
+        if kind == "project-consultants":
+            rows = rows.select_related("consultant", "consultant_type")
+        if kind == "project-events":
+            rows = rows.select_related("event_type").prefetch_related("images")
+        if kind == "project-key-facts":
+            rows = rows.select_related("fact_type")
+        if kind == "project-issues":
+            rows = rows.select_related("issue_type")
+        if kind == "physical-progress":
+            rows = rows.prefetch_related("photos")
+        modules[kind] = {
+            "key": kind,
+            "label": spec["label"],
+            "items": [serialize_lifecycle_row(request, kind, row) for row in rows],
+        }
+    return {
+        "project_id": project.id,
+        "modules": modules,
+        "agencies": [
+            serialize_tender_agency_option(agency)
+            for agency in tender_agency_queryset()
+        ],
+        "consultant_types": [
+            {"id": item.id, "name": item.name}
+            for item in ConsultantType.objects.filter(
+                Q(is_active=True) | Q(project_consultants__project=project)
+            )
+            .distinct()
+            .order_by("name")
+        ],
+        "consultants": [
+            {
+                "id": item.id,
+                "name": item.name,
+                "consultant_type_id": item.consultant_type_id,
+            }
+            for item in ConsultantMaster.objects.filter(
+                Q(is_active=True) | Q(project_assignments__project=project)
+            )
+            .distinct()
+            .select_related("consultant_type")
+            .order_by("name")
+        ],
+        "event_types": [
+            {"id": item.id, "name": item.name}
+            for item in EventType.objects.filter(
+                Q(is_active=True) | Q(project_events__project=project)
+            )
+            .distinct()
+            .order_by("name")
+        ],
+        "fact_types": [
+            {"id": item.id, "name": item.name}
+            for item in FactType.objects.filter(
+                Q(is_active=True) | Q(project_facts__project=project)
+            )
+            .distinct()
+            .order_by("name")
+        ],
+        "units": [
+            {"id": item.id, "name": item.name}
+            for item in UnitMaster.objects.filter(
+                Q(is_active=True) | Q(project_facts__project=project)
+            )
+            .distinct()
+            .order_by("name")
+        ],
+        "issue_categories": [
+            {"id": item.id, "name": item.name}
+            for item in IssueCategory.objects.filter(
+                Q(is_active=True) | Q(project_issues__project=project)
+            )
+            .distinct()
+            .order_by("name")
+        ],
+        "can_add": can_add(request.user),
+        "can_edit": can_edit(request.user),
+        "can_delete": can_delete(request.user),
+    }
+
+
+@login_required
+@csrf_exempt
+def project_lifecycle_bundle(request, project_id):
+    if request.method != "GET":
+        return method_not_allowed()
+    project, error = _lifecycle_project(request, project_id)
+    if error:
+        return error
+    return JsonResponse(_serialize_lifecycle_bundle(request, project))
+
+
+@login_required
+@csrf_exempt
+def project_lifecycle_collection(request, project_id, kind):
+    from authentication.access import can_add
+
+    from .activity import record_activity
+    from .lifecycle import (DuplicateConsultantAssignment,
+                            apply_lifecycle_payload, lifecycle_spec,
+                            serialize_lifecycle_row,
+                            sync_project_from_lifecycle)
+
+    spec = lifecycle_spec(kind)
+    if not spec:
+        return JsonResponse({"error": "Unknown record type"}, status=404)
+    project, error = _lifecycle_project(request, project_id)
+    if error:
+        return error
+    if request.method == "GET":
+        rows = spec["model"].objects.filter(project=project)
+        if kind == "tender-details":
+            rows = rows.select_related("agency")
+        if kind == "project-consultants":
+            rows = rows.select_related("consultant", "consultant_type")
+        if kind == "physical-progress":
+            rows = rows.prefetch_related("photos")
+        return JsonResponse(
+            {
+                "items": [serialize_lifecycle_row(request, kind, row) for row in rows],
+                "can_add": can_add(request.user),
+            }
+        )
+    if spec.get("readonly"):
+        return JsonResponse({"error": "This module is generated automatically"}, status=403)
+    if request.method != "POST":
+        return method_not_allowed()
+    if not can_add(request.user):
+        return JsonResponse({"error": "Add access required"}, status=403)
+    body = parse_request_body(request) or {}
+    row = spec["model"](project=project, created_by=request.user)
+    try:
+        apply_lifecycle_payload(row, kind, body, request.FILES)
+        with transaction.atomic():
+            row.save()
+            sync_project_from_lifecycle(project, kind, row)
+    except DuplicateConsultantAssignment as exc:
+        return JsonResponse({"error": str(exc)}, status=409)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except IntegrityError:
+        message = (
+            "That event type already exists for this project"
+            if kind == "project-events"
+            else (
+                "That fact type already exists for this project"
+                if kind == "project-key-facts"
+                else (
+                    "A projection for that date already exists"
+                    if kind == "financial-projections"
+                    else "That consultant is already assigned to this project"
+                )
+            )
+        )
+        return JsonResponse(
+            {"error": message},
+            status=409,
+        )
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type=kind,
+        entity_id=row.id,
+        entity_label=project.project_name,
+        field="record",
+        new_value="created",
+        meta={"action": "create", "project_id": project.id},
+    )
+    return JsonResponse(
+        {"item": serialize_lifecycle_row(request, kind, row)}, status=201
+    )
+
+
+@login_required
+@csrf_exempt
+def project_lifecycle_item(request, project_id, kind, row_id):
+    from authentication.access import record_mutation_error
+
+    from .activity import record_activity
+    from .lifecycle import (DuplicateConsultantAssignment,
+                            apply_lifecycle_payload, lifecycle_spec,
+                            serialize_lifecycle_row,
+                            sync_project_from_lifecycle)
+
+    spec = lifecycle_spec(kind)
+    if not spec:
+        return JsonResponse({"error": "Unknown record type"}, status=404)
+    project, error = _lifecycle_project(request, project_id)
+    if error:
+        return error
+    row = spec["model"].objects.filter(pk=row_id, project=project).first()
+    if not row:
+        return JsonResponse({"error": "Record not found"}, status=404)
+    if request.method == "GET":
+        return JsonResponse({"item": serialize_lifecycle_row(request, kind, row)})
+    if spec.get("readonly"):
+        return JsonResponse({"error": "This module is generated automatically"}, status=403)
+    if request.method != "POST":
+        return method_not_allowed()
+    denied = record_mutation_error(
+        request.user, "edit", getattr(row, "created_on", None), row.created_by_id
+    )
+    if denied:
+        return JsonResponse({"error": denied}, status=403)
+    body = parse_request_body(request) or {}
+    try:
+        apply_lifecycle_payload(row, kind, body, request.FILES)
+        with transaction.atomic():
+            row.save()
+            sync_project_from_lifecycle(project, kind, row)
+    except DuplicateConsultantAssignment as exc:
+        return JsonResponse({"error": str(exc)}, status=409)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except IntegrityError:
+        message = (
+            "That event type already exists for this project"
+            if kind == "project-events"
+            else (
+                "That fact type already exists for this project"
+                if kind == "project-key-facts"
+                else (
+                    "A projection for that date already exists"
+                    if kind == "financial-projections"
+                    else "That consultant is already assigned to this project"
+                )
+            )
+        )
+        return JsonResponse(
+            {"error": message},
+            status=409,
+        )
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type=kind,
+        entity_id=row.id,
+        entity_label=project.project_name,
+        field="record",
+        old_value="saved",
+        new_value="updated",
+        meta={"action": "update", "project_id": project.id},
+    )
+    return JsonResponse({"item": serialize_lifecycle_row(request, kind, row)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def project_lifecycle_delete(request, project_id, kind, row_id):
+    from authentication.access import record_mutation_error
+
+    from .activity import record_activity
+    from .lifecycle import delete_lifecycle_files, lifecycle_spec
+
+    spec = lifecycle_spec(kind)
+    if not spec:
+        return JsonResponse({"error": "Unknown record type"}, status=404)
+    project, error = _lifecycle_project(request, project_id)
+    if error:
+        return error
+    row = spec["model"].objects.filter(pk=row_id, project=project).first()
+    if not row:
+        return JsonResponse({"error": "Record not found"}, status=404)
+    if spec.get("readonly"):
+        return JsonResponse({"error": "This module is generated automatically"}, status=403)
+    denied = record_mutation_error(
+        request.user, "delete", getattr(row, "created_on", None), row.created_by_id
+    )
+    if denied:
+        return JsonResponse({"error": denied}, status=403)
+    delete_lifecycle_files(row, kind)
+    row.delete()
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type=kind,
+        entity_id=row_id,
+        entity_label=project.project_name,
+        field="record",
+        old_value="saved",
+        new_value="deleted",
+        meta={"action": "delete", "project_id": project.id},
+    )
+    return JsonResponse({"ok": True})
+
+
+PHYSICAL_PROGRESS_PHOTO_LIMIT = 20
+
+
+def _physical_progress_row(request, project_id, row_id):
+    from .lifecycle import lifecycle_spec
+
+    spec = lifecycle_spec("physical-progress")
+    project, error = _lifecycle_project(request, project_id)
+    if error:
+        return None, None, error
+    row = spec["model"].objects.filter(pk=row_id, project=project).first()
+    if not row:
+        return None, None, JsonResponse({"error": "Record not found"}, status=404)
+    return project, row, None
+
+
+@login_required
+@csrf_exempt
+def physical_progress_photos(request, project_id, row_id):
+    from authentication.access import record_mutation_error
+
+    from .lifecycle import (serialize_lifecycle_row,
+                            serialize_physical_progress_photo)
+
+    if request.method != "POST":
+        return method_not_allowed()
+    project, row, error = _physical_progress_row(request, project_id, row_id)
+    if error:
+        return error
+    denied = record_mutation_error(
+        request.user, "edit", getattr(row, "created_on", None), row.created_by_id
+    )
+    if denied:
+        return JsonResponse({"error": denied}, status=403)
+    upload = request.FILES.get("file") or request.FILES.get("image")
+    if not upload:
+        return JsonResponse({"error": "Choose a photo to upload"}, status=400)
+    too_large = _reject_large_upload(upload, kind="image", noun="Photo")
+    if too_large:
+        return too_large
+    if row.photos.count() >= PHYSICAL_PROGRESS_PHOTO_LIMIT:
+        return JsonResponse(
+            {"error": f"At most {PHYSICAL_PROGRESS_PHOTO_LIMIT} photos per report"},
+            status=400,
+        )
+    try:
+        latitude = parse_decimal(request.POST.get("latitude"))
+        longitude = parse_decimal(request.POST.get("longitude"))
+    except (InvalidOperation, ValueError, TypeError):
+        latitude = None
+        longitude = None
+    photo = PhysicalProgressPhoto.objects.create(
+        progress=row,
+        image=upload,
+        original_name=(upload.name or "")[:255],
+        latitude=latitude,
+        longitude=longitude,
+        address=str(request.POST.get("address") or "")[:500],
+        sort_order=row.photos.count(),
+    )
+    return JsonResponse(
+        {
+            "item": serialize_lifecycle_row(request, "physical-progress", row),
+            "photo": serialize_physical_progress_photo(request, photo),
+        },
+        status=201,
+    )
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def physical_progress_photo_delete(request, project_id, row_id, photo_id):
+    from authentication.access import record_mutation_error
+
+    from .lifecycle import serialize_lifecycle_row
+
+    project, row, error = _physical_progress_row(request, project_id, row_id)
+    if error:
+        return error
+    denied = record_mutation_error(
+        request.user, "edit", getattr(row, "created_on", None), row.created_by_id
+    )
+    if denied:
+        return JsonResponse({"error": denied}, status=403)
+    photo = row.photos.filter(pk=photo_id).first()
+    if not photo:
+        return JsonResponse({"error": "Photo not found"}, status=404)
+    try:
+        photo.image.delete(save=False)
+    except OSError:
+        pass
+    photo.delete()
+    return JsonResponse(
+        {"item": serialize_lifecycle_row(request, "physical-progress", row)}
+    )
+
+
+def _project_event_row(request, project_id, row_id):
+    from .lifecycle import lifecycle_spec
+
+    project, error = _lifecycle_project(request, project_id)
+    if error:
+        return None, None, error
+    row = (
+        lifecycle_spec("project-events")["model"]
+        .objects.filter(pk=row_id, project=project)
+        .first()
+    )
+    if not row:
+        return None, None, JsonResponse({"error": "Event not found"}, status=404)
+    return project, row, None
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def project_event_images(request, project_id, row_id):
+    from authentication.access import record_mutation_error
+
+    from .lifecycle import serialize_event_image, serialize_lifecycle_row
+    from .models import EventImage
+
+    project, row, error = _project_event_row(request, project_id, row_id)
+    if error:
+        return error
+    denied = record_mutation_error(
+        request.user, "edit", row.created_on, row.created_by_id
+    )
+    if denied:
+        return JsonResponse({"error": denied}, status=403)
+    upload = request.FILES.get("file") or request.FILES.get("image")
+    if not upload:
+        return JsonResponse({"error": "Choose an image to upload"}, status=400)
+    too_large = _reject_large_upload(upload, kind="image", noun="Image")
+    if too_large:
+        return too_large
+    if row.images.count() >= 20:
+        return JsonResponse({"error": "At most 20 images per event"}, status=400)
+    image = EventImage.objects.create(
+        event=row,
+        image=upload,
+        original_name=(upload.name or "")[:255],
+    )
+    return JsonResponse(
+        {
+            "item": serialize_lifecycle_row(request, "project-events", row),
+            "image": serialize_event_image(request, image),
+        },
+        status=201,
+    )
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def project_event_image_delete(request, project_id, row_id, image_id):
+    from authentication.access import record_mutation_error
+
+    from .lifecycle import serialize_lifecycle_row
+
+    project, row, error = _project_event_row(request, project_id, row_id)
+    if error:
+        return error
+    denied = record_mutation_error(
+        request.user, "edit", row.created_on, row.created_by_id
+    )
+    if denied:
+        return JsonResponse({"error": denied}, status=403)
+    image = row.images.filter(pk=image_id).first()
+    if not image:
+        return JsonResponse({"error": "Image not found"}, status=404)
+    try:
+        image.image.delete(save=False)
+    except OSError:
+        pass
+    image.delete()
+    return JsonResponse(
+        {"item": serialize_lifecycle_row(request, "project-events", row)}
     )

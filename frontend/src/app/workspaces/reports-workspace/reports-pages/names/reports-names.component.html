@@ -44,6 +44,21 @@
       [placeholder]="'Search ' + copy().noun + 's…'"
     />
   </label>
+  @if (isAgency()) {
+    <label>
+      Status
+      <select
+        name="statusFilter"
+        [ngModel]="statusFilter()"
+        (ngModelChange)="statusFilter.set($event)"
+      >
+        <option value="">All statuses</option>
+        @for (item of statuses; track item.value) {
+          <option [value]="item.value">{{ item.label }}</option>
+        }
+      </select>
+    </label>
+  }
   @if (needsDistrict()) {
     <label>
       District
@@ -58,17 +73,19 @@
         }
       </select>
     </label>
-    <label>
-      Official list
-      <select
-        name="officialFilter"
-        [ngModel]="officialFilter()"
-        (ngModelChange)="officialFilter.set($event)"
-      >
-        <option value="all">All</option>
-        <option value="anomaly">Anomalies{{ anomalyCount() ? ' (' + anomalyCount() + ')' : '' }}</option>
-      </select>
-    </label>
+    @if (hasOfficial()) {
+      <label>
+        Official list
+        <select
+          name="officialFilter"
+          [ngModel]="officialFilter()"
+          (ngModelChange)="officialFilter.set($event)"
+        >
+          <option value="all">All</option>
+          <option value="anomaly">Anomalies{{ anomalyCount() ? ' (' + anomalyCount() + ')' : '' }}</option>
+        </select>
+      </label>
+    }
   }
 </form>
 
@@ -88,7 +105,7 @@
     <table class="rg-table">
       <thead>
         <tr>
-          @if (kind() === 'schemes' || kind() === 'facilities') {
+          @if (kind() === 'schemes' || kind() === 'facilities' || kind() === 'countries') {
             <th>Code</th>
           }
           <th>Name</th>
@@ -96,9 +113,28 @@
             <th>Division</th>
             <th>Region</th>
           }
+          @if (isAgency()) {
+            <th>Registration</th>
+            <th>Company type</th>
+            <th>Status</th>
+            <th>City</th>
+            <th>Country</th>
+            <th>Blacklisted</th>
+          }
+          @if (isConsultant()) {
+            <th>Type</th>
+            <th>City</th>
+            <th>Country</th>
+            <th>Active</th>
+          }
+          @if (isCountry()) {
+            <th>Active</th>
+          }
           @if (needsDistrict()) {
             <th>District</th>
-            <th>Official list</th>
+            @if (hasOfficial()) {
+              <th>Official list</th>
+            }
           }
           @if (kind() === 'schemes') {
             <th>Report</th>
@@ -126,7 +162,7 @@
       <tbody>
         @for (row of filtered(); track row.id) {
           <tr>
-            @if (kind() === 'schemes' || kind() === 'facilities') {
+            @if (kind() === 'schemes' || kind() === 'facilities' || kind() === 'countries') {
               <td>{{ row.code }}</td>
             }
             <td>{{ row.name }}</td>
@@ -134,20 +170,39 @@
               <td>{{ row.division || '—' }}</td>
               <td>{{ row.region || '—' }}</td>
             }
+            @if (isAgency()) {
+              <td>{{ row.registration_number || '—' }}</td>
+              <td>{{ row.company_type || '—' }}</td>
+              <td>{{ row.current_status_label || 'Active' }}</td>
+              <td>{{ row.city || '—' }}</td>
+              <td>{{ row.country || row.country_code || '—' }}</td>
+              <td>{{ row.blacklist_count || 0 }}</td>
+            }
+            @if (isConsultant()) {
+              <td>{{ row.consultant_type || '—' }}</td>
+              <td>{{ row.city || '—' }}</td>
+              <td>{{ row.country || row.country_code || '—' }}</td>
+              <td>{{ row.is_active === false ? 'No' : 'Yes' }}</td>
+            }
+            @if (isCountry()) {
+              <td>{{ row.is_active === false ? 'No' : 'Yes' }}</td>
+            }
             @if (needsDistrict()) {
               <td>{{ row.district || '—' }}</td>
-              <td>
-                @if (row.official?.ok) {
-                  <span class="official official--ok">Matches</span>
-                } @else if (row.official) {
-                  <div class="official official--warn" [title]="row.official.note">
-                    <span>{{ officialIssue(row) }}</span>
-                    <small>{{ officialSuggestion(row) }}</small>
-                  </div>
-                } @else {
-                  —
-                }
-              </td>
+              @if (hasOfficial()) {
+                <td>
+                  @if (row.official?.ok) {
+                    <span class="official official--ok">Matches</span>
+                  } @else if (row.official) {
+                    <div class="official official--warn" [title]="row.official.note">
+                      <span>{{ officialIssue(row) }}</span>
+                      <small>{{ officialSuggestion(row) }}</small>
+                    </div>
+                  } @else {
+                    —
+                  }
+                </td>
+              }
             }
             @if (kind() === 'schemes') {
               <td>{{ row.report_code || '—' }}</td>
@@ -156,7 +211,14 @@
               <td>{{ row.major_project_class || '—' }}</td>
             }
             <td>{{ row.projects }}</td>
-            <td>
+            <td class="rg-table__actions">
+              @if (isAgency()) {
+                <span [title]="isAdmin ? 'Update agency status' : 'Only admins can update status'">
+                  <app-btn size="sm" variant="ghost" [disabled]="!isAdmin" (click)="openStatusEditor(row)">
+                    Update Status
+                  </app-btn>
+                </span>
+              }
               <span [title]="isAdmin ? 'Edit this ' + copy().noun : 'Only admins can edit'">
                 <app-btn size="sm" variant="ghost" [disabled]="!isAdmin" (click)="openEdit(row)">
                   Edit
@@ -172,7 +234,13 @@
 
 @if (editorOpen()) {
   <div class="edit-modal" (click)="closeEditor()">
-    <div class="edit-modal__panel" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+    <div
+      class="edit-modal__panel"
+      [class.edit-modal__panel--wide]="copy().noun === 'agency' || copy().noun === 'consultant'"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
       <header class="edit-modal__head">
         <div>
           <p class="edit-modal__kicker">Master Fields</p>
@@ -186,16 +254,22 @@
         <p class="edit-modal__error">{{ error() }}</p>
       }
       <div class="edit-modal__body">
-        @if (kind() === 'schemes' || kind() === 'facilities') {
+        @if (kind() === 'schemes' || kind() === 'facilities' || kind() === 'countries') {
           <label class="rename-field">
             Code
-            <input name="code" [(ngModel)]="draftCode" [disabled]="saving()" />
+            <input name="code" [(ngModel)]="draftCode" [disabled]="saving() || (isCountry() && editing()?.seeded === true)" />
           </label>
         }
         <label class="rename-field">
-          Name
+          {{ copy().noun === 'agency' ? 'Agency name' : copy().noun === 'consultant' ? 'Consultant name' : 'Name' }}
           <input name="name" [(ngModel)]="draftName" [disabled]="saving()" (keydown.enter)="save()" />
         </label>
+        @if (isCountry()) {
+          <label class="rename-field rename-field--check">
+            <input type="checkbox" name="isActive" [(ngModel)]="draftActive" [disabled]="saving()" />
+            Active
+          </label>
+        }
         @if (kind() === 'districts') {
           <label class="rename-field">
             Division
@@ -228,6 +302,305 @@
             Major project class
             <input name="majorClass" [(ngModel)]="draftClass" [disabled]="saving()" />
           </label>
+        }
+        @if (isConsultant()) {
+          <div class="agency-grid">
+            <label class="rename-field">
+              Consultant type
+              <select name="consultantType" [(ngModel)]="draftConsultantTypeId" [disabled]="saving()">
+                <option value="">Choose type</option>
+                @for (item of consultantTypes(); track item.id) {
+                  <option [ngValue]="item.id">{{ item.name }}</option>
+                }
+              </select>
+            </label>
+            <label class="rename-field rename-field--check">
+              <input type="checkbox" name="consultantActive" [(ngModel)]="draftActive" [disabled]="saving()" />
+              Active
+            </label>
+          </div>
+          <section class="agency-section">
+            <h3>Contact and address</h3>
+            <div class="agency-grid">
+              <label class="rename-field">
+                Contact no. 1
+                <input name="cContact1" [(ngModel)]="draftContact1" [disabled]="saving()" />
+              </label>
+              <label class="rename-field">
+                Contact no. 2
+                <input
+                  name="cContact2"
+                  [(ngModel)]="draftContact2"
+                  [disabled]="saving()"
+                  placeholder="optional"
+                />
+              </label>
+              <label class="rename-field">
+                Country
+                <select name="cCountryId" [(ngModel)]="draftCountryId" [disabled]="saving()">
+                  <option value="">India (IN)</option>
+                  @for (item of countries(); track item.id) {
+                    <option [ngValue]="item.id">{{ item.name }} ({{ item.code }})</option>
+                  }
+                </select>
+              </label>
+              <label class="rename-field">
+                State
+                <input name="cState" [(ngModel)]="draftState" [disabled]="saving()" />
+              </label>
+              <label class="rename-field">
+                City
+                <input name="cCity" [(ngModel)]="draftCity" [disabled]="saving()" />
+              </label>
+              <label class="rename-field">
+                PIN code
+                <input
+                  name="cPin"
+                  inputmode="numeric"
+                  maxlength="6"
+                  [(ngModel)]="draftPinCode"
+                  [disabled]="saving()"
+                  placeholder="6 digits"
+                  (ngModelChange)="onPinInput($event)"
+                />
+                @if (agencyErrors['pin_code']) {
+                  <span class="rename-field__error">{{ agencyErrors['pin_code'] }}</span>
+                }
+              </label>
+            </div>
+          </section>
+          <section class="agency-section">
+            <h3>Statutory IDs</h3>
+            <div class="agency-grid">
+              <label class="rename-field">
+                CIN
+                <input
+                  name="cCin"
+                  [(ngModel)]="draftCin"
+                  [disabled]="saving()"
+                  (ngModelChange)="clearAgencyError('cin_no')"
+                />
+                @if (agencyErrors['cin_no']) {
+                  <span class="rename-field__error">{{ agencyErrors['cin_no'] }}</span>
+                }
+              </label>
+              <label class="rename-field">
+                PAN
+                <input
+                  name="cPan"
+                  [(ngModel)]="draftPan"
+                  [disabled]="saving()"
+                  (ngModelChange)="clearAgencyError('pan_no')"
+                />
+                @if (agencyErrors['pan_no']) {
+                  <span class="rename-field__error">{{ agencyErrors['pan_no'] }}</span>
+                }
+              </label>
+              <label class="rename-field">
+                GST
+                <input
+                  name="cGst"
+                  [(ngModel)]="draftGst"
+                  [disabled]="saving()"
+                  (ngModelChange)="clearAgencyError('gst_no')"
+                />
+                @if (agencyErrors['gst_no']) {
+                  <span class="rename-field__error">{{ agencyErrors['gst_no'] }}</span>
+                }
+              </label>
+              <label class="rename-field">
+                Aadhaar
+                <input
+                  name="cAadhar"
+                  inputmode="numeric"
+                  maxlength="12"
+                  [(ngModel)]="draftAadhar"
+                  [disabled]="saving()"
+                  (ngModelChange)="clearAgencyError('aadhar_no')"
+                />
+                @if (agencyErrors['aadhar_no']) {
+                  <span class="rename-field__error">{{ agencyErrors['aadhar_no'] }}</span>
+                }
+              </label>
+            </div>
+          </section>
+        }
+        @if (copy().noun === 'agency') {
+          <section class="agency-section">
+            <h3>Registration</h3>
+            <div class="agency-grid">
+              <label class="rename-field">
+                Registration number
+                <input
+                  name="regNo"
+                  [(ngModel)]="draftRegistrationNumber"
+                  [disabled]="saving()"
+                  (ngModelChange)="clearAgencyError('registration_number')"
+                />
+                @if (agencyErrors['registration_number']) {
+                  <span class="rename-field__error">{{ agencyErrors['registration_number'] }}</span>
+                }
+              </label>
+              <label class="rename-field">
+                Company type
+                <select name="companyType" [(ngModel)]="draftCompanyTypeId" [disabled]="saving()">
+                  <option value="">Choose type</option>
+                  @for (item of agencyTypes(); track item.id) {
+                    <option [ngValue]="item.id">{{ item.name }}</option>
+                  }
+                </select>
+              </label>
+              <label class="rename-field">
+                Registration valid from
+                <input
+                  type="date"
+                  name="regFrom"
+                  [(ngModel)]="draftRegFrom"
+                  [disabled]="saving()"
+                  (ngModelChange)="onRegistrationDatesChange()"
+                />
+              </label>
+              <label class="rename-field">
+                Registration valid to
+                <input
+                  type="date"
+                  name="regTo"
+                  [(ngModel)]="draftRegTo"
+                  [disabled]="saving()"
+                  (ngModelChange)="onRegistrationDatesChange()"
+                />
+              </label>
+            </div>
+          </section>
+          <section class="agency-section">
+            <h3>Contact and address</h3>
+            <div class="agency-grid">
+              <label class="rename-field">
+                Contact no. 1
+                <input name="contact1" [(ngModel)]="draftContact1" [disabled]="saving()" />
+              </label>
+              <label class="rename-field">
+                Contact no. 2
+                <input
+                  name="contact2"
+                  [(ngModel)]="draftContact2"
+                  [disabled]="saving()"
+                  placeholder="optional"
+                />
+              </label>
+              <label class="rename-field agency-grid__wide">
+                Email id
+                <input
+                  type="email"
+                  name="emailId"
+                  [(ngModel)]="draftEmail"
+                  [disabled]="saving()"
+                  placeholder="optional"
+                  (ngModelChange)="clearAgencyError('email_id')"
+                />
+                @if (agencyErrors['email_id']) {
+                  <span class="rename-field__error">{{ agencyErrors['email_id'] }}</span>
+                }
+              </label>
+              <label class="rename-field agency-grid__wide">
+                Address
+                <textarea
+                  name="address"
+                  class="agency-address"
+                  rows="4"
+                  [(ngModel)]="draftAddress"
+                  [disabled]="saving()"
+                ></textarea>
+              </label>
+              <label class="rename-field">
+                Country
+                <select name="countryId" [(ngModel)]="draftCountryId" [disabled]="saving()">
+                  <option value="">India (IN)</option>
+                  @for (item of countries(); track item.id) {
+                    <option [ngValue]="item.id">{{ item.name }} ({{ item.code }})</option>
+                  }
+                </select>
+              </label>
+              <label class="rename-field">
+                State
+                <input name="state" [(ngModel)]="draftState" [disabled]="saving()" />
+              </label>
+              <label class="rename-field">
+                City
+                <input name="city" [(ngModel)]="draftCity" [disabled]="saving()" />
+              </label>
+              <label class="rename-field">
+                PIN code
+                <input
+                  name="pin"
+                  inputmode="numeric"
+                  maxlength="6"
+                  [(ngModel)]="draftPinCode"
+                  [disabled]="saving()"
+                  placeholder="6 digits"
+                  (ngModelChange)="onPinInput($event)"
+                />
+                @if (agencyErrors['pin_code']) {
+                  <span class="rename-field__error">{{ agencyErrors['pin_code'] }}</span>
+                }
+              </label>
+            </div>
+          </section>
+          <section class="agency-section">
+            <h3>Statutory IDs</h3>
+            <div class="agency-grid">
+              <label class="rename-field">
+                CIN
+                <input
+                  name="cin"
+                  [(ngModel)]="draftCin"
+                  [disabled]="saving()"
+                  (ngModelChange)="clearAgencyError('cin_no')"
+                />
+                @if (agencyErrors['cin_no']) {
+                  <span class="rename-field__error">{{ agencyErrors['cin_no'] }}</span>
+                }
+              </label>
+              <label class="rename-field">
+                PAN
+                <input
+                  name="pan"
+                  [(ngModel)]="draftPan"
+                  [disabled]="saving()"
+                  (ngModelChange)="clearAgencyError('pan_no')"
+                />
+                @if (agencyErrors['pan_no']) {
+                  <span class="rename-field__error">{{ agencyErrors['pan_no'] }}</span>
+                }
+              </label>
+              <label class="rename-field">
+                GST
+                <input
+                  name="gst"
+                  [(ngModel)]="draftGst"
+                  [disabled]="saving()"
+                  (ngModelChange)="clearAgencyError('gst_no')"
+                />
+                @if (agencyErrors['gst_no']) {
+                  <span class="rename-field__error">{{ agencyErrors['gst_no'] }}</span>
+                }
+              </label>
+              <label class="rename-field">
+                Aadhaar
+                <input
+                  name="aadhar"
+                  inputmode="numeric"
+                  maxlength="12"
+                  [(ngModel)]="draftAadhar"
+                  [disabled]="saving()"
+                  (ngModelChange)="clearAgencyError('aadhar_no')"
+                />
+                @if (agencyErrors['aadhar_no']) {
+                  <span class="rename-field__error">{{ agencyErrors['aadhar_no'] }}</span>
+                }
+              </label>
+            </div>
+          </section>
         }
       </div>
       <footer class="edit-modal__foot">
@@ -287,6 +660,147 @@
   </div>
 }
 
+@if (statusEditorOpen()) {
+  <div class="edit-modal" (click)="closeStatusEditor()">
+    <div
+      class="edit-modal__panel edit-modal__panel--wide"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="edit-modal__head">
+        <div>
+          <p class="edit-modal__kicker">{{ editing()?.name }}</p>
+          <h2>Update status</h2>
+        </div>
+        <button type="button" class="edit-modal__close" (click)="closeStatusEditor()" [disabled]="saving()">
+          Close
+        </button>
+      </header>
+      @if (statusError()) {
+        <p class="edit-modal__error">{{ statusError() }}</p>
+      }
+      <div class="edit-modal__body">
+        <section class="agency-section">
+          <h3>Update status</h3>
+          <p class="agency-history-form__hint">
+            Current status:
+            <strong>{{ editing()?.current_status_label || 'Active' }}</strong>
+          </p>
+          <div class="agency-grid">
+            <label class="rename-field agency-grid__wide">
+              New status
+              <select name="statusUpdate" [(ngModel)]="draftStatus" [disabled]="saving()" (ngModelChange)="onStatusChange()">
+                @for (item of statuses; track item.value) {
+                  <option [value]="item.value">{{ item.label }}</option>
+                }
+              </select>
+            </label>
+            <label class="rename-field">
+              Status effective from
+              <input
+                type="date"
+                name="statusFrom"
+                [(ngModel)]="draftStatusFrom"
+                [disabled]="saving() || isActiveStatus()"
+              />
+            </label>
+            <label class="rename-field">
+              Status effective to
+              <input
+                type="date"
+                name="statusTo"
+                [(ngModel)]="draftStatusTo"
+                [disabled]="saving() || isActiveStatus()"
+              />
+            </label>
+            <label class="rename-field">
+              Order no.
+              <input name="orderNo" [(ngModel)]="draftOrderNo" [disabled]="saving()" placeholder="optional" />
+            </label>
+            <label class="rename-field">
+              Order date
+              <input type="date" name="orderDate" [(ngModel)]="draftOrderDate" [disabled]="saving()" />
+            </label>
+            <label class="rename-field agency-grid__wide">
+              Order file (PDF)
+              <input
+                type="file"
+                name="orderFile"
+                [accept]="fileLimits.documentAccept()"
+                [disabled]="saving()"
+                (change)="onOrderFile($event)"
+              />
+              <app-upload-hint [text]="fileLimits.documentHint()" />
+              @if (draftOrderFile) {
+                <span class="rename-field__hint">{{ draftOrderFile.name }}</span>
+              }
+            </label>
+            <label class="rename-field agency-grid__wide">
+              Remarks / reason
+              <textarea name="remarks" [(ngModel)]="draftRemarks" [disabled]="saving()" rows="2" placeholder="optional"></textarea>
+            </label>
+          </div>
+        </section>
+        <section class="agency-history" id="agency-status-history">
+          <h3>Status log</h3>
+          @if (!statusEvents().length) {
+            <p class="agency-history__empty">No status changes recorded yet.</p>
+          } @else {
+            <table class="rg-table">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>From</th>
+                  <th>To</th>
+                  <th>By</th>
+                  <th>Order</th>
+                  <th>File</th>
+                  <th>Remarks</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (event of statusEvents(); track event.id) {
+                  <tr>
+                    <td>{{ formatWhen(event.created_date) }}</td>
+                    <td>{{ event.from_status_label || '—' }}</td>
+                    <td>{{ event.to_status_label }}</td>
+                    <td>{{ event.changed_by || '—' }}</td>
+                    <td>
+                      {{ event.order_no || '—' }}
+                        @if (event.order_date) {
+                          <small>{{ formatWhen(event.order_date) }}</small>
+                        }
+                      </td>
+                      <td>
+                        @if (event.order_file_url) {
+                          <button type="button" class="file-link" (click)="files.open(event.order_file_url, event.order_file, $event)">
+                            {{ event.order_file || 'PDF' }}
+                          </button>
+                        } @else {
+                          —
+                        }
+                      </td>
+                      <td>{{ event.remarks || '—' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        </section>
+      </div>
+      <footer class="edit-modal__foot">
+        <div class="edit-modal__foot-main">
+          <app-btn variant="ghost" (click)="closeStatusEditor()" [disabled]="saving()">Cancel</app-btn>
+          <app-btn (click)="addStatusHistory()" [loading]="saving()" [disabled]="saving() || !statusChanged()">
+            Update status
+          </app-btn>
+        </div>
+      </footer>
+    </div>
+  </div>
+}
+
 @if (bulkDeleteOpen) {
   <div class="edit-modal" (click)="cancelBulkDelete()">
     <div class="edit-modal__panel" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
@@ -312,7 +826,7 @@
           Records that still have projects are kept.
           @if (kind() === 'districts') {
             Official Bihar districts are kept so import can match the Excel file.
-            Unused blocks and Vidhan Sabhas in removable districts are also removed.
+            Unused blocks, Vidhan Sabhas, sub divisions, and panchayats in removable districts are also removed.
           }
         </p>
         @if (q().trim()) {

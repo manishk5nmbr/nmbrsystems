@@ -1,9 +1,10 @@
-import { Component, HostListener, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, HostListener, computed, effect, inject, OnDestroy, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
 import { Btn } from '../../../../shared/components/btn/btn';
+import { ProtectedFileService } from '../../../../shared/components/protected-file/protected-file.service';
 import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
 import {
   ProjectFacets,
@@ -15,9 +16,13 @@ import {
 import { ProjectActivityLog } from './project-activity-log.component';
 import { ProjectFinancialForecasts } from './project-financial-forecasts.component';
 import { ProjectFinancialReports } from './project-financial-reports.component';
+import { ProjectLifecycle } from './project-lifecycle.component';
 import { ProjectMetadataFields } from './project-metadata-fields.component';
 import { ProjectProgressions } from './project-progressions.component';
 import { ReportsDataTabs } from '../data-tabs/reports-data-tabs.component';
+import { ReportsColumnOrderService } from '../../reports-services/reports-column-order.service';
+import { DistrictScopeService } from '../../reports-services/district-scope.service';
+import { openGoogleMapDialog, resolveMapCoords } from '../../../../shared/components/photo-capture/photo-location';
 
 export interface ExcelColumn {
   key: keyof ReportProject | string;
@@ -31,6 +36,7 @@ export interface ExcelColumn {
 }
 
 const DATE_FIELD_KEYS = new Set([
+  'project_letter_date',
   'aa_amount_revision_date',
   'nit_publish_date',
   'tec_completed',
@@ -40,10 +46,48 @@ const DATE_FIELD_KEYS = new Set([
   'work_order_date',
   'start_date',
   'completion_date',
+  'actual_completion_date',
   'expected_completion',
 ]);
 
 const FILE_FIELD_KEYS = new Set(['loa_issued_file']);
+
+const LIFECYCLE_META_SEED: Record<string, Record<string, string>> = {
+  'administrative-approvals': { amount: 'aa_amount', remarks: 'aa_amount_comments' },
+  'administrative-revisions': {
+    revised_amount: 'revised_aa_amount',
+    letter_date: 'aa_amount_revision_date',
+    remarks: 'revised_aa_comments',
+  },
+  'tender-details': {
+    nit_publish_date: 'nit_publish_date',
+    nit_remarks: 'nit_publish_comment',
+    technical_evaluation_completed: 'tec_completed',
+    tender_evaluation_remarks: 'tec_completed_comment',
+    financial_bid_completed: 'financial_complete',
+    financial_bid_remarks: 'financial_complete_comment',
+    loa_issue_date: 'loa_issued',
+    loa_issued: 'loa_issued_note',
+    agency_id: 'agency',
+    agreement_amount: 'agreement_amount',
+    agreement_date: 'agreement_date',
+    work_order_date: 'work_order_date',
+    start_date: 'start_date',
+    duration_months: 'duration_tentative',
+    completion_date: 'completion_date',
+  },
+  'project-agreements': {
+    agency_id: 'agency',
+    agreement_amount: 'agreement_amount',
+    agreement_date: 'agreement_date',
+    work_order_date: 'work_order_date',
+    start_date: 'start_date',
+    duration_months: 'duration_tentative',
+    completion_date: 'completion_date',
+    actual_completion_date: 'actual_completion_date',
+  },
+  'supplementary-details': { expected_completion: 'expected_completion' },
+};
 const NOTE_FIELD_KEYS = new Set(['loa_issued_note']);
 
 export function isDateField(key: string): boolean {
@@ -83,8 +127,14 @@ const BLANK = '__blank__';
 const MULTI_SEP = '||';
 const FILTER_KEYS = [
   'constituency',
+  'subdivision',
   'block',
+  'panchayat',
+  'ward_no',
   'location',
+  'gps_location',
+  'latitude',
+  'longitude',
   'fund',
   'project_group_name',
   'project_name',
@@ -121,6 +171,7 @@ const FILTER_KEYS = [
   'current_status',
   'remarks',
   'expected_completion',
+  'actual_completion_date',
   'created_date',
   'updated_date',
 ] as const;
@@ -143,12 +194,60 @@ export const EXCEL_COLUMNS: ExcelColumn[] = [
     filter: true,
     group: 'details',
   },
+  {
+    key: 'subdivision',
+    label: 'Sub Division',
+    editable: true,
+    align: 'center',
+    filter: true,
+    group: 'details',
+  },
   { key: 'block', label: 'Block', editable: true, align: 'center', filter: true, group: 'details' },
+  {
+    key: 'panchayat',
+    label: 'Panchayat',
+    editable: true,
+    align: 'center',
+    filter: true,
+    group: 'details',
+  },
+  {
+    key: 'ward_no',
+    label: 'Ward No.',
+    editable: true,
+    align: 'center',
+    filter: true,
+    group: 'details',
+  },
   {
     key: 'location',
     label: 'Location',
     editable: true,
     align: 'left',
+    filter: true,
+    group: 'details',
+  },
+  {
+    key: 'gps_location',
+    label: 'GPS Location',
+    editable: true,
+    align: 'left',
+    filter: true,
+    group: 'details',
+  },
+  {
+    key: 'latitude',
+    label: 'Latitude',
+    editable: true,
+    align: 'center',
+    filter: true,
+    group: 'details',
+  },
+  {
+    key: 'longitude',
+    label: 'Longitude',
+    editable: true,
+    align: 'center',
     filter: true,
     group: 'details',
   },
@@ -456,8 +555,385 @@ export const EXCEL_COLUMNS: ExcelColumn[] = [
     filter: true,
     group: 'execution',
   },
+  {
+    key: 'actual_completion_date',
+    label: 'Actual Date of Completion',
+    editable: true,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
   { key: 'created_date', label: 'Created', editable: false, align: 'center', filter: true },
   { key: 'updated_date', label: 'Updated', editable: false, align: 'center', filter: true },
+];
+
+/** Projects register columns — matches Total Projects 18-09-2026.xlsx (All Projects). */
+export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
+  { key: 'sl_no', label: 'Sl. No.', editable: false, align: 'center' },
+  {
+    key: 'district',
+    label: 'District Name',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'details',
+  },
+  {
+    key: 'constituency',
+    label: 'Vidhan Sabha',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'details',
+  },
+  {
+    key: 'subdivision',
+    label: 'Subdivision',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'details',
+  },
+  { key: 'block', label: 'Block', editable: false, align: 'center', filter: true, group: 'details' },
+  {
+    key: 'panchayat',
+    label: 'Panchayat',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'details',
+  },
+  {
+    key: 'ward_no',
+    label: 'Ward',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'details',
+  },
+  {
+    key: 'location',
+    label: 'Location',
+    editable: false,
+    align: 'left',
+    filter: true,
+    group: 'details',
+  },
+  {
+    key: 'project_name',
+    label: 'Name of Project',
+    editable: false,
+    align: 'left',
+    wrap: true,
+    filter: true,
+    group: 'details',
+  },
+  {
+    key: 'fund',
+    label: 'Source of Fund',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'details',
+  },
+  {
+    key: 'aa_amount',
+    label: 'A. A Amount (Cr)',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'approvals',
+  },
+  {
+    key: 'aa_amount_comments',
+    label: 'A.A Comments',
+    editable: false,
+    align: 'left',
+    wrap: true,
+    filter: true,
+    group: 'approvals',
+  },
+  {
+    key: 'revised_aa_amount',
+    label: 'Revised A.A. Amount (In Cr.)',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'approvals',
+  },
+  {
+    key: 'nit_publish_date',
+    label: 'NIT Publish Date',
+    editable: false,
+    align: 'center',
+    filter: true,
+    kind: 'date',
+    group: 'approvals',
+  },
+  {
+    key: 'tec_completed',
+    label: 'TEC Completed',
+    editable: false,
+    align: 'center',
+    filter: true,
+    kind: 'date',
+    group: 'approvals',
+  },
+  {
+    key: 'financial_complete',
+    label: 'Financial Complete',
+    editable: false,
+    align: 'center',
+    filter: true,
+    kind: 'date',
+    group: 'approvals',
+  },
+  {
+    key: 'loa_issued',
+    label: 'LoA Issued',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'approvals',
+  },
+  {
+    key: 'agency',
+    label: 'Name of Agency',
+    editable: false,
+    align: 'left',
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'agency_notes',
+    label: 'Agency Notes',
+    editable: false,
+    align: 'left',
+    wrap: true,
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'agreement_amount',
+    label: 'Agreement Amount (Cr.)',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'agreement_amount_comments',
+    label: 'Agreement Amount Comments',
+    editable: false,
+    align: 'left',
+    wrap: true,
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'revised_amount',
+    label: 'Revised Amount (In Cr.)',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'agreement_date',
+    label: 'Agreement Date',
+    editable: false,
+    align: 'center',
+    filter: true,
+    kind: 'date',
+    group: 'execution',
+  },
+  {
+    key: 'work_order_date',
+    label: 'Work Order Date',
+    editable: false,
+    align: 'center',
+    filter: true,
+    kind: 'date',
+    group: 'execution',
+  },
+  {
+    key: 'start_date',
+    label: 'Date of Start',
+    editable: false,
+    align: 'center',
+    filter: true,
+    kind: 'date',
+    group: 'execution',
+  },
+  {
+    key: 'duration_tentative',
+    label: 'Duration In Month',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'completion_date',
+    label: 'Date of Completion',
+    editable: false,
+    align: 'center',
+    filter: true,
+    kind: 'date',
+    group: 'execution',
+  },
+  {
+    key: 'physical_pct',
+    label: 'Present Physical (%)',
+    editable: false,
+    align: 'center',
+    filter: true,
+  },
+  {
+    key: 'financial_pct',
+    label: 'Present Financial (%)',
+    editable: false,
+    align: 'center',
+    filter: true,
+  },
+  {
+    key: 'previous_physical_pct',
+    label: 'Previous Physical (%)',
+    editable: false,
+    align: 'center',
+    filter: true,
+  },
+  {
+    key: 'previous_financial_pct',
+    label: 'Previous Financial (%)',
+    editable: false,
+    align: 'center',
+    filter: true,
+  },
+  {
+    key: 'difference_physical_pct',
+    label: 'Difference in Physical (%)',
+    editable: false,
+    align: 'center',
+    filter: true,
+  },
+  {
+    key: 'difference_financial_pct',
+    label: 'Difference in Financial (%)',
+    editable: false,
+    align: 'center',
+    filter: true,
+  },
+  {
+    key: 'current_status',
+    label: 'Current Status',
+    editable: false,
+    align: 'left',
+    wrap: true,
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'remarks',
+    label: 'Remarks',
+    editable: false,
+    align: 'left',
+    wrap: true,
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'expected_completion',
+    label: 'Expected date of Completion',
+    editable: false,
+    align: 'center',
+    filter: true,
+    kind: 'date',
+    group: 'execution',
+  },
+  {
+    key: 'actual_completion_date',
+    label: 'Actual Date of Completion',
+    editable: false,
+    align: 'center',
+    filter: true,
+    kind: 'date',
+    group: 'execution',
+  },
+  {
+    key: 'land_issue_details',
+    label: 'Land Issue Details',
+    editable: false,
+    align: 'left',
+    wrap: true,
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'bill_amount_hq',
+    label: 'Bill Amount Submitted in (HQ)',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'bill_submitted_date',
+    label: 'Date of Bill Submitted',
+    editable: false,
+    align: 'center',
+    filter: true,
+    kind: 'date',
+    group: 'execution',
+  },
+  {
+    key: 'expenditure',
+    label: 'Financial expenditure incurred (in Cr.)',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'fund_requirement',
+    label: 'Up to Date Fund required in current month (In Cr)',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'fund_requirement_2026_09',
+    label: "Fund requirement for September'26 (In Cr)",
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'fund_requirement_2026_10',
+    label: "Fund requirement for October'26 (In Cr)",
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'fund_requirement_2026_11',
+    label: "Fund requirement for November'26 (In Cr)",
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
+  {
+    key: 'fund_requirement_2026_12',
+    label: "Fund requirement for December'26 (In Cr)",
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'execution',
+  },
 ];
 
 @Component({
@@ -470,6 +946,7 @@ export const EXCEL_COLUMNS: ExcelColumn[] = [
     ProjectProgressions,
     ProjectFinancialReports,
     ProjectFinancialForecasts,
+    ProjectLifecycle,
     ProjectMetadataFields,
     ReportsDataTabs,
   ],
@@ -481,8 +958,18 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
+  protected readonly files = inject(ProtectedFileService);
+  private readonly columnOrder = inject(ReportsColumnOrderService);
+  private readonly scope = inject(DistrictScopeService);
+  private readonly reloadOnScope = effect(() => {
+    this.scope.revision();
+    untracked(() => {
+      this.loadFacets();
+      this.load();
+    });
+  });
 
-  protected readonly columns = EXCEL_COLUMNS;
+  protected readonly columns = computed(() => this.columnOrder.order('projects', EXCEL_COLUMNS));
   protected readonly createFields = EXCEL_COLUMNS.filter((col) => col.editable);
   protected readonly editFields = EXCEL_COLUMNS.filter((col) => col.editable);
   protected readonly pageSize = PAGE_SIZE;
@@ -509,7 +996,8 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
   protected readonly editSaving = signal(false);
   protected readonly editProject = signal<ReportProject | null>(null);
   protected readonly expandedId = signal<number | null>(null);
-  protected editTab: 'metadata' | 'progress' | 'financial' | 'activity' = 'metadata';
+  protected editTab: 'metadata' | 'records' | 'progress' | 'financial' | 'activity' = 'metadata';
+  private readonly lifecyclePanel = viewChild(ProjectLifecycle);
   protected readonly count = signal(0);
   protected readonly rows = signal<ReportProject[]>([]);
   protected readonly districts = signal<{ name: string; count: number }[]>([]);
@@ -632,6 +1120,9 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
+    if (this.lifecyclePanel()?.closeTopOverlay()) {
+      return;
+    }
     if (this.createOpen()) {
       this.closeCreate();
       return;
@@ -823,11 +1314,23 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
         if (!updated) {
           return;
         }
-        this.rows.update((rows) =>
-          rows.map((item) => (item.id === row.id ? { ...updated, sl_no: row.sl_no } : item)),
-        );
+        const next = { ...updated, sl_no: row.sl_no };
+        this.rows.update((rows) => rows.map((item) => (item.id === row.id ? next : item)));
+        const editing = this.editProject();
+        if (editing?.id === next.id) {
+          this.editProject.set(next);
+          this.fillEditDraft(next);
+        }
       },
     });
+  }
+
+  protected openMetadataModule(kind: string): void {
+    const seed: Record<string, string> = {};
+    for (const [moduleKey, metaKey] of Object.entries(LIFECYCLE_META_SEED[kind] || {})) {
+      seed[moduleKey] = this.editDraft[metaKey] || '';
+    }
+    this.lifecyclePanel()?.openLinkedModule(kind, seed);
   }
 
   protected pctWidth(row: ReportProject, key: string): string {
@@ -852,6 +1355,20 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
 
   protected cell(row: ReportProject, key: string): string | number {
     return (row as unknown as Record<string, string | number | undefined>)[key] ?? '';
+  }
+
+  protected hasGpsMap(row: ReportProject): boolean {
+    return !!resolveMapCoords(row.latitude, row.longitude, row.gps_location);
+  }
+
+  protected openGpsMap(row: ReportProject, event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const coords = resolveMapCoords(row.latitude, row.longitude, row.gps_location);
+    if (!coords) {
+      return;
+    }
+    openGoogleMapDialog(coords.latitude, coords.longitude, row.location || '');
   }
 
   protected facetLabel(value: string): string {
@@ -906,6 +1423,24 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
     return !!(draft['revised_aa_amount'] || '').trim() && !(draft['revised_aa_comments'] || '').trim();
   }
 
+  private fillEditDraft(row: ReportProject): void {
+    const next: Record<string, string> = {};
+    for (const col of this.editFields) {
+      if (FILE_FIELD_KEYS.has(col.key)) {
+        continue;
+      }
+      const value = String(this.cell(row, col.key) ?? '');
+      next[col.key] = isDateField(col.key) ? toDateInputValue(value) : value;
+    }
+    this.editDraft = next;
+  }
+
+  protected openStages(row: ReportProject, event?: Event): void {
+    event?.stopPropagation();
+    event?.preventDefault();
+    this.router.navigate(['/reports/districts', row.id, 'stages']);
+  }
+
   protected openRecord(row: ReportProject, event?: Event): void {
     event?.stopPropagation();
     event?.preventDefault();
@@ -915,14 +1450,7 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
     this.editLoaFile = null;
     this.editLoaRemove = false;
     this.editProject.set(row);
-    this.editDraft = {};
-    for (const col of this.editFields) {
-      if (FILE_FIELD_KEYS.has(col.key)) {
-        continue;
-      }
-      const value = String(this.cell(row, col.key) ?? '');
-      this.editDraft[col.key] = isDateField(col.key) ? toDateInputValue(value) : value;
-    }
+    this.fillEditDraft(row);
     this.selectedKey = `${row.id}:project_name`;
     this.editTab = 'metadata';
     this.editOpen.set(true);
@@ -948,10 +1476,6 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
     if (!this.isAdmin || !project || this.editSaving()) {
       return;
     }
-    if (this.revisedCommentsMissing(this.editDraft)) {
-      this.editError = 'Revised A.A. comments are required when a revised amount is entered';
-      return;
-    }
     const changes = this.editFields.filter((col) => {
       if (FILE_FIELD_KEYS.has(col.key)) {
         return false;
@@ -963,6 +1487,13 @@ export class ReportsProjectsComponent implements OnInit, OnDestroy {
       }
       return next !== current;
     });
+    if (
+      changes.some((col) => col.key === 'revised_aa_amount' || col.key === 'revised_aa_comments') &&
+      this.revisedCommentsMissing(this.editDraft)
+    ) {
+      this.editError = 'Revised A.A. comments are required when a revised amount is entered';
+      return;
+    }
     const ops = changes.map((col) =>
       this.api.updateProject(
         project.id,

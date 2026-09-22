@@ -3,5 +3,6 @@ export interface NavItem {
   route: string;
   icon: string;
   group?: string;
+  module?: string;
   children?: NavItem[];
 }

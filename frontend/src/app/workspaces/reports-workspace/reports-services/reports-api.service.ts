@@ -109,6 +109,7 @@ export interface FinancialReportRow {
   created_date: string;
   updated_date: string;
   created_by: string;
+  created_by_id?: number | null;
 }
 
 export interface FinancialForecastRow {
@@ -126,6 +127,7 @@ export interface FinancialForecastRow {
   created_date: string;
   updated_date: string;
   created_by: string;
+  created_by_id?: number | null;
 }
 
 export interface FinancialMonth {
@@ -166,13 +168,20 @@ export interface ReportProject {
   sl_no: number;
   district: string;
   constituency: string;
+  subdivision: string;
   block: string;
+  panchayat: string;
+  ward_no?: string;
   location: string;
+  gps_location: string;
+  latitude: string;
+  longitude: string;
   fund: string;
   project_group_name?: string;
   project_name: string;
   description?: string;
   project_letter_num?: string;
+  project_letter_date?: string;
   aa_amount: string;
   aa_amount_comments?: string;
   revised_aa_amount?: string;
@@ -199,6 +208,7 @@ export interface ReportProject {
   duration_tentative?: string;
   duration_actual?: string;
   completion_date: string;
+  actual_completion_date?: string;
   physical_pct: string;
   financial_pct: string;
   current_status: string;
@@ -331,6 +341,7 @@ export interface ImportBatch {
   imported_by?: string;
   column_map?: Record<string, string>;
   mapping_confirmed?: boolean;
+  upload_url?: string;
 }
 
 export interface ActivityEvent {
@@ -356,6 +367,10 @@ export interface ProgressionPhoto {
   url: string;
   caption: string;
   original_name: string;
+  latitude?: string;
+  longitude?: string;
+  address?: string;
+  map_url?: string;
 }
 
 export interface ProgressionFile {
@@ -385,6 +400,7 @@ export interface ProjectProgression {
   created_date: string;
   updated_date: string;
   created_by: string;
+  created_by_id?: number | null;
 }
 
 export interface ProgressionListResponse {
@@ -426,6 +442,7 @@ export interface ReportRun {
 }
 
 export interface ProjectListParams {
+  id?: number | string;
   q?: string;
   district?: string;
   region?: string;
@@ -470,12 +487,12 @@ export interface ProjectListParams {
   duration_tentative?: string;
   duration_actual?: string;
   completion_date?: string;
+  actual_completion_date?: string;
   physical_pct?: string;
   financial_pct?: string;
   current_status?: string;
   remarks?: string;
   expected_completion?: string;
-  id?: number | string;
 }
 
 export interface ReportColumn {
@@ -623,6 +640,212 @@ export interface InteractivePreset extends InteractivePresetPayload {
   updated_date: string;
 }
 
+export interface PresentationTemplate {
+  key: string;
+  name: string;
+  description: string;
+  blocks?: string[];
+}
+
+export interface PresentationDesignTemplate {
+  key: string;
+  name: string;
+  description: string;
+  theme: PresentationTheme;
+}
+
+export interface PresentationTheme {
+  title_color?: string;
+  text_color?: string;
+  accent_color?: string;
+  table_header_color?: string;
+  table_header_text_color?: string;
+  title_font_size?: number;
+  body_font_size?: number;
+  cover_title_size?: number;
+  as_on_font_size?: number;
+}
+
+export interface PresentationCoverLayout {
+  key: string;
+  name: string;
+  description: string;
+}
+
+export interface PresentationSlideLayout {
+  key: string;
+  name: string;
+  slots: number;
+  description: string;
+}
+
+export interface PresentationContentSource {
+  key: string;
+  name: string;
+  description: string;
+}
+
+export interface PresentationInteractivePresetRef {
+  id: number;
+  title: string;
+  sheet_by_label?: string;
+  column_count?: number;
+  filter_count?: number;
+}
+
+export interface PresentationMeta {
+  templates: PresentationTemplate[];
+  design_templates?: PresentationDesignTemplate[];
+  cover_layouts?: PresentationCoverLayout[];
+  slide_layouts?: PresentationSlideLayout[];
+  content_sources?: PresentationContentSource[];
+  interactive_presets?: PresentationInteractivePresetRef[];
+  default_logo?: {
+    logo_data_url?: string;
+    logo_name?: string;
+    logo_set?: boolean;
+  };
+  defaults: { template: string; title: string; settings?: PresentationSettings };
+  limits?: {
+    max_flagship_projects?: number;
+    max_table_rows?: number;
+    min_table_rows?: number;
+    max_slides?: number;
+    max_logo_bytes?: number;
+    max_photos_per_slide?: number;
+    max_selected_photos?: number;
+    min_logo_height_in?: number;
+    max_logo_height_in?: number;
+  };
+  glance_columns?: ReportColumn[];
+  kpi_fields?: { key: string; label: string; kind: string }[];
+  block_options?: Record<string, { key: string; label: string; required?: boolean }[]>;
+  filter_ops?: { number: [string, string][]; date: [string, string][] };
+}
+
+export interface PresentationSlideSource {
+  type: string;
+  preset_id?: number | null;
+  columns?: string[];
+  label?: string;
+}
+
+export interface PresentationSlideSpec {
+  id: string;
+  enabled?: boolean;
+  title: string;
+  layout: string;
+  rows_limit?: number;
+  sources?: PresentationSlideSource[];
+  kpi_left?: string[];
+  kpi_right?: string[];
+  photo_mode?: 'selected' | 'from_filters';
+  photo_ids?: number[];
+  photos_per_slide?: number;
+  max_photos?: number;
+  photo_filters?: { q?: string; date_from?: string; date_to?: string };
+}
+
+export interface PresentationPhoto {
+  id: number;
+  url: string;
+  caption?: string;
+  original_name?: string;
+  project_id: number;
+  project_name: string;
+  district?: string;
+  report_date?: string;
+  physical_pct?: string;
+}
+
+export interface PresentationSettings {
+  title?: string;
+  subtitle?: string;
+  design_template?: string;
+  cover_layout?: string;
+  logo_data_url?: string;
+  logo_name?: string;
+  logo_set?: boolean;
+  logo_height_in?: number;
+  slide_count?: number;
+  max_projects?: number;
+  theme?: PresentationTheme;
+  default_columns?: string[];
+  slides?: PresentationSlideSpec[];
+  // legacy
+  include_cover?: boolean;
+  include_thank_you?: boolean;
+  include_summary?: boolean;
+  include_project_kpi?: boolean;
+  rows_per_table_slide?: number;
+  max_slides?: number;
+  glance_columns?: string[];
+  kpi_left?: string[];
+  kpi_right?: string[];
+}
+
+export interface PresentationSetup {
+  row_count: number;
+  max_sheets?: number;
+  facets: SetupFacet[];
+  ops: [string, string][];
+}
+
+export interface PresentationSlide {
+  type: 'cover' | 'table' | 'kpi' | 'two_column' | 'section' | 'photos';
+  layout?: string;
+  title?: string;
+  subtitle?: string;
+  headers?: string[];
+  rows?: string[][];
+  note?: string;
+  images?: PresentationPhoto[];
+  left?: [string, string][] | { label?: string; headers?: string[]; rows?: string[][] };
+  right?: [string, string][] | { label?: string; headers?: string[]; rows?: string[][] };
+  has_logo?: boolean;
+}
+
+export interface PresentationPreview {
+  template: string;
+  template_name: string;
+  title: string;
+  as_on_date: string;
+  row_count: number;
+  slides: PresentationSlide[];
+  too_many: boolean;
+  message: string;
+  setup_filters?: SetupFilters;
+  settings?: PresentationSettings;
+  has_logo?: boolean;
+  how?: string;
+}
+
+export interface PresentationQuery {
+  as_on_date?: string;
+  template: string;
+  title?: string;
+  setup_filters?: SetupFilters;
+  settings?: PresentationSettings;
+}
+
+export interface PresentationPresetPayload {
+  title: string;
+  description?: string;
+  template: string;
+  deck_title?: string;
+  setup_filters?: SetupFilters;
+  settings?: PresentationSettings;
+}
+
+export interface PresentationPreset extends PresentationPresetPayload {
+  id: number;
+  template_name: string;
+  filter_count: number;
+  created_by: string;
+  created_date: string;
+  updated_date: string;
+}
+
 export interface CleanupColumn {
   key: string;
   label: string;
@@ -652,6 +875,73 @@ export interface CleanupProfile {
 }
 
 export type ProjectFacets = Record<string, string[]>;
+
+export interface ReportColumnLayoutColumn {
+  key: string;
+  label: string;
+  pinned?: boolean;
+  visible?: boolean;
+}
+
+export interface ReportColumnLayout {
+  code: string;
+  name: string;
+  group: string;
+  column_keys: string[];
+  hidden_keys?: string[];
+  columns: ReportColumnLayoutColumn[];
+  can_edit?: boolean;
+}
+
+export interface AgencyType {
+  id: number;
+  name: string;
+  code: string;
+  sort_order: number;
+  is_active: boolean;
+  agencies: number;
+  seeded?: boolean;
+}
+
+export interface ConsultantType {
+  id: number;
+  name: string;
+  is_active: boolean;
+  consultants: number;
+  seeded?: boolean;
+}
+
+export interface EventType {
+  id: number;
+  name: string;
+  is_active: boolean;
+  events: number;
+  seeded?: boolean;
+}
+
+export interface FactType {
+  id: number;
+  name: string;
+  is_active: boolean;
+  facts: number;
+  seeded?: boolean;
+}
+
+export interface UnitMaster {
+  id: number;
+  name: string;
+  is_active: boolean;
+  facts: number;
+  seeded?: boolean;
+}
+
+export interface IssueCategory {
+  id: number;
+  name: string;
+  is_active: boolean;
+  issues: number;
+  seeded?: boolean;
+}
 
 @Injectable({ providedIn: 'root' })
 export class ReportsApiService {
@@ -818,11 +1108,48 @@ export class ReportsApiService {
     }>(`${this.apiUrl}/projects/`, { params: this.params(query), withCredentials: true });
   }
 
+  projectMaster(query: ProjectListParams = {}) {
+    return this.http.get<{
+      count: number;
+      limit: number;
+      offset: number;
+      districts: { name: string; count: number }[];
+      projects: ReportProject[];
+    }>(`${this.apiUrl}/project-master/`, {
+      params: this.params(query),
+      withCredentials: true,
+    });
+  }
+
   facets(district?: string) {
     return this.http.get<ProjectFacets>(`${this.apiUrl}/projects/facets/`, {
       params: this.params({ district }),
       withCredentials: true,
     });
+  }
+
+  createProjectMaster(payload: Record<string, string>) {
+    return this.http.post<{ project: ReportProject }>(
+      `${this.apiUrl}/project-master/create/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  updateProjectMaster(id: number, payload: Record<string, string>) {
+    return this.http.post<{ project: ReportProject }>(
+      `${this.apiUrl}/project-master/${id}/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  deleteProjectMaster(id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/project-master/${id}/delete/`,
+      { confirm: 'DELETE' },
+      { withCredentials: true },
+    );
   }
 
   updateProject(id: number, field: string, value: string, slNo?: number) {
@@ -896,11 +1223,26 @@ export class ReportsApiService {
     );
   }
 
-  uploadProgressionPhoto(projectId: number, progressionId: number, file: File, caption = '') {
+  uploadProgressionPhoto(
+    projectId: number,
+    progressionId: number,
+    file: File,
+    caption = '',
+    location?: { latitude?: string; longitude?: string; address?: string },
+  ) {
     const body = new FormData();
     body.append('file', file);
     if (caption) {
       body.append('caption', caption);
+    }
+    if (location?.latitude) {
+      body.append('latitude', location.latitude);
+    }
+    if (location?.longitude) {
+      body.append('longitude', location.longitude);
+    }
+    if (location?.address) {
+      body.append('address', location.address);
     }
     return this.http.post<{ item: ProjectProgression; photo: ProgressionPhoto }>(
       `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/photos/`,
@@ -959,11 +1301,22 @@ export class ReportsApiService {
     const body = new FormData();
     body.append('file', file);
     body.append('as_on_date', asOnDate);
-    return this.http.post<IngestPreview>(`${this.apiUrl}/ingest/`, body, { withCredentials: true });
+    return this.http.post<IngestPreview>(`${this.apiUrl}/ingest/`, body, {
+      withCredentials: true,
+      // Large All-Projects workbooks can take minutes to parse + warn after a clear.
+      timeout: 600_000,
+    });
   }
 
   downloadImportTemplate() {
     return this.http.get(`${this.apiUrl}/ingest/template/`, {
+      responseType: 'blob',
+      withCredentials: true,
+    });
+  }
+
+  downloadBatchUpload(batchId: number) {
+    return this.http.get(`${this.apiUrl}/ingest/${batchId}/file/`, {
       responseType: 'blob',
       withCredentials: true,
     });
@@ -983,7 +1336,7 @@ export class ReportsApiService {
     }>(`${this.apiUrl}/ingest/${batchId}/apply/`, {}, { withCredentials: true });
   }
 
-  clearRegister() {
+  clearRegister(password: string) {
     return this.http.post<{
       message: string;
       projects: number;
@@ -993,7 +1346,7 @@ export class ReportsApiService {
       runs: number;
       events: number;
       unused_masters?: Record<string, number>;
-    }>(`${this.apiUrl}/ingest/clear/`, { confirm: 'DELETE' }, { withCredentials: true });
+    }>(`${this.apiUrl}/ingest/clear/`, { password }, { withCredentials: true });
   }
 
   cleanupColumns() {
@@ -1154,13 +1507,300 @@ export class ReportsApiService {
     );
   }
 
+  presentationsMeta() {
+    return this.http.get<PresentationMeta>(`${this.apiUrl}/presentations/`, {
+      withCredentials: true,
+    });
+  }
+
+  presentationsSetup(payload: { as_on_date?: string; setup_filters?: SetupFilters }) {
+    return this.http.post<PresentationSetup>(`${this.apiUrl}/presentations/setup/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  presentationsPhotos(payload: {
+    as_on_date?: string;
+    setup_filters?: SetupFilters;
+    photo_filters?: { q?: string; date_from?: string; date_to?: string };
+    limit?: number;
+  }) {
+    return this.http.post<{ items: PresentationPhoto[]; count: number; project_count: number }>(
+      `${this.apiUrl}/presentations/photos/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  presentationsPreview(payload: PresentationQuery) {
+    return this.http.post<PresentationPreview>(`${this.apiUrl}/presentations/preview/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  presentationsExport(payload: PresentationQuery) {
+    return this.http.post(`${this.apiUrl}/presentations/export/`, payload, {
+      responseType: 'blob',
+      withCredentials: true,
+    });
+  }
+
+  presentationPresets() {
+    return this.http.get<{ items: PresentationPreset[] }>(`${this.apiUrl}/presentations/presets/`, {
+      withCredentials: true,
+    });
+  }
+
+  savePresentationPreset(payload: PresentationPresetPayload) {
+    return this.http.post<{ item: PresentationPreset }>(
+      `${this.apiUrl}/presentations/presets/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  updatePresentationPreset(id: number, payload: PresentationPresetPayload) {
+    return this.http.post<{ item: PresentationPreset }>(
+      `${this.apiUrl}/presentations/presets/${id}/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  deletePresentationPreset(id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/presentations/presets/${id}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  columnLayouts() {
+    return this.http.get<{ items: ReportColumnLayout[]; can_edit: boolean }>(
+      `${this.apiUrl}/column-layouts/`,
+      { withCredentials: true },
+    );
+  }
+
+  saveColumnLayout(code: string, columnKeys: string[], hiddenKeys: string[] = []) {
+    return this.http.post<ReportColumnLayout>(
+      `${this.apiUrl}/column-layouts/${code}/`,
+      { column_keys: columnKeys, hidden_keys: hiddenKeys },
+      { withCredentials: true },
+    );
+  }
+
+  softwareSettings() {
+    return this.http.get<SoftwareSettings>(`${this.apiUrl}/software-settings/`, {
+      withCredentials: true,
+    });
+  }
+
+  saveSoftwareSettings(payload: {
+    tender_agency_statuses?: string[];
+    max_image_mb?: number;
+    max_pdf_mb?: number;
+    presentation_logo_data_url?: string;
+    presentation_logo_name?: string;
+    clear_presentation_logo?: boolean;
+  }) {
+    return this.http.post<SoftwareSettings>(`${this.apiUrl}/software-settings/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  agencyTypes() {
+    return this.http.get<{ items: AgencyType[]; can_edit: boolean }>(
+      `${this.apiUrl}/agency-types/`,
+      {
+        withCredentials: true,
+      },
+    );
+  }
+
+  saveAgencyType(payload: { name: string; code?: string; is_active?: boolean }) {
+    return this.http.post<{ item: AgencyType }>(`${this.apiUrl}/agency-types/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  updateAgencyType(
+    id: number,
+    payload: { name: string; code?: string; is_active?: boolean; sort_order?: number },
+  ) {
+    return this.http.post<{ item: AgencyType }>(`${this.apiUrl}/agency-types/${id}/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  deleteAgencyType(id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/agency-types/${id}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  consultantTypes() {
+    return this.http.get<{ items: ConsultantType[]; can_edit: boolean }>(
+      `${this.apiUrl}/consultant-types/`,
+      { withCredentials: true },
+    );
+  }
+
+  saveConsultantType(payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: ConsultantType }>(`${this.apiUrl}/consultant-types/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  updateConsultantType(id: number, payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: ConsultantType }>(
+      `${this.apiUrl}/consultant-types/${id}/`,
+      payload,
+      {
+        withCredentials: true,
+      },
+    );
+  }
+
+  deleteConsultantType(id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/consultant-types/${id}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  eventTypes() {
+    return this.http.get<{ items: EventType[]; can_edit: boolean }>(
+      `${this.apiUrl}/event-types/`,
+      { withCredentials: true },
+    );
+  }
+
+  saveEventType(payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: EventType }>(`${this.apiUrl}/event-types/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  updateEventType(id: number, payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: EventType }>(`${this.apiUrl}/event-types/${id}/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  deleteEventType(id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/event-types/${id}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  factTypes() {
+    return this.http.get<{ items: FactType[]; can_edit: boolean }>(
+      `${this.apiUrl}/fact-types/`,
+      { withCredentials: true },
+    );
+  }
+
+  saveFactType(payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: FactType }>(`${this.apiUrl}/fact-types/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  updateFactType(id: number, payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: FactType }>(`${this.apiUrl}/fact-types/${id}/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  deleteFactType(id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/fact-types/${id}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  units() {
+    return this.http.get<{ items: UnitMaster[]; can_edit: boolean }>(`${this.apiUrl}/units/`, {
+      withCredentials: true,
+    });
+  }
+
+  saveUnit(payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: UnitMaster }>(`${this.apiUrl}/units/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  updateUnit(id: number, payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: UnitMaster }>(`${this.apiUrl}/units/${id}/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  deleteUnit(id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/units/${id}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  issueCategories() {
+    return this.http.get<{ items: IssueCategory[]; can_edit: boolean }>(
+      `${this.apiUrl}/issue-categories/`,
+      { withCredentials: true },
+    );
+  }
+
+  saveIssueCategory(payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: IssueCategory }>(
+      `${this.apiUrl}/issue-categories/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  updateIssueCategory(id: number, payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: IssueCategory }>(
+      `${this.apiUrl}/issue-categories/${id}/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
+  deleteIssueCategory(id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/issue-categories/${id}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  tenderAgencyPicker(includeId?: number | null) {
+    const params = includeId ? `?include_id=${includeId}` : '';
+    return this.http.get<{ items: TenderAgencyOption[] } & SoftwareSettings>(
+      `${this.apiUrl}/agencies/picker/${params}`,
+      { withCredentials: true },
+    );
+  }
+
   saveBlob(blob: Blob, filename: string) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = filename;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
   nameRows(kind: string) {
@@ -1202,6 +1842,215 @@ export class ReportsApiService {
       { withCredentials: true },
     );
   }
+
+  agencyStatusEvents(agencyId: number) {
+    return this.http.get<AgencyStatusHistory>(
+      `${this.apiUrl}/names/agencies/${agencyId}/status-events/`,
+      { withCredentials: true },
+    );
+  }
+
+  addAgencyStatusEvent(
+    agencyId: number,
+    payload: Record<string, string | number | null>,
+    file?: File | null,
+  ) {
+    const body = new FormData();
+    Object.entries(payload).forEach(([key, value]) => {
+      if (value !== null && value !== undefined) {
+        body.append(key, String(value));
+      }
+    });
+    if (file) {
+      body.append('order_file', file);
+    }
+    return this.http.post<AgencyStatusHistory>(
+      `${this.apiUrl}/names/agencies/${agencyId}/status-events/`,
+      body,
+      { withCredentials: true },
+    );
+  }
+
+  projectLifecycle(projectId: number) {
+    return this.http.get<ProjectLifecycleBundle>(
+      `${this.apiUrl}/projects/${projectId}/lifecycle/`,
+      { withCredentials: true },
+    );
+  }
+
+  saveLifecycleRow(
+    projectId: number,
+    kind: string,
+    payload: Record<string, string | number | null>,
+    files: Record<string, File | null | undefined>,
+    rowId?: number | null,
+  ) {
+    const body = new FormData();
+    Object.entries(payload).forEach(([key, value]) => {
+      if (value !== null && value !== undefined) {
+        body.append(key, String(value));
+      }
+    });
+    Object.entries(files).forEach(([key, file]) => {
+      if (file) {
+        body.append(key, file);
+      }
+    });
+    const path = rowId
+      ? `${this.apiUrl}/projects/${projectId}/lifecycle/${kind}/${rowId}/`
+      : `${this.apiUrl}/projects/${projectId}/lifecycle/${kind}/`;
+    return this.http.post<{ item: LifecycleRecord }>(path, body, { withCredentials: true });
+  }
+
+  uploadPhysicalProgressPhoto(
+    projectId: number,
+    rowId: number,
+    file: File,
+    location?: { latitude?: string; longitude?: string; address?: string },
+  ) {
+    const body = new FormData();
+    body.append('file', file);
+    if (location?.latitude) {
+      body.append('latitude', location.latitude);
+    }
+    if (location?.longitude) {
+      body.append('longitude', location.longitude);
+    }
+    if (location?.address) {
+      body.append('address', location.address);
+    }
+    return this.http.post<{ item: LifecycleRecord }>(
+      `${this.apiUrl}/projects/${projectId}/lifecycle/physical-progress/${rowId}/photos/`,
+      body,
+      { withCredentials: true },
+    );
+  }
+
+  deletePhysicalProgressPhoto(projectId: number, rowId: number, photoId: number) {
+    return this.http.post<{ item: LifecycleRecord }>(
+      `${this.apiUrl}/projects/${projectId}/lifecycle/physical-progress/${rowId}/photos/${photoId}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  uploadProjectEventImage(projectId: number, rowId: number, file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return this.http.post<{ item: LifecycleRecord }>(
+      `${this.apiUrl}/projects/${projectId}/lifecycle/project-events/${rowId}/images/`,
+      body,
+      { withCredentials: true },
+    );
+  }
+
+  deleteProjectEventImage(projectId: number, rowId: number, imageId: number) {
+    return this.http.post<{ item: LifecycleRecord }>(
+      `${this.apiUrl}/projects/${projectId}/lifecycle/project-events/${rowId}/images/${imageId}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  deleteLifecycleRow(projectId: number, kind: string, rowId: number) {
+    return this.http.post<{ ok: boolean }>(
+      `${this.apiUrl}/projects/${projectId}/lifecycle/${kind}/${rowId}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+}
+
+export interface LifecycleRecord {
+  id: number;
+  project_id: number;
+  created_on?: string | null;
+  updated_on?: string | null;
+  created_by_id?: number | null;
+  can_edit?: boolean;
+  can_delete?: boolean;
+  photos?: unknown;
+  photo_count?: number;
+  [key: string]: unknown;
+}
+
+export interface ProjectLifecycleModule {
+  key: string;
+  label: string;
+  items: LifecycleRecord[];
+}
+
+export interface TenderAgencyOption {
+  id: number;
+  name: string;
+  current_status: string;
+  current_status_label: string;
+}
+
+export interface ConsultantTypeOption {
+  id: number;
+  name: string;
+}
+
+export interface ConsultantOption {
+  id: number;
+  name: string;
+  consultant_type_id: number;
+}
+
+export interface EventTypeOption {
+  id: number;
+  name: string;
+}
+
+export interface FactTypeOption {
+  id: number;
+  name: string;
+}
+
+export interface UnitOption {
+  id: number;
+  name: string;
+}
+
+export interface IssueCategoryOption {
+  id: number;
+  name: string;
+}
+
+export interface SoftwareSettings {
+  tender_agency_statuses: string[];
+  status_options: { value: string; label: string; required: boolean }[];
+  max_image_mb: number;
+  max_pdf_mb: number;
+  max_image_bytes?: number;
+  max_pdf_bytes?: number;
+  min_file_limit_mb?: number;
+  max_file_limit_mb?: number;
+  image_types?: string[];
+  document_types?: string[];
+  image_accept?: string;
+  document_accept?: string;
+  presentation_logo_data_url?: string;
+  presentation_logo_name?: string;
+  presentation_logo_set?: boolean;
+  presentation_logo_max_bytes?: number;
+  can_edit: boolean;
+}
+
+export interface ProjectLifecycleBundle {
+  project_id: number;
+  modules: Record<string, ProjectLifecycleModule>;
+  agencies?: TenderAgencyOption[];
+  consultant_types?: ConsultantTypeOption[];
+  consultants?: ConsultantOption[];
+  event_types?: EventTypeOption[];
+  fact_types?: FactTypeOption[];
+  units?: UnitOption[];
+  issue_categories?: IssueCategoryOption[];
+  can_add: boolean;
+  can_edit: boolean;
+  can_delete: boolean;
 }
 
 export interface OfficialMatch {
@@ -1225,6 +2074,30 @@ export interface OfficialGeo {
   blocks: OfficialGeoPlace[];
 }
 
+export interface AgencyStatusEventRow {
+  id: number;
+  from_status: string;
+  from_status_label: string;
+  to_status: string;
+  to_status_label: string;
+  effected_from: string | null;
+  effected_to: string | null;
+  order_no: string;
+  order_date: string | null;
+  order_file?: string;
+  order_file_url?: string;
+  remarks: string;
+  changed_by: string;
+  created_date: string | null;
+}
+
+export interface AgencyStatusHistory {
+  agency_id: number;
+  blacklist_count: number;
+  events: AgencyStatusEventRow[];
+  item?: NameRow;
+}
+
 export interface NameRow {
   id: number;
   name: string;
@@ -1238,6 +2111,36 @@ export interface NameRow {
   projects: number;
   seeded?: boolean;
   official?: OfficialMatch;
+  registration_number?: string;
+  company_type_id?: number | null;
+  company_type?: string;
+  consultant_type_id?: number | null;
+  consultant_type?: string;
+  contact_no1?: string;
+  contact_no2?: string;
+  email_id?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  pin_code?: string;
+  country_id?: number | null;
+  country_code?: string;
+  country?: string;
+  cin_no?: string;
+  pan_no?: string;
+  gst_no?: string;
+  aadhar_no?: string;
+  registration_valid_from?: string | null;
+  registration_valid_to?: string | null;
+  current_status?: string;
+  current_status_label?: string;
+  status_effected_from?: string | null;
+  status_effected_to?: string | null;
+  is_jv?: boolean;
+  is_blacklisted?: boolean;
+  blacklist_count?: number;
+  is_active?: boolean;
+  status_events?: AgencyStatusEventRow[];
 }
 
 export function localIsoDate(value = new Date()): string {
@@ -1263,9 +2166,9 @@ export function excelFilename(reportName: string, isoDate?: string | null): stri
   return `${reportName}-${dated}.xlsx`;
 }
 
-const MIXED_UNIT_NUMBER = /([-+]?(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?|[-+]?\.\d+)\s*(?:crores?|crs?|lakhs?|lacs?|%)\b/i;
-const MIXED_DATE_TOKEN =
-  /\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b|\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/g;
+const MIXED_UNIT_NUMBER =
+  /([-+]?(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?|[-+]?\.\d+)\s*(?:crores?|crs?|lakhs?|lacs?|%)\b/i;
+const MIXED_DATE_TOKEN = /\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b|\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/g;
 const MIXED_PLAIN_NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)/;
 
 export function parseMixedNumber(value: string): number | null {

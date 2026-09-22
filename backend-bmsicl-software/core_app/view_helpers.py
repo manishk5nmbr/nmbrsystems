@@ -28,12 +28,24 @@ def serialize_datetime(value):
     return value.isoformat()
 
 
+DISPLAY_DATE_FORMAT = "%d/%m/%Y"
+DISPLAY_DATETIME_FORMAT = "%d/%m/%Y %H:%M"
+_DATE_PARSE_FORMATS = (
+    "%d/%m/%Y",
+    "%Y-%m-%d",
+    "%d-%m-%Y",
+    "%d.%m.%Y",
+    "%d/%m/%y",
+    "%d-%m-%y",
+)
+
+
 def serialize_date(value):
     if value is None:
         return None
     if isinstance(value, datetime):
-        return value.date().isoformat()
-    return value.isoformat()
+        value = value.date()
+    return value.strftime(DISPLAY_DATE_FORMAT)
 
 
 def serialize_decimal(value):
@@ -78,12 +90,22 @@ def aware_datetime(value):
 def parse_date_value(value):
     if value in (None, ""):
         return None
+    if isinstance(value, datetime):
+        return value.date()
     if isinstance(value, date):
         return value
-    parsed = parse_date(value)
+    text = str(value).strip()
+    if not text:
+        return None
+    for fmt in _DATE_PARSE_FORMATS:
+        try:
+            return datetime.strptime(text[:10], fmt).date()
+        except ValueError:
+            continue
+    parsed = parse_date(text)
     if parsed:
         return parsed
-    return datetime.fromisoformat(value).date()
+    return datetime.fromisoformat(text).date()
 
 
 def base_timestamps(obj):

@@ -1,7 +1,9 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import Swal from 'sweetalert2';
 import { PageHeader } from '../../../../shared/components/page-header/page-header';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
@@ -21,6 +23,7 @@ import {
   ReportsApiService,
   excelFilename,
 } from '../../reports-services/reports-api.service';
+import { displayReportDateTime } from '../../reports-services/reports-date';
 
 const TABS = [
   { id: 'fields', label: 'Master Fields', link: ['/reports/ingest/fields', 'districts'] },
@@ -36,6 +39,8 @@ const UNUSED_MASTER_LABELS: Record<string, string> = {
   schemes: 'schemes',
   blocks: 'blocks',
   constituencies: 'Vidhan Sabhas',
+  subdivisions: 'sub divisions',
+  panchayats: 'panchayats',
   facilities: 'facility types',
   districts: 'extra districts',
 };
@@ -80,13 +85,11 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
   protected readonly tab = signal<DataTab>('import');
   protected readonly isAdmin = this.auth.isAdmin();
   protected asOnDate = '2026-07-29';
-  protected confirmText = '';
   protected readonly file = signal<File | null>(null);
   protected readonly busy = signal(false);
   protected readonly uploading = signal(false);
   protected readonly templateBusy = signal(false);
   protected readonly clearing = signal(false);
-  protected readonly confirmOpen = signal(false);
   protected readonly projectCount = signal(0);
   protected readonly message = signal('');
   protected readonly error = signal('');
@@ -99,6 +102,7 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
   protected readonly applyResult = signal('');
   protected readonly history = signal<ImportBatch[]>([]);
   protected readonly historyLoading = signal(false);
+  protected readonly historyError = signal('');
   protected readonly importPane = signal<'summary' | 'issues' | 'history'>('summary');
   protected readonly mapping = signal<ImportColumnMapping | null>(null);
   protected readonly mappingDraft: Record<string, string> = {};
@@ -215,7 +219,10 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
     if (!current) {
       return 'Apply to register';
     }
-    if (current.status === 'FAILED' || (current.processed_count > 0 && current.status !== 'APPLIED')) {
+    if (
+      current.status === 'FAILED' ||
+      (current.processed_count > 0 && current.status !== 'APPLIED')
+    ) {
       return 'Resume apply';
     }
     return 'Apply to register';
@@ -235,21 +242,22 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
   protected mappingChoiceGroups(row: ImportMappedColumn) {
     const fields = this.mapping()?.fields || [];
     const preferred = new Set(row.candidates || []);
-    const order = [
-      'project',
-      'project_report',
-      'financial_report',
-      'financial_forecast',
-    ] as const;
-    const labels: Record<(typeof order)[number], string> = {
-      project: 'Project',
-      project_report: 'Project report',
-      financial_report: 'Financial report',
-      financial_forecast: 'Financial forecast',
-    };
+    const order: string[] = [];
+    const labels = new Map<string, string>();
+    for (const field of fields) {
+      const id = field.group || 'project_master';
+      if (!order.includes(id)) {
+        order.push(id);
+        labels.set(id, field.group_label || id);
+      }
+    }
+    if (!order.length) {
+      order.push('project_master');
+      labels.set('project_master', 'Project master');
+    }
     const buckets = new Map<string, { label: string; fields: typeof fields }>();
     for (const id of order) {
-      buckets.set(id, { label: labels[id], fields: [] });
+      buckets.set(id, { label: labels.get(id) || id, fields: [] });
     }
     const sortFields = (items: typeof fields) =>
       [...items].sort((a, b) => {
@@ -261,8 +269,8 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
         return a.label.localeCompare(b.label);
       });
     for (const field of fields) {
-      const id = (field.group || 'project') as (typeof order)[number];
-      const bucket = buckets.get(id) || buckets.get('project')!;
+      const id = field.group || 'project_master';
+      const bucket = buckets.get(id) || buckets.get(order[0])!;
       if (field.group_label) {
         bucket.label = field.group_label;
       }
@@ -279,11 +287,16 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.route.paramMap.subscribe((params) => {
       if (params.get('kind')) {
+        this.resetBanners();
         this.tab.set('fields');
         return;
       }
       const tab = (params.get('tab') || 'import').toLowerCase();
-      this.tab.set(TABS.some((item) => item.id === tab) ? (tab as DataTab) : 'import');
+      const next = TABS.some((item) => item.id === tab) ? (tab as DataTab) : 'import';
+      if (this.tab() !== next) {
+        this.resetBanners();
+      }
+      this.tab.set(next);
       if (this.tab() === 'analysis') {
         this.ensureCleanupColumns();
       }
@@ -316,6 +329,22 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
         this.templateBusy.set(false);
         this.error.set('Could not download the sample file.');
       },
+    });
+  }
+
+  protected downloadBatchFile(item: ImportBatch, event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.historyError.set('');
+    this.api.downloadBatchUpload(item.id).subscribe({
+      next: (blob) => {
+        if (!blob || blob.size < 32 || /html|json/i.test(blob.type)) {
+          this.historyError.set('Could not download this import file.');
+          return;
+        }
+        this.api.saveBlob(blob, item.source_filename || `import-${item.id}.xlsx`);
+      },
+      error: () => this.historyError.set('Could not download this import file.'),
     });
   }
 
@@ -424,12 +453,17 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
             await this.sleep(1000 * retries);
             continue;
           }
-          const httpErr = err as { error?: { error?: string; batch?: ImportBatch }; status?: number };
+          const httpErr = err as {
+            error?: { error?: string; batch?: ImportBatch };
+            status?: number;
+          };
           if (httpErr?.error?.batch) {
             this.batch.set(httpErr.error.batch);
             this.patchHistory(httpErr.error.batch);
           }
-          this.error.set(httpErr?.error?.error || 'Apply failed. You can resume from the last saved chunk.');
+          this.error.set(
+            httpErr?.error?.error || 'Apply failed. You can resume from the last saved chunk.',
+          );
           break;
         }
       }
@@ -438,63 +472,86 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
     }
   }
 
-  protected openClear(): void {
+  protected async openClear(): Promise<void> {
     if (!this.isAdmin || this.busy() || this.clearing()) {
       return;
     }
-    this.confirmText = '';
-    this.error.set('');
-    this.confirmOpen.set(true);
-  }
-
-  protected cancelClear(): void {
-    if (this.clearing()) {
-      return;
-    }
-    this.confirmOpen.set(false);
-    this.confirmText = '';
-  }
-
-  protected clearRegister(): void {
-    if (!this.isAdmin || this.busy() || this.clearing()) {
-      return;
-    }
-    if (this.confirmText.trim().toUpperCase() !== 'DELETE') {
-      this.error.set('Type DELETE to confirm clearing the register.');
-      return;
-    }
+    this.resetBanners();
     this.clearing.set(true);
+    try {
+      const result = await Swal.fire({
+        title: 'Clear all current data?',
+        text: 'This cannot be undone. Enter your password to confirm.',
+        input: 'text',
+        inputPlaceholder: 'Your password',
+        inputAttributes: {
+          autocomplete: 'off',
+          autocapitalize: 'off',
+          autocorrect: 'off',
+          spellcheck: 'false',
+          name: `cleanup-confirm-${Date.now().toString(36)}`,
+        },
+        showCancelButton: true,
+        confirmButtonText: 'Remove all current data',
+        confirmButtonColor: '#b42318',
+        cancelButtonText: 'Cancel',
+        showLoaderOnConfirm: true,
+        allowOutsideClick: () => !Swal.isLoading(),
+        didOpen: () => {
+          const input = Swal.getInput();
+          if (input) {
+            input.style.setProperty('-webkit-text-security', 'disc');
+          }
+        },
+        preConfirm: async (password: string) => {
+          const secret = String(password || '');
+          if (!secret) {
+            Swal.showValidationMessage('Enter your password to confirm.');
+            return false;
+          }
+          try {
+            return await firstValueFrom(this.api.clearRegister(secret));
+          } catch (err) {
+            const httpErr = err as HttpErrorResponse;
+            Swal.showValidationMessage(httpErr?.error?.error || 'Could not clear the register.');
+            return false;
+          }
+        },
+      });
+      if (!result.isConfirmed || !result.value) {
+        return;
+      }
+      const res = result.value;
+      this.batch.set(null);
+      this.issues.set([]);
+      this.issueRows.set([]);
+      this.willImport.set(0);
+      this.willSkip.set(0);
+      this.applyResult.set('');
+      this.projectCount.set(0);
+      this.profile.set(null);
+      this.columnKey = '';
+      this.mergeFrom = null;
+      this.mergeTo = '';
+      this.loadHistory();
+      this.loadStats();
+      const text =
+        `${res.message}. Import history and activity were kept.` +
+        (res.runs ? ` ${res.runs} generated reports were removed.` : '') +
+        unusedMasterSummary(res.unused_masters);
+      await Swal.fire({
+        icon: 'success',
+        title: 'Register cleared',
+        text,
+      });
+    } finally {
+      this.clearing.set(false);
+    }
+  }
+
+  private resetBanners(): void {
     this.error.set('');
     this.message.set('');
-    this.api.clearRegister().subscribe({
-      next: (res) => {
-        this.clearing.set(false);
-        this.confirmOpen.set(false);
-        this.confirmText = '';
-        this.batch.set(null);
-        this.issues.set([]);
-        this.issueRows.set([]);
-        this.willImport.set(0);
-        this.willSkip.set(0);
-        this.applyResult.set('');
-        this.projectCount.set(0);
-        this.profile.set(null);
-        this.columnKey = '';
-        this.mergeFrom = null;
-        this.mergeTo = '';
-        this.loadHistory();
-        this.loadStats();
-        this.message.set(
-          `${res.message}. Import history and activity were kept.` +
-            (res.runs ? ` ${res.runs} generated reports were removed.` : '') +
-            unusedMasterSummary(res.unused_masters),
-        );
-      },
-      error: (err) => {
-        this.clearing.set(false);
-        this.error.set(err?.error?.error || 'Could not clear the register.');
-      },
-    });
   }
 
   protected pickValue(row: CleanupValue, target: 'from' | 'to'): void {
@@ -588,18 +645,14 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
   }
 
   protected formatWhen(value: string | null | undefined): string {
-    if (!value) {
-      return '—';
-    }
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      return value;
-    }
-    return date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+    return displayReportDateTime(value);
   }
 
   protected setImportPane(pane: 'summary' | 'issues' | 'history'): void {
     this.importPane.set(pane);
+    if (pane !== 'history') {
+      this.historyError.set('');
+    }
   }
 
   protected setIssueRowFilter(value: string): void {
@@ -694,7 +747,11 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
     return (row.samples || []).filter(Boolean).join(' · ') || '—';
   }
 
-  private parseSummary(batch: ImportBatch | undefined, willImport?: number, willSkip?: number): string {
+  private parseSummary(
+    batch: ImportBatch | undefined,
+    willImport?: number,
+    willSkip?: number,
+  ): string {
     const rows = batch?.row_count ?? 0;
     const issues = batch?.warning_count ?? 0;
     const importing = willImport ?? this.willImport();
@@ -727,7 +784,9 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
   }
 
   private patchHistory(updated: ImportBatch): void {
-    this.history.update((rows) => rows.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)));
+    this.history.update((rows) =>
+      rows.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)),
+    );
   }
 
   private isRetryable(err: unknown): boolean {

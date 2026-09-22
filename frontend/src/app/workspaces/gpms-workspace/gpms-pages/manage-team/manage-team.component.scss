@@ -258,6 +258,14 @@
   gap: 0.4rem;
 }
 
+.role-lock {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
 .info {
   position: relative;
   display: inline-flex;

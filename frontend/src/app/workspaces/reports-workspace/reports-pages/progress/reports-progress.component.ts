@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { PageHeader } from '../../../../shared/components/page-header/page-header';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
@@ -8,6 +8,8 @@ import {
   ProgressOverview,
   ReportsApiService,
 } from '../../reports-services/reports-api.service';
+import { DistrictScopeService } from '../../reports-services/district-scope.service';
+import { displayReportDate } from '../../reports-services/reports-date';
 
 @Component({
   selector: 'app-reports-progress',
@@ -18,6 +20,11 @@ import {
 export class ReportsProgressComponent implements OnInit {
   private readonly api = inject(ReportsApiService);
   private readonly router = inject(Router);
+  private readonly scope = inject(DistrictScopeService);
+  private readonly reloadOnScope = effect(() => {
+    this.scope.revision();
+    untracked(() => this.load(this.month()));
+  });
 
   protected readonly loading = signal(true);
   protected readonly error = signal('');
@@ -94,18 +101,11 @@ export class ReportsProgressComponent implements OnInit {
   }
 
   protected formatDate(value: string): string {
-    if (!value) {
-      return '—';
-    }
-    const date = new Date(`${value.slice(0, 10)}T00:00:00`);
-    if (Number.isNaN(date.getTime())) {
-      return value;
-    }
-    return date.toLocaleDateString('en-IN', { dateStyle: 'medium' });
+    return displayReportDate(value);
   }
 
   protected openProject(projectId: number): void {
-    void this.router.navigate(['/reports/districts'], { queryParams: { id: projectId } });
+    void this.router.navigate(['/reports/register'], { queryParams: { id: projectId } });
   }
 
   private load(month = this.month()): void {

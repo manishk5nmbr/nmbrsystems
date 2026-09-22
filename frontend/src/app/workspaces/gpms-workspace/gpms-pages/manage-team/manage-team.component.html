@@ -27,14 +27,14 @@
           <span class="info">
             <button type="button" class="info__btn" aria-label="Role permissions">i</button>
             <span class="info__tip" role="tooltip">
-              @for (role of roles; track role) {
+              @for (role of roles(); track role) {
                 <strong>{{ roleLabels[role] }}.</strong> {{ roleHelp[role] }}
               }
             </span>
           </span>
         </span>
         <select formControlName="role">
-          @for (role of roles; track role) {
+          @for (role of roles(); track role) {
             <option [value]="role">{{ roleLabels[role] }}</option>
           }
         </select>
@@ -113,7 +113,7 @@
                 <span class="info">
                   <button type="button" class="info__btn" aria-label="Role permissions">i</button>
                   <span class="info__tip" role="tooltip">
-                    @for (role of roles; track role) {
+                    @for (role of roles(); track role) {
                       <strong>{{ roleLabels[role] }}.</strong> {{ roleHelp[role] }}
                     }
                   </span>
@@ -154,16 +154,20 @@
                 <td>{{ member.phone_number || '—' }}</td>
                 <td>
                   <div class="role-cell">
-                    <select
-                      [disabled]="savingId() === member.id"
-                      (change)="onRoleChange(member, $any($event.target).value)"
-                    >
-                      @for (role of roles; track role) {
-                        <option [value]="role" [selected]="role === member.role">
-                          {{ roleLabels[role] }}
-                        </option>
-                      }
-                    </select>
+                    @if (canChangeRole(member)) {
+                      <select
+                        [disabled]="savingId() === member.id"
+                        (change)="onRoleChange(member, $any($event.target).value)"
+                      >
+                        @for (role of roles(); track role) {
+                          <option [value]="role" [selected]="role === member.role">
+                            {{ roleLabels[role] }}
+                          </option>
+                        }
+                      </select>
+                    } @else {
+                      <span class="role-lock">{{ roleLabels[member.role] }}</span>
+                    }
                     <span class="info">
                       <button
                         type="button"
@@ -190,7 +194,7 @@
                 <td class="actions">
                   @if (member.id === selfId()) {
                     <span class="you">You</span>
-                  } @else {
+                  } @else if (canRemove(member)) {
                     <button
                       type="button"
                       class="remove"

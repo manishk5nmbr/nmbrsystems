@@ -1,11 +1,12 @@
 import { Component } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { SoftwareVersionComponent } from '../../../../../shared/software-version.component';
 import { AuthService } from '../../../gpms-services/authService.service';
 
 @Component({
   selector: 'app-reset-password',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, SoftwareVersionComponent],
   templateUrl: './resetPassword.component.html',
   styleUrls: ['./resetPassword.component.scss'],
 })

@@ -1,0 +1,520 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1718" height="1913" viewBox="0 0 1718 1913" font-family="Segoe UI, system-ui, sans-serif">
+<rect width="1718" height="1913" fill="#fcfcfd"/>
+<text x="60" y="58" font-size="30" font-weight="700" fill="#18202e">BMSICL report_gen — entity relationship diagram</text>
+<text x="60" y="88" font-size="14" fill="#687080">19 tables in the report_gen Django app, all prefixed rg_ · 25 foreign keys · generated from the live model registry by scripts/export_schema.py</text>
+<path d="M 94.0,195.0 L 91.1,195.4 L 88.3,196.7 L 85.6,198.8 L 83.0,201.6 L 80.6,205.2 L 78.2,209.5 L 76.1,214.4 L 74.0,219.9 L 72.1,226.1 L 70.2,232.7 L 68.6,239.9 L 67.0,247.6 L 65.6,255.7 L 64.2,264.2 L 63.1,273.0 L 62.0,282.2 L 61.1,291.7 L 60.2,301.5 L 59.6,311.4 L 59.0,321.6 L 58.6,331.9 L 58.3,342.3 L 58.1,352.7 L 58.0,363.2 L 58.1,373.8 L 58.2,384.2 L 58.6,394.6 L 59.0,404.9 L 59.6,415.1 L 60.2,425.0 L 61.1,434.8 L 62.0,444.3 L 63.1,453.5 L 64.2,462.3 L 65.6,470.8 L 67.0,478.9 L 68.6,486.6 L 70.2,493.8 L 72.1,500.4 L 74.0,506.6 L 76.1,512.1 L 78.2,517.0 L 80.6,521.3 L 83.0,524.9 L 85.6,527.7 L 88.2,529.8 L 91.1,531.1 L 94.0,531.5" fill="none" stroke="rgb(91,133,184)" stroke-width="1.7"/>
+<polygon points="94.0,531.5 86.2,529.7 90.2,524.5" fill="rgb(91,133,184)"/>
+<text x="100.0" y="189.0" font-size="11" font-weight="700" fill="rgb(91,133,184)">1</text>
+<text x="75.0" y="524.5" font-size="11" font-weight="700" fill="rgb(91,133,184)">N</text>
+<path d="M 244.0,274.0 L 244.0,274.5 L 244.0,275.9 L 244.0,278.1 L 244.0,280.7 L 244.0,283.8 L 244.0,287.0 L 244.0,290.2 L 244.0,293.3 L 244.0,295.9 L 244.0,298.1 L 244.0,299.5 L 244.0,300.0" fill="none" stroke="rgb(91,133,184)" stroke-width="1.7"/>
+<polygon points="244.0,300.0 240.7,292.7 247.3,292.7" fill="rgb(91,133,184)"/>
+<text x="250.0" y="268.0" font-size="11" font-weight="700" fill="rgb(91,133,184)">1</text>
+<text x="225.0" y="293.0" font-size="11" font-weight="700" fill="rgb(91,133,184)">N</text>
+<path d="M 772.0,944.5 L 775.0,943.8 L 777.9,941.7 L 780.6,938.4 L 783.1,933.8 L 785.4,928.0 L 787.7,921.1 L 789.7,913.1 L 791.7,904.2 L 793.5,894.3 L 795.2,883.4 L 796.8,871.8 L 798.2,859.4 L 799.6,846.3 L 800.9,832.6 L 802.2,818.2 L 803.3,803.3 L 804.4,788.0 L 805.5,772.2 L 806.5,756.1 L 807.4,739.7 L 808.3,723.0 L 809.2,706.2 L 810.1,689.3 L 811.0,672.2 L 811.9,655.2 L 812.8,638.3 L 813.7,621.5 L 814.6,604.8 L 815.5,588.4 L 816.5,572.3 L 817.6,556.5 L 818.7,541.2 L 819.8,526.3 L 821.1,511.9 L 822.4,498.2 L 823.8,485.1 L 825.2,472.7 L 826.8,461.1 L 828.5,450.2 L 830.3,440.3 L 832.3,431.4 L 834.3,423.4 L 836.6,416.5 L 838.9,410.7 L 841.4,406.1 L 844.1,402.8 L 847.0,400.7 L 850.0,400.0" fill="none" stroke="rgb(58,122,84)" stroke-width="1.7"/>
+<polygon points="850.0,400.0 847.9,407.7 842.9,403.6" fill="rgb(58,122,84)"/>
+<text x="778.0" y="938.5" font-size="11" font-weight="700" fill="rgb(58,122,84)">1</text>
+<text x="831.0" y="393.0" font-size="11" font-weight="700" fill="rgb(58,122,84)">N</text>
+<path d="M 1000.0,274.0 L 1000.0,274.5 L 1000.0,275.9 L 1000.0,278.1 L 1000.0,280.7 L 1000.0,283.8 L 1000.0,287.0 L 1000.0,290.2 L 1000.0,293.3 L 1000.0,295.9 L 1000.0,298.1 L 1000.0,299.5 L 1000.0,300.0" fill="none" stroke="rgb(91,133,184)" stroke-width="1.7"/>
+<polygon points="1000.0,300.0 996.7,292.7 1003.3,292.7" fill="rgb(91,133,184)"/>
+<text x="1006.0" y="268.0" font-size="11" font-weight="700" fill="rgb(91,133,184)">1</text>
+<text x="981.0" y="293.0" font-size="11" font-weight="700" fill="rgb(91,133,184)">N</text>
+<path d="M 394.0,889.0 L 397.0,889.1 L 399.9,889.3 L 402.6,889.6 L 405.1,890.1 L 407.4,890.7 L 409.7,891.4 L 411.7,892.2 L 413.7,893.1 L 415.5,894.1 L 417.2,895.2 L 418.8,896.4 L 420.2,897.7 L 421.6,899.0 L 422.9,900.4 L 424.2,901.9 L 425.3,903.4 L 426.4,905.0 L 427.5,906.6 L 428.5,908.2 L 429.4,909.9 L 430.3,911.6 L 431.2,913.3 L 432.1,915.0 L 433.0,916.8 L 433.9,918.5 L 434.8,920.2 L 435.7,921.9 L 436.6,923.6 L 437.5,925.3 L 438.5,926.9 L 439.6,928.5 L 440.7,930.1 L 441.8,931.6 L 443.1,933.1 L 444.4,934.5 L 445.8,935.8 L 447.2,937.1 L 448.8,938.3 L 450.5,939.4 L 452.3,940.4 L 454.3,941.3 L 456.3,942.1 L 458.6,942.8 L 460.9,943.4 L 463.4,943.9 L 466.1,944.2 L 469.0,944.4 L 472.0,944.5" fill="none" stroke="rgb(91,133,184)" stroke-width="1.7"/>
+<polygon points="472.0,944.5 464.3,946.8 465.2,940.4" fill="rgb(91,133,184)"/>
+<text x="400.0" y="883.0" font-size="11" font-weight="700" fill="rgb(91,133,184)">1</text>
+<text x="453.0" y="937.5" font-size="11" font-weight="700" fill="rgb(91,133,184)">N</text>
+<path d="M 394.0,705.0 L 397.0,705.3 L 399.9,706.2 L 402.6,707.7 L 405.1,709.7 L 407.4,712.3 L 409.7,715.3 L 411.7,718.8 L 413.7,722.7 L 415.5,727.1 L 417.2,731.9 L 418.8,737.0 L 420.2,742.4 L 421.6,748.2 L 422.9,754.2 L 424.2,760.5 L 425.3,767.1 L 426.4,773.8 L 427.5,780.8 L 428.5,787.9 L 429.4,795.1 L 430.3,802.4 L 431.2,809.8 L 432.1,817.3 L 433.0,824.8 L 433.9,832.2 L 434.8,839.7 L 435.7,847.1 L 436.6,854.4 L 437.5,861.6 L 438.5,868.7 L 439.6,875.7 L 440.7,882.4 L 441.8,889.0 L 443.1,895.3 L 444.4,901.3 L 445.8,907.1 L 447.2,912.5 L 448.8,917.6 L 450.5,922.4 L 452.3,926.8 L 454.3,930.7 L 456.3,934.2 L 458.6,937.2 L 460.9,939.8 L 463.4,941.8 L 466.1,943.3 L 469.0,944.2 L 472.0,944.5" fill="none" stroke="rgb(91,133,184)" stroke-width="1.7"/>
+<polygon points="472.0,944.5 464.0,943.9 467.1,938.2" fill="rgb(91,133,184)"/>
+<text x="400.0" y="699.0" font-size="11" font-weight="700" fill="rgb(91,133,184)">1</text>
+<text x="453.0" y="937.5" font-size="11" font-weight="700" fill="rgb(91,133,184)">N</text>
+<path d="M 394.0,195.0 L 397.0,196.0 L 399.9,198.8 L 402.6,203.4 L 405.1,209.7 L 407.4,217.7 L 409.7,227.2 L 411.7,238.2 L 413.7,250.5 L 415.5,264.2 L 417.2,279.0 L 418.8,295.0 L 420.2,312.1 L 421.6,330.2 L 422.9,349.1 L 424.2,368.8 L 425.3,389.3 L 426.4,410.4 L 427.5,432.1 L 428.5,454.3 L 429.4,476.9 L 430.3,499.9 L 431.2,523.0 L 432.1,546.3 L 433.0,569.8 L 433.9,593.2 L 434.8,616.5 L 435.7,639.6 L 436.6,662.6 L 437.5,685.2 L 438.5,707.4 L 439.6,729.1 L 440.7,750.2 L 441.8,770.7 L 443.1,790.4 L 444.4,809.3 L 445.8,827.4 L 447.2,844.5 L 448.8,860.5 L 450.5,875.3 L 452.3,889.0 L 454.3,901.3 L 456.3,912.3 L 458.6,921.8 L 460.9,929.8 L 463.4,936.1 L 466.1,940.7 L 469.0,943.5 L 472.0,944.5" fill="none" stroke="rgb(91,133,184)" stroke-width="1.7"/>
+<polygon points="472.0,944.5 465.5,939.9 471.1,936.6" fill="rgb(91,133,184)"/>
+<text x="400.0" y="189.0" font-size="11" font-weight="700" fill="rgb(91,133,184)">1</text>
+<text x="453.0" y="937.5" font-size="11" font-weight="700" fill="rgb(91,133,184)">N</text>
+<path d="M 394.0,368.5 L 397.0,369.2 L 399.9,371.4 L 402.6,375.0 L 405.1,379.8 L 407.4,385.9 L 409.7,393.2 L 411.7,401.7 L 413.7,411.2 L 415.5,421.7 L 417.2,433.1 L 418.8,445.4 L 420.2,458.5 L 421.6,472.4 L 422.9,486.9 L 424.2,502.1 L 425.3,517.8 L 426.4,534.1 L 427.5,550.8 L 428.5,567.8 L 429.4,585.2 L 430.3,602.8 L 431.2,620.6 L 432.1,638.5 L 433.0,656.5 L 433.9,674.5 L 434.8,692.4 L 435.7,710.2 L 436.6,727.8 L 437.5,745.2 L 438.5,762.2 L 439.6,778.9 L 440.7,795.2 L 441.8,810.9 L 443.1,826.1 L 444.4,840.6 L 445.8,854.5 L 447.2,867.6 L 448.8,879.9 L 450.5,891.3 L 452.3,901.8 L 454.3,911.3 L 456.3,919.8 L 458.6,927.1 L 460.9,933.2 L 463.4,938.0 L 466.1,941.6 L 469.0,943.8 L 472.0,944.5" fill="none" stroke="rgb(91,133,184)" stroke-width="1.7"/>
+<polygon points="472.0,944.5 465.0,940.7 470.1,936.7" fill="rgb(91,133,184)"/>
+<text x="400.0" y="362.5" font-size="11" font-weight="700" fill="rgb(91,133,184)">1</text>
+<text x="453.0" y="937.5" font-size="11" font-weight="700" fill="rgb(91,133,184)">N</text>
+<path d="M 394.0,531.5 L 397.0,532.0 L 399.9,533.6 L 402.6,536.1 L 405.1,539.6 L 407.4,544.0 L 409.7,549.2 L 411.7,555.3 L 413.7,562.1 L 415.5,569.6 L 417.2,577.8 L 418.8,586.6 L 420.2,596.0 L 421.6,606.0 L 422.9,616.4 L 424.2,627.3 L 425.3,638.6 L 426.4,650.2 L 427.5,662.2 L 428.5,674.4 L 429.4,686.9 L 430.3,699.5 L 431.2,712.2 L 432.1,725.1 L 433.0,738.0 L 433.9,750.9 L 434.8,763.8 L 435.7,776.5 L 436.6,789.1 L 437.5,801.6 L 438.5,813.8 L 439.6,825.8 L 440.7,837.4 L 441.8,848.7 L 443.1,859.6 L 444.4,870.0 L 445.8,880.0 L 447.2,889.4 L 448.8,898.2 L 450.5,906.4 L 452.3,913.9 L 454.3,920.7 L 456.3,926.8 L 458.6,932.0 L 460.9,936.4 L 463.4,939.9 L 466.1,942.4 L 469.0,944.0 L 472.0,944.5" fill="none" stroke="rgb(91,133,184)" stroke-width="1.7"/>
+<polygon points="472.0,944.5 464.4,941.9 468.9,937.1" fill="rgb(91,133,184)"/>
+<text x="400.0" y="525.5" font-size="11" font-weight="700" fill="rgb(91,133,184)">1</text>
+<text x="453.0" y="937.5" font-size="11" font-weight="700" fill="rgb(91,133,184)">N</text>
+<path d="M 772.0,944.5 L 775.0,944.1 L 777.9,942.9 L 780.6,940.9 L 783.1,938.2 L 785.4,934.9 L 787.7,930.8 L 789.7,926.2 L 791.7,920.9 L 793.5,915.1 L 795.2,908.8 L 796.8,902.0 L 798.2,894.7 L 799.6,887.1 L 800.9,879.0 L 802.2,870.6 L 803.3,861.9 L 804.4,852.9 L 805.5,843.7 L 806.5,834.3 L 807.4,824.7 L 808.3,815.0 L 809.2,805.1 L 810.1,795.2 L 811.0,785.2 L 811.9,775.3 L 812.8,765.4 L 813.7,755.5 L 814.6,745.8 L 815.5,736.2 L 816.5,726.8 L 817.6,717.6 L 818.7,708.6 L 819.8,699.9 L 821.1,691.5 L 822.4,683.4 L 823.8,675.8 L 825.2,668.5 L 826.8,661.7 L 828.5,655.4 L 830.3,649.6 L 832.3,644.3 L 834.3,639.7 L 836.6,635.6 L 838.9,632.3 L 841.4,629.6 L 844.1,627.6 L 847.0,626.4 L 850.0,626.0" fill="none" stroke="rgb(58,122,84)" stroke-width="1.7"/>
+<polygon points="850.0,626.0 846.0,632.9 842.2,627.6" fill="rgb(58,122,84)"/>
+<text x="778.0" y="938.5" font-size="11" font-weight="700" fill="rgb(58,122,84)">1</text>
+<text x="831.0" y="619.0" font-size="11" font-weight="700" fill="rgb(58,122,84)">N</text>
+<path d="M 1150.0,852.0 L 1153.0,851.6 L 1155.9,850.5 L 1158.6,848.8 L 1161.1,846.3 L 1163.4,843.3 L 1165.7,839.6 L 1167.7,835.4 L 1169.7,830.7 L 1171.5,825.4 L 1173.2,819.7 L 1174.8,813.6 L 1176.2,807.0 L 1177.6,800.1 L 1178.9,792.8 L 1180.2,785.2 L 1181.3,777.3 L 1182.4,769.2 L 1183.5,760.9 L 1184.5,752.3 L 1185.4,743.7 L 1186.3,734.9 L 1187.2,726.0 L 1188.1,717.0 L 1189.0,708.0 L 1189.9,699.0 L 1190.8,690.0 L 1191.7,681.1 L 1192.6,672.3 L 1193.5,663.7 L 1194.5,655.1 L 1195.6,646.8 L 1196.7,638.7 L 1197.8,630.8 L 1199.1,623.2 L 1200.4,615.9 L 1201.8,609.0 L 1203.2,602.4 L 1204.8,596.3 L 1206.5,590.6 L 1208.3,585.3 L 1210.3,580.6 L 1212.3,576.4 L 1214.6,572.7 L 1216.9,569.7 L 1219.4,567.2 L 1222.1,565.5 L 1225.0,564.4 L 1228.0,564.0" fill="none" stroke="rgb(176,122,43)" stroke-width="1.7"/>
+<polygon points="1228.0,564.0 1223.6,570.7 1220.1,565.2" fill="rgb(176,122,43)"/>
+<text x="1156.0" y="846.0" font-size="11" font-weight="700" fill="rgb(176,122,43)">1</text>
+<text x="1209.0" y="557.0" font-size="11" font-weight="700" fill="rgb(176,122,43)">N</text>
+<path d="M 1150.0,852.0 L 1153.0,851.4 L 1155.9,849.6 L 1158.6,846.6 L 1161.1,842.5 L 1163.4,837.4 L 1165.7,831.3 L 1167.7,824.2 L 1169.7,816.3 L 1171.5,807.5 L 1173.2,797.9 L 1174.8,787.6 L 1176.2,776.6 L 1177.6,765.0 L 1178.9,752.8 L 1180.2,740.1 L 1181.3,726.9 L 1182.4,713.3 L 1183.5,699.3 L 1184.5,685.0 L 1185.4,670.5 L 1186.3,655.7 L 1187.2,640.8 L 1188.1,625.8 L 1189.0,610.8 L 1189.9,595.7 L 1190.8,580.7 L 1191.7,565.8 L 1192.6,551.0 L 1193.5,536.5 L 1194.5,522.2 L 1195.6,508.2 L 1196.7,494.6 L 1197.8,481.4 L 1199.1,468.7 L 1200.4,456.5 L 1201.8,444.9 L 1203.2,433.9 L 1204.8,423.6 L 1206.5,414.0 L 1208.3,405.2 L 1210.3,397.3 L 1212.3,390.2 L 1214.6,384.1 L 1216.9,379.0 L 1219.4,374.9 L 1222.1,371.9 L 1225.0,370.1 L 1228.0,369.5" fill="none" stroke="rgb(176,122,43)" stroke-width="1.7"/>
+<polygon points="1228.0,369.5 1225.5,377.1 1220.7,372.7" fill="rgb(176,122,43)"/>
+<text x="1156.0" y="846.0" font-size="11" font-weight="700" fill="rgb(176,122,43)">1</text>
+<text x="1209.0" y="362.5" font-size="11" font-weight="700" fill="rgb(176,122,43)">N</text>
+<path d="M 772.0,944.5 L 775.0,944.4 L 777.9,944.0 L 780.6,943.5 L 783.1,942.7 L 785.4,941.7 L 787.7,940.5 L 789.7,939.2 L 791.7,937.6 L 793.5,936.0 L 795.2,934.1 L 796.8,932.2 L 798.2,930.0 L 799.6,927.8 L 800.9,925.5 L 802.2,923.0 L 803.3,920.5 L 804.4,917.9 L 805.5,915.2 L 806.5,912.5 L 807.4,909.7 L 808.3,906.9 L 809.2,904.0 L 810.1,901.1 L 811.0,898.2 L 811.9,895.4 L 812.8,892.5 L 813.7,889.6 L 814.6,886.8 L 815.5,884.0 L 816.5,881.3 L 817.6,878.6 L 818.7,876.0 L 819.8,873.5 L 821.1,871.0 L 822.4,868.7 L 823.8,866.5 L 825.2,864.3 L 826.8,862.4 L 828.5,860.5 L 830.3,858.9 L 832.3,857.3 L 834.3,856.0 L 836.6,854.8 L 838.9,853.8 L 841.4,853.0 L 844.1,852.5 L 847.0,852.1 L 850.0,852.0" fill="none" stroke="rgb(58,122,84)" stroke-width="1.7"/>
+<polygon points="850.0,852.0 843.5,856.7 842.2,850.3" fill="rgb(58,122,84)"/>
+<text x="778.0" y="938.5" font-size="11" font-weight="700" fill="rgb(58,122,84)">1</text>
+<text x="831.0" y="845.0" font-size="11" font-weight="700" fill="rgb(58,122,84)">N</text>
+<path d="M 1228.0,185.0 L 1225.6,185.9 L 1223.2,188.4 L 1221.0,192.5 L 1218.8,198.1 L 1216.8,205.2 L 1214.8,213.7 L 1212.9,223.4 L 1211.1,234.4 L 1209.4,246.6 L 1207.7,259.8 L 1206.1,274.0 L 1204.6,289.2 L 1203.1,305.3 L 1201.6,322.1 L 1200.2,339.7 L 1198.9,357.9 L 1197.6,376.7 L 1196.3,396.0 L 1195.0,415.8 L 1193.8,435.9 L 1192.6,456.3 L 1191.4,476.9 L 1190.2,497.7 L 1189.0,518.5 L 1187.8,539.3 L 1186.6,560.1 L 1185.4,580.7 L 1184.2,601.1 L 1183.0,621.2 L 1181.7,641.0 L 1180.4,660.3 L 1179.1,679.1 L 1177.8,697.3 L 1176.4,714.9 L 1174.9,731.7 L 1173.4,747.8 L 1171.9,763.0 L 1170.3,777.2 L 1168.6,790.4 L 1166.9,802.6 L 1165.1,813.6 L 1163.2,823.3 L 1161.2,831.8 L 1159.2,838.9 L 1157.0,844.5 L 1154.8,848.6 L 1152.4,851.1 L 1150.0,852.0" fill="none" stroke="rgb(168,168,178)" stroke-width="1.7"/>
+<polygon points="1150.0,852.0 1150.7,844.0 1156.4,847.2" fill="rgb(168,168,178)"/>
+<text x="1234.0" y="179.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">1</text>
+<text x="1131.0" y="845.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">N</text>
+<path d="M 772.0,944.5 L 775.0,944.9 L 777.9,946.3 L 780.6,948.4 L 783.1,951.4 L 785.4,955.1 L 787.7,959.5 L 789.7,964.6 L 791.7,970.4 L 793.5,976.7 L 795.2,983.6 L 796.8,991.1 L 798.2,999.0 L 799.6,1007.4 L 800.9,1016.2 L 802.2,1025.4 L 803.3,1035.0 L 804.4,1044.8 L 805.5,1054.9 L 806.5,1065.3 L 807.4,1075.8 L 808.3,1086.5 L 809.2,1097.2 L 810.1,1108.1 L 811.0,1119.0 L 811.9,1129.9 L 812.8,1140.8 L 813.7,1151.5 L 814.6,1162.2 L 815.5,1172.7 L 816.5,1183.1 L 817.6,1193.2 L 818.7,1203.0 L 819.8,1212.6 L 821.1,1221.8 L 822.4,1230.6 L 823.8,1239.0 L 825.2,1246.9 L 826.8,1254.4 L 828.5,1261.3 L 830.3,1267.6 L 832.3,1273.4 L 834.3,1278.5 L 836.6,1282.9 L 838.9,1286.6 L 841.4,1289.6 L 844.1,1291.7 L 847.0,1293.1 L 850.0,1293.5" fill="none" stroke="rgb(58,122,84)" stroke-width="1.7"/>
+<polygon points="850.0,1293.5 842.2,1291.5 846.3,1286.4" fill="rgb(58,122,84)"/>
+<text x="778.0" y="938.5" font-size="11" font-weight="700" fill="rgb(58,122,84)">1</text>
+<text x="831.0" y="1286.5" font-size="11" font-weight="700" fill="rgb(58,122,84)">N</text>
+<path d="M 1228.0,185.0 L 1225.6,186.4 L 1223.2,190.6 L 1221.0,197.4 L 1218.8,206.8 L 1216.8,218.6 L 1214.8,232.6 L 1212.9,248.8 L 1211.1,267.1 L 1209.4,287.3 L 1207.7,309.3 L 1206.1,333.0 L 1204.6,358.2 L 1203.1,384.9 L 1201.6,412.9 L 1200.2,442.1 L 1198.9,472.4 L 1197.6,503.6 L 1196.3,535.7 L 1195.0,568.6 L 1193.8,602.0 L 1192.6,635.9 L 1191.4,670.1 L 1190.2,704.6 L 1189.0,739.2 L 1187.8,773.9 L 1186.6,808.4 L 1185.4,842.6 L 1184.2,876.5 L 1183.0,909.9 L 1181.7,942.8 L 1180.4,974.9 L 1179.1,1006.1 L 1177.8,1036.4 L 1176.4,1065.6 L 1174.9,1093.6 L 1173.4,1120.3 L 1171.9,1145.5 L 1170.3,1169.2 L 1168.6,1191.2 L 1166.9,1211.4 L 1165.1,1229.7 L 1163.2,1245.9 L 1161.2,1259.9 L 1159.2,1271.7 L 1157.0,1281.1 L 1154.8,1287.9 L 1152.4,1292.1 L 1150.0,1293.5" fill="none" stroke="rgb(168,168,178)" stroke-width="1.7"/>
+<polygon points="1150.0,1293.5 1149.2,1285.5 1155.4,1287.6" fill="rgb(168,168,178)"/>
+<text x="1234.0" y="179.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">1</text>
+<text x="1131.0" y="1286.5" font-size="11" font-weight="700" fill="rgb(168,168,178)">N</text>
+<path d="M 772.0,944.5 L 775.0,944.7 L 777.9,945.2 L 780.6,946.0 L 783.1,947.1 L 785.4,948.5 L 787.7,950.2 L 789.7,952.2 L 791.7,954.4 L 793.5,956.8 L 795.2,959.5 L 796.8,962.3 L 798.2,965.4 L 799.6,968.6 L 800.9,971.9 L 802.2,975.5 L 803.3,979.1 L 804.4,982.9 L 805.5,986.7 L 806.5,990.7 L 807.4,994.7 L 808.3,998.8 L 809.2,1002.9 L 810.1,1007.1 L 811.0,1011.2 L 811.9,1015.4 L 812.8,1019.6 L 813.7,1023.7 L 814.6,1027.8 L 815.5,1031.8 L 816.5,1035.8 L 817.6,1039.6 L 818.7,1043.4 L 819.8,1047.0 L 821.1,1050.6 L 822.4,1053.9 L 823.8,1057.1 L 825.2,1060.2 L 826.8,1063.0 L 828.5,1065.7 L 830.3,1068.1 L 832.3,1070.3 L 834.3,1072.3 L 836.6,1074.0 L 838.9,1075.4 L 841.4,1076.5 L 844.1,1077.3 L 847.0,1077.8 L 850.0,1078.0" fill="none" stroke="rgb(58,122,84)" stroke-width="1.7"/>
+<polygon points="850.0,1078.0 842.1,1079.0 843.9,1072.8" fill="rgb(58,122,84)"/>
+<text x="778.0" y="938.5" font-size="11" font-weight="700" fill="rgb(58,122,84)">1</text>
+<text x="831.0" y="1071.0" font-size="11" font-weight="700" fill="rgb(58,122,84)">N</text>
+<path d="M 1228.0,185.0 L 1225.6,186.1 L 1223.2,189.5 L 1221.0,195.0 L 1218.8,202.6 L 1216.8,212.1 L 1214.8,223.4 L 1212.9,236.4 L 1211.1,251.1 L 1209.4,267.4 L 1207.7,285.1 L 1206.1,304.2 L 1204.6,324.5 L 1203.1,346.0 L 1201.6,368.6 L 1200.2,392.1 L 1198.9,416.5 L 1197.6,441.7 L 1196.3,467.6 L 1195.0,494.0 L 1193.8,520.9 L 1192.6,548.2 L 1191.4,575.8 L 1190.2,603.6 L 1189.0,631.5 L 1187.8,659.4 L 1186.6,687.2 L 1185.4,714.8 L 1184.2,742.1 L 1183.0,769.0 L 1181.7,795.4 L 1180.4,821.3 L 1179.1,846.5 L 1177.8,870.9 L 1176.4,894.4 L 1174.9,917.0 L 1173.4,938.5 L 1171.9,958.8 L 1170.3,977.9 L 1168.6,995.6 L 1166.9,1011.9 L 1165.1,1026.6 L 1163.2,1039.6 L 1161.2,1050.9 L 1159.2,1060.4 L 1157.0,1068.0 L 1154.8,1073.5 L 1152.4,1076.9 L 1150.0,1078.0" fill="none" stroke="rgb(168,168,178)" stroke-width="1.7"/>
+<polygon points="1150.0,1078.0 1149.8,1070.0 1155.8,1072.5" fill="rgb(168,168,178)"/>
+<text x="1234.0" y="179.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">1</text>
+<text x="1131.0" y="1071.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">N</text>
+<path d="M 1528.0,185.0 L 1529.6,186.4 L 1531.1,190.4 L 1532.6,196.9 L 1534.0,205.8 L 1535.3,217.0 L 1536.5,230.4 L 1537.7,245.9 L 1538.8,263.3 L 1539.9,282.5 L 1540.9,303.5 L 1541.8,326.1 L 1542.6,350.2 L 1543.4,375.6 L 1544.1,402.3 L 1544.8,430.2 L 1545.3,459.0 L 1545.8,488.8 L 1546.3,519.4 L 1546.7,550.7 L 1547.0,582.6 L 1547.2,614.9 L 1547.4,647.6 L 1547.5,680.5 L 1547.5,713.5 L 1547.5,746.5 L 1547.4,779.4 L 1547.2,812.1 L 1547.0,844.4 L 1546.7,876.3 L 1546.3,907.6 L 1545.8,938.2 L 1545.3,968.0 L 1544.8,996.8 L 1544.1,1024.7 L 1543.4,1051.4 L 1542.6,1076.8 L 1541.8,1100.9 L 1540.9,1123.5 L 1539.9,1144.5 L 1538.8,1163.7 L 1537.7,1181.1 L 1536.5,1196.6 L 1535.3,1210.0 L 1534.0,1221.2 L 1532.6,1230.1 L 1531.1,1236.6 L 1529.6,1240.6 L 1528.0,1242.0" fill="none" stroke="rgb(168,168,178)" stroke-width="1.7"/>
+<polygon points="1528.0,1242.0 1526.4,1234.2 1532.8,1235.6" fill="rgb(168,168,178)"/>
+<text x="1534.0" y="179.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">1</text>
+<text x="1509.0" y="1235.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">N</text>
+<path d="M 1528.0,1212.0 L 1534.1,1212.1 L 1540.0,1212.3 L 1545.6,1212.7 L 1550.9,1213.3 L 1556.0,1214.0 L 1560.8,1214.8 L 1565.4,1215.8 L 1569.7,1216.9 L 1573.7,1218.1 L 1577.5,1219.4 L 1581.0,1220.8 L 1584.2,1222.3 L 1587.2,1223.9 L 1590.0,1225.6 L 1592.5,1227.3 L 1594.7,1229.1 L 1596.6,1231.0 L 1598.3,1232.9 L 1599.7,1234.8 L 1600.9,1236.8 L 1601.8,1238.8 L 1602.5,1240.9 L 1602.9,1242.9 L 1603.0,1245.0 L 1602.9,1247.1 L 1602.5,1249.1 L 1601.8,1251.2 L 1600.9,1253.2 L 1599.7,1255.2 L 1598.3,1257.1 L 1596.6,1259.0 L 1594.7,1260.9 L 1592.5,1262.7 L 1590.0,1264.4 L 1587.2,1266.1 L 1584.2,1267.7 L 1581.0,1269.2 L 1577.5,1270.6 L 1573.7,1271.9 L 1569.7,1273.1 L 1565.4,1274.2 L 1560.8,1275.2 L 1556.0,1276.0 L 1550.9,1276.7 L 1545.6,1277.3 L 1540.0,1277.7 L 1534.1,1277.9 L 1528.0,1278.0" fill="none" stroke="rgb(104,104,124)" stroke-width="1.7"/>
+<polygon points="1528.0,1278.0 1535.1,1274.2 1535.5,1280.7" fill="rgb(104,104,124)"/>
+<text x="1534.0" y="1206.0" font-size="11" font-weight="700" fill="rgb(104,104,124)">1</text>
+<text x="1509.0" y="1271.0" font-size="11" font-weight="700" fill="rgb(104,104,124)">N</text>
+<path d="M 1528.0,185.0 L 1530.9,185.8 L 1533.8,188.0 L 1536.4,191.7 L 1539.0,196.7 L 1541.4,203.0 L 1543.8,210.5 L 1545.9,219.2 L 1548.0,229.0 L 1549.9,239.9 L 1551.7,251.7 L 1553.4,264.4 L 1555.0,277.9 L 1556.4,292.2 L 1557.7,307.2 L 1558.9,322.9 L 1560.0,339.1 L 1560.9,355.9 L 1561.8,373.1 L 1562.4,390.7 L 1563.0,408.6 L 1563.4,426.8 L 1563.8,445.2 L 1563.9,463.7 L 1564.0,482.2 L 1563.9,500.8 L 1563.8,519.3 L 1563.4,537.7 L 1563.0,555.9 L 1562.4,573.8 L 1561.8,591.4 L 1560.9,608.6 L 1560.0,625.4 L 1558.9,641.6 L 1557.8,657.3 L 1556.4,672.3 L 1555.0,686.6 L 1553.4,700.1 L 1551.8,712.8 L 1549.9,724.6 L 1548.0,735.5 L 1545.9,745.3 L 1543.8,754.0 L 1541.4,761.5 L 1539.0,767.8 L 1536.4,772.8 L 1533.8,776.5 L 1530.9,778.7 L 1528.0,779.5" fill="none" stroke="rgb(168,168,178)" stroke-width="1.7"/>
+<polygon points="1528.0,779.5 1529.8,771.7 1535.0,775.6" fill="rgb(168,168,178)"/>
+<text x="1534.0" y="179.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">1</text>
+<text x="1509.0" y="772.5" font-size="11" font-weight="700" fill="rgb(168,168,178)">N</text>
+<path d="M 1378.0,890.0 L 1378.0,890.5 L 1378.0,891.9 L 1378.0,894.1 L 1378.0,896.7 L 1378.0,899.8 L 1378.0,903.0 L 1378.0,906.2 L 1378.0,909.3 L 1378.0,911.9 L 1378.0,914.1 L 1378.0,915.5 L 1378.0,916.0" fill="none" stroke="rgb(104,104,124)" stroke-width="1.7"/>
+<polygon points="1378.0,916.0 1374.7,908.7 1381.3,908.7" fill="rgb(104,104,124)"/>
+<text x="1384.0" y="884.0" font-size="11" font-weight="700" fill="rgb(104,104,124)">1</text>
+<text x="1359.0" y="909.0" font-size="11" font-weight="700" fill="rgb(104,104,124)">N</text>
+<path d="M 1528.0,185.0 L 1532.3,186.1 L 1536.4,189.2 L 1540.3,194.3 L 1544.0,201.4 L 1547.6,210.2 L 1551.0,220.7 L 1554.2,232.9 L 1557.2,246.6 L 1560.0,261.7 L 1562.6,278.2 L 1565.1,295.9 L 1567.4,314.8 L 1569.5,334.8 L 1571.4,355.8 L 1573.1,377.7 L 1574.7,400.4 L 1576.0,423.9 L 1577.2,447.9 L 1578.2,472.5 L 1579.0,497.6 L 1579.7,523.0 L 1580.1,548.7 L 1580.4,574.5 L 1580.5,600.5 L 1580.4,626.5 L 1580.1,652.3 L 1579.7,678.0 L 1579.0,703.4 L 1578.2,728.5 L 1577.2,753.1 L 1576.0,777.1 L 1574.7,800.6 L 1573.1,823.3 L 1571.4,845.2 L 1569.5,866.2 L 1567.4,886.2 L 1565.1,905.1 L 1562.6,922.8 L 1560.0,939.3 L 1557.2,954.4 L 1554.2,968.1 L 1551.0,980.3 L 1547.6,990.8 L 1544.0,999.6 L 1540.3,1006.7 L 1536.4,1011.8 L 1532.3,1014.9 L 1528.0,1016.0" fill="none" stroke="rgb(168,168,178)" stroke-width="1.7"/>
+<polygon points="1528.0,1016.0 1529.9,1008.2 1535.1,1012.2" fill="rgb(168,168,178)"/>
+<text x="1534.0" y="179.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">1</text>
+<text x="1509.0" y="1009.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">N</text>
+<path d="M 1528.0,185.0 L 1533.6,186.9 L 1539.0,192.5 L 1544.2,201.7 L 1549.1,214.3 L 1553.8,230.1 L 1558.2,248.9 L 1562.4,270.7 L 1566.3,295.2 L 1570.0,322.3 L 1573.5,351.8 L 1576.8,383.6 L 1579.8,417.5 L 1582.5,453.3 L 1585.0,490.9 L 1587.3,530.1 L 1589.3,570.8 L 1591.1,612.7 L 1592.7,655.8 L 1594.0,699.9 L 1595.1,744.7 L 1595.9,790.2 L 1596.5,836.2 L 1596.9,882.5 L 1597.0,929.0 L 1596.9,975.5 L 1596.5,1021.8 L 1595.9,1067.8 L 1595.1,1113.3 L 1594.0,1158.1 L 1592.7,1202.2 L 1591.1,1245.3 L 1589.3,1287.2 L 1587.3,1327.9 L 1585.0,1367.1 L 1582.5,1404.7 L 1579.8,1440.5 L 1576.8,1474.4 L 1573.5,1506.2 L 1570.0,1535.7 L 1566.3,1562.8 L 1562.4,1587.3 L 1558.2,1609.1 L 1553.8,1627.9 L 1549.1,1643.7 L 1544.2,1656.3 L 1539.0,1665.5 L 1533.6,1671.1 L 1528.0,1673.0" fill="none" stroke="rgb(168,168,178)" stroke-width="1.7"/>
+<polygon points="1528.0,1673.0 1528.8,1665.0 1534.5,1668.3" fill="rgb(168,168,178)"/>
+<text x="1534.0" y="179.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">1</text>
+<text x="1509.0" y="1666.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">N</text>
+<path d="M 1528.0,185.0 L 1535.0,186.6 L 1541.7,191.4 L 1548.0,199.3 L 1554.1,210.0 L 1559.9,223.5 L 1565.4,239.7 L 1570.6,258.3 L 1575.5,279.3 L 1580.1,302.4 L 1584.4,327.7 L 1588.4,354.9 L 1592.1,383.8 L 1595.5,414.5 L 1598.7,446.6 L 1601.5,480.1 L 1604.0,514.9 L 1606.2,550.8 L 1608.2,587.6 L 1609.8,625.3 L 1611.1,663.7 L 1612.2,702.6 L 1612.9,741.9 L 1613.4,781.5 L 1613.5,821.2 L 1613.4,861.0 L 1612.9,900.6 L 1612.2,939.9 L 1611.1,978.8 L 1609.8,1017.2 L 1608.2,1054.9 L 1606.2,1091.7 L 1604.0,1127.6 L 1601.5,1162.4 L 1598.7,1195.9 L 1595.5,1228.0 L 1592.1,1258.7 L 1588.4,1287.6 L 1584.4,1314.8 L 1580.1,1340.1 L 1575.5,1363.2 L 1570.6,1384.2 L 1565.4,1402.8 L 1559.9,1419.0 L 1554.1,1432.5 L 1548.0,1443.2 L 1541.7,1451.1 L 1535.0,1455.9 L 1528.0,1457.5" fill="none" stroke="rgb(168,168,178)" stroke-width="1.7"/>
+<polygon points="1528.0,1457.5 1530.1,1449.8 1535.2,1454.0" fill="rgb(168,168,178)"/>
+<text x="1534.0" y="179.0" font-size="11" font-weight="700" fill="rgb(168,168,178)">1</text>
+<text x="1509.0" y="1450.5" font-size="11" font-weight="700" fill="rgb(168,168,178)">N</text>
+<rect x="94" y="116" width="300" height="158" rx="10" fill="#ffffff" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<path d="M 94 126 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(233,240,250)"/>
+<line x1="94" y1="162" x2="394" y2="162" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<text x="108" y="137" font-size="14" font-weight="700" fill="#18202e">rg_districts</text>
+<text x="108" y="153" font-size="11" fill="#606878">District</text>
+<text x="108" y="178" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="134" y="178" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="380" y="178" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="134" y="199" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">name_en</text>
+<text x="380" y="199" font-size="10" text-anchor="end" fill="#969ba5">varchar(80)</text>
+<text x="134" y="220" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">division</text>
+<text x="380" y="220" font-size="10" text-anchor="end" fill="#969ba5">varchar(40)</text>
+<text x="134" y="241" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">region</text>
+<text x="380" y="241" font-size="10" text-anchor="end" fill="#969ba5">varchar(8)</text>
+<line x1="106" y1="254" x2="382" y2="254" stroke="#e0e4eb"/>
+<text x="134" y="270" font-size="10" fill="#969ba5">+3 more columns</text>
+<rect x="94" y="300" width="300" height="137" rx="10" fill="#ffffff" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<path d="M 94 310 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(233,240,250)"/>
+<line x1="94" y1="346" x2="394" y2="346" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<text x="108" y="321" font-size="14" font-weight="700" fill="#18202e">rg_constituencies</text>
+<text x="108" y="337" font-size="11" fill="#606878">Constituency</text>
+<text x="108" y="362" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="134" y="362" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="380" y="362" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="108" y="383" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="134" y="383" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">district_id</text>
+<text x="380" y="383" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="134" y="404" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">name_en</text>
+<text x="380" y="404" font-size="10" text-anchor="end" fill="#969ba5">varchar(255)</text>
+<line x1="106" y1="417" x2="382" y2="417" stroke="#e0e4eb"/>
+<text x="134" y="433" font-size="10" fill="#969ba5">+2 more columns</text>
+<rect x="94" y="463" width="300" height="137" rx="10" fill="#ffffff" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<path d="M 94 473 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(233,240,250)"/>
+<line x1="94" y1="509" x2="394" y2="509" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<text x="108" y="484" font-size="14" font-weight="700" fill="#18202e">rg_blocks</text>
+<text x="108" y="500" font-size="11" fill="#606878">Block</text>
+<text x="108" y="525" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="134" y="525" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="380" y="525" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="108" y="546" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="134" y="546" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">district_id</text>
+<text x="380" y="546" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="134" y="567" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">name_en</text>
+<text x="380" y="567" font-size="10" text-anchor="end" fill="#969ba5">varchar(255)</text>
+<line x1="106" y1="580" x2="382" y2="580" stroke="#e0e4eb"/>
+<text x="134" y="596" font-size="10" fill="#969ba5">+2 more columns</text>
+<rect x="94" y="626" width="300" height="158" rx="10" fill="#ffffff" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<path d="M 94 636 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(233,240,250)"/>
+<line x1="94" y1="672" x2="394" y2="672" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<text x="108" y="647" font-size="14" font-weight="700" fill="#18202e">rg_schemes</text>
+<text x="108" y="663" font-size="11" fill="#606878">Scheme</text>
+<text x="108" y="688" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="134" y="688" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="380" y="688" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="134" y="709" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">code</text>
+<text x="380" y="709" font-size="10" text-anchor="end" fill="#969ba5">varchar(32)</text>
+<text x="134" y="730" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">name_en</text>
+<text x="380" y="730" font-size="10" text-anchor="end" fill="#969ba5">varchar(120)</text>
+<text x="134" y="751" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">report_code</text>
+<text x="380" y="751" font-size="10" text-anchor="end" fill="#969ba5">varchar(8)</text>
+<line x1="106" y1="764" x2="382" y2="764" stroke="#e0e4eb"/>
+<text x="134" y="780" font-size="10" fill="#969ba5">+4 more columns</text>
+<rect x="94" y="810" width="300" height="158" rx="10" fill="#ffffff" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<path d="M 94 820 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(233,240,250)"/>
+<line x1="94" y1="856" x2="394" y2="856" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<text x="108" y="831" font-size="14" font-weight="700" fill="#18202e">rg_facility_types</text>
+<text x="108" y="847" font-size="11" fill="#606878">FacilityType</text>
+<text x="108" y="872" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="134" y="872" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="380" y="872" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="134" y="893" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">code</text>
+<text x="380" y="893" font-size="10" text-anchor="end" fill="#969ba5">varchar(40)</text>
+<text x="134" y="914" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">name_en</text>
+<text x="380" y="914" font-size="10" text-anchor="end" fill="#969ba5">varchar(120)</text>
+<text x="134" y="935" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">major_project_class</text>
+<text x="380" y="935" font-size="10" text-anchor="end" fill="#969ba5">varchar(32)</text>
+<line x1="106" y1="948" x2="382" y2="948" stroke="#e0e4eb"/>
+<text x="134" y="964" font-size="10" fill="#969ba5">+3 more columns</text>
+<rect x="472" y="750" width="300" height="389" rx="10" fill="#ffffff" stroke="rgb(58,122,84)" stroke-width="1.6"/>
+<path d="M 472 760 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(226,238,232)"/>
+<line x1="472" y1="796" x2="772" y2="796" stroke="rgb(58,122,84)" stroke-width="1.6"/>
+<text x="486" y="771" font-size="14" font-weight="700" fill="#18202e">rg_projects</text>
+<text x="486" y="787" font-size="11" fill="#606878">Project</text>
+<text x="486" y="812" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="512" y="812" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="758" y="812" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="486" y="833" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="512" y="833" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">district_id</text>
+<text x="758" y="833" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="486" y="854" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="512" y="854" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">constituency_id</text>
+<text x="758" y="854" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="486" y="875" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="512" y="875" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">block_id</text>
+<text x="758" y="875" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="486" y="896" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="512" y="896" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">scheme_id</text>
+<text x="758" y="896" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="486" y="917" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="512" y="917" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">facility_type_id</text>
+<text x="758" y="917" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="512" y="938" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">natural_key</text>
+<text x="758" y="938" font-size="10" text-anchor="end" fill="#969ba5">varchar(512)</text>
+<text x="512" y="959" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">natural_key_collision_seq</text>
+<text x="758" y="959" font-size="10" text-anchor="end" fill="#969ba5">integer</text>
+<text x="512" y="980" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">project_letter_num</text>
+<text x="758" y="980" font-size="10" text-anchor="end" fill="#969ba5">varchar(80)</text>
+<text x="512" y="1001" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">project_name</text>
+<text x="758" y="1001" font-size="10" text-anchor="end" fill="#969ba5">varchar(500)</text>
+<text x="512" y="1022" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">location_text</text>
+<text x="758" y="1022" font-size="10" text-anchor="end" fill="#969ba5">varchar(500)</text>
+<text x="512" y="1043" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">aa_amount_rupees</text>
+<text x="758" y="1043" font-size="10" text-anchor="end" fill="#969ba5">numeric(18, 2)</text>
+<text x="512" y="1064" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">aa_amount_raw</text>
+<text x="758" y="1064" font-size="10" text-anchor="end" fill="#969ba5">text</text>
+<text x="512" y="1085" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">status</text>
+<text x="758" y="1085" font-size="10" text-anchor="end" fill="#969ba5">varchar(32)</text>
+<text x="512" y="1106" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">count_in_rollups</text>
+<text x="758" y="1106" font-size="10" text-anchor="end" fill="#969ba5">boolean</text>
+<line x1="484" y1="1119" x2="760" y2="1119" stroke="#e0e4eb"/>
+<text x="512" y="1135" font-size="10" fill="#969ba5">+29 more columns</text>
+<rect x="850" y="116" width="300" height="158" rx="10" fill="#ffffff" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<path d="M 850 126 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(233,240,250)"/>
+<line x1="850" y1="162" x2="1150" y2="162" stroke="rgb(91,133,184)" stroke-width="1.6"/>
+<text x="864" y="137" font-size="14" font-weight="700" fill="#18202e">rg_agencies</text>
+<text x="864" y="153" font-size="11" fill="#606878">Agency</text>
+<text x="864" y="178" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="890" y="178" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1136" y="178" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="890" y="199" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">name</text>
+<text x="1136" y="199" font-size="10" text-anchor="end" fill="#969ba5">varchar(255)</text>
+<text x="890" y="220" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">is_jv</text>
+<text x="1136" y="220" font-size="10" text-anchor="end" fill="#969ba5">boolean</text>
+<text x="890" y="241" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">is_blacklisted</text>
+<text x="1136" y="241" font-size="10" text-anchor="end" fill="#969ba5">boolean</text>
+<line x1="862" y1="254" x2="1138" y2="254" stroke="#e0e4eb"/>
+<text x="890" y="270" font-size="10" fill="#969ba5">+2 more columns</text>
+<rect x="850" y="300" width="300" height="200" rx="10" fill="#ffffff" stroke="rgb(58,122,84)" stroke-width="1.6"/>
+<path d="M 850 310 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(226,238,232)"/>
+<line x1="850" y1="346" x2="1150" y2="346" stroke="rgb(58,122,84)" stroke-width="1.6"/>
+<text x="864" y="321" font-size="14" font-weight="700" fill="#18202e">rg_contracts</text>
+<text x="864" y="337" font-size="11" fill="#606878">Contract</text>
+<text x="864" y="362" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="890" y="362" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1136" y="362" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="864" y="383" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="890" y="383" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">project_id</text>
+<text x="1136" y="383" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="864" y="404" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="890" y="404" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">agency_id</text>
+<text x="1136" y="404" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="890" y="425" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">agreement_amount_rupees</text>
+<text x="1136" y="425" font-size="10" text-anchor="end" fill="#969ba5">numeric(18, 2)</text>
+<text x="890" y="446" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">start_date</text>
+<text x="1136" y="446" font-size="10" text-anchor="end" fill="#969ba5">date</text>
+<text x="890" y="467" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">is_active</text>
+<text x="1136" y="467" font-size="10" text-anchor="end" fill="#969ba5">boolean</text>
+<line x1="862" y1="480" x2="1138" y2="480" stroke="#e0e4eb"/>
+<text x="890" y="496" font-size="10" fill="#969ba5">+13 more columns</text>
+<rect x="850" y="526" width="300" height="200" rx="10" fill="#ffffff" stroke="rgb(176,122,43)" stroke-width="1.6"/>
+<path d="M 850 536 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(249,240,227)"/>
+<line x1="850" y1="572" x2="1150" y2="572" stroke="rgb(176,122,43)" stroke-width="1.6"/>
+<text x="864" y="547" font-size="14" font-weight="700" fill="#18202e">rg_progress_snapshots</text>
+<text x="864" y="563" font-size="11" fill="#606878">ProgressSnapshot</text>
+<text x="864" y="588" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="890" y="588" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1136" y="588" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="864" y="609" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="890" y="609" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">project_id</text>
+<text x="1136" y="609" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="890" y="630" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">as_on_date</text>
+<text x="1136" y="630" font-size="10" text-anchor="end" fill="#969ba5">date</text>
+<text x="890" y="651" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">physical_pct</text>
+<text x="1136" y="651" font-size="10" text-anchor="end" fill="#969ba5">numeric(5, 2)</text>
+<text x="890" y="672" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">financial_pct</text>
+<text x="1136" y="672" font-size="10" text-anchor="end" fill="#969ba5">numeric(5, 2)</text>
+<text x="890" y="693" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">pct_scale_inferred</text>
+<text x="1136" y="693" font-size="10" text-anchor="end" fill="#969ba5">varchar(32)</text>
+<line x1="862" y1="706" x2="1138" y2="706" stroke="#e0e4eb"/>
+<text x="890" y="722" font-size="10" fill="#969ba5">+9 more columns</text>
+<rect x="850" y="752" width="300" height="200" rx="10" fill="#ffffff" stroke="rgb(176,122,43)" stroke-width="1.6"/>
+<path d="M 850 762 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(249,240,227)"/>
+<line x1="850" y1="798" x2="1150" y2="798" stroke="rgb(176,122,43)" stroke-width="1.6"/>
+<text x="864" y="773" font-size="14" font-weight="700" fill="#18202e">rg_project_progressions</text>
+<text x="864" y="789" font-size="11" fill="#606878">ProjectProgression</text>
+<text x="864" y="814" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="890" y="814" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1136" y="814" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="864" y="835" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="890" y="835" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">project_id</text>
+<text x="1136" y="835" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="864" y="856" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="890" y="856" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">created_by_id</text>
+<text x="1136" y="856" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="890" y="877" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">report_date</text>
+<text x="1136" y="877" font-size="10" text-anchor="end" fill="#969ba5">date</text>
+<text x="890" y="898" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">physical_pct</text>
+<text x="1136" y="898" font-size="10" text-anchor="end" fill="#969ba5">numeric(5, 2)</text>
+<text x="890" y="919" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">financial_pct</text>
+<text x="1136" y="919" font-size="10" text-anchor="end" fill="#969ba5">numeric(5, 2)</text>
+<line x1="862" y1="932" x2="1138" y2="932" stroke="#e0e4eb"/>
+<text x="890" y="948" font-size="10" fill="#969ba5">+7 more columns</text>
+<rect x="850" y="978" width="300" height="200" rx="10" fill="#ffffff" stroke="rgb(128,90,156)" stroke-width="1.6"/>
+<path d="M 850 988 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(243,235,247)"/>
+<line x1="850" y1="1024" x2="1150" y2="1024" stroke="rgb(128,90,156)" stroke-width="1.6"/>
+<text x="864" y="999" font-size="14" font-weight="700" fill="#18202e">rg_financial_reports</text>
+<text x="864" y="1015" font-size="11" fill="#606878">FinancialReport</text>
+<text x="864" y="1040" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="890" y="1040" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1136" y="1040" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="864" y="1061" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="890" y="1061" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">project_id</text>
+<text x="1136" y="1061" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="864" y="1082" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="890" y="1082" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">created_by_id</text>
+<text x="1136" y="1082" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="890" y="1103" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">project_group_name</text>
+<text x="1136" y="1103" font-size="10" text-anchor="end" fill="#969ba5">varchar(255)</text>
+<text x="890" y="1124" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">bill_submitted_date</text>
+<text x="1136" y="1124" font-size="10" text-anchor="end" fill="#969ba5">date</text>
+<text x="890" y="1145" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">bill_amount_hq_rupees</text>
+<text x="1136" y="1145" font-size="10" text-anchor="end" fill="#969ba5">numeric(18, 2)</text>
+<line x1="862" y1="1158" x2="1138" y2="1158" stroke="#e0e4eb"/>
+<text x="890" y="1174" font-size="10" fill="#969ba5">+8 more columns</text>
+<rect x="850" y="1204" width="300" height="179" rx="10" fill="#ffffff" stroke="rgb(128,90,156)" stroke-width="1.6"/>
+<path d="M 850 1214 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(243,235,247)"/>
+<line x1="850" y1="1250" x2="1150" y2="1250" stroke="rgb(128,90,156)" stroke-width="1.6"/>
+<text x="864" y="1225" font-size="14" font-weight="700" fill="#18202e">rg_financial_forecasts</text>
+<text x="864" y="1241" font-size="11" fill="#606878">FinancialForecast</text>
+<text x="864" y="1266" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="890" y="1266" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1136" y="1266" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="864" y="1287" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="890" y="1287" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">project_id</text>
+<text x="1136" y="1287" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="864" y="1308" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="890" y="1308" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">created_by_id</text>
+<text x="1136" y="1308" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="890" y="1329" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">fund_required_month</text>
+<text x="1136" y="1329" font-size="10" text-anchor="end" fill="#969ba5">date</text>
+<text x="890" y="1350" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">fund_requirement_rupees</text>
+<text x="1136" y="1350" font-size="10" text-anchor="end" fill="#969ba5">numeric(18, 2)</text>
+<line x1="862" y1="1363" x2="1138" y2="1363" stroke="#e0e4eb"/>
+<text x="890" y="1379" font-size="10" fill="#969ba5">+7 more columns</text>
+<rect x="1228" y="116" width="300" height="138" rx="10" fill="#ffffff" stroke="rgb(150,150,160)" stroke-width="1.6"/>
+<path d="M 1228 126 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(238,238,242)"/>
+<line x1="1228" y1="162" x2="1528" y2="162" stroke="rgb(150,150,160)" stroke-width="1.6"/>
+<text x="1242" y="137" font-size="14" font-weight="700" fill="#18202e">authentication_user</text>
+<text x="1242" y="153" font-size="11" fill="#606878">User (AUTH_USER_MODEL)</text>
+<text x="1242" y="178" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="1268" y="178" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1514" y="178" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1268" y="199" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">username</text>
+<text x="1514" y="199" font-size="10" text-anchor="end" fill="#969ba5">varchar</text>
+<text x="1268" y="220" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">email</text>
+<text x="1514" y="220" font-size="10" text-anchor="end" fill="#969ba5">varchar</text>
+<text x="1268" y="241" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">role</text>
+<text x="1514" y="241" font-size="10" text-anchor="end" fill="#969ba5">varchar</text>
+<rect x="1228" y="280" width="300" height="179" rx="10" fill="#ffffff" stroke="rgb(176,122,43)" stroke-width="1.6"/>
+<path d="M 1228 290 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(249,240,227)"/>
+<line x1="1228" y1="326" x2="1528" y2="326" stroke="rgb(176,122,43)" stroke-width="1.6"/>
+<text x="1242" y="301" font-size="14" font-weight="700" fill="#18202e">rg_progression_photos</text>
+<text x="1242" y="317" font-size="11" fill="#606878">ProgressionPhoto</text>
+<text x="1242" y="342" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="1268" y="342" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1514" y="342" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1242" y="363" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="1268" y="363" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">progression_id</text>
+<text x="1514" y="363" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1268" y="384" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">image</text>
+<text x="1514" y="384" font-size="10" text-anchor="end" fill="#969ba5">varchar(100)</text>
+<text x="1268" y="405" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">caption</text>
+<text x="1514" y="405" font-size="10" text-anchor="end" fill="#969ba5">varchar(255)</text>
+<text x="1268" y="426" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">sort_order</text>
+<text x="1514" y="426" font-size="10" text-anchor="end" fill="#969ba5">smallint</text>
+<line x1="1240" y1="439" x2="1516" y2="439" stroke="#e0e4eb"/>
+<text x="1268" y="455" font-size="10" fill="#969ba5">+3 more columns</text>
+<rect x="1228" y="485" width="300" height="158" rx="10" fill="#ffffff" stroke="rgb(176,122,43)" stroke-width="1.6"/>
+<path d="M 1228 495 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(249,240,227)"/>
+<line x1="1228" y1="531" x2="1528" y2="531" stroke="rgb(176,122,43)" stroke-width="1.6"/>
+<text x="1242" y="506" font-size="14" font-weight="700" fill="#18202e">rg_progression_files</text>
+<text x="1242" y="522" font-size="11" fill="#606878">ProgressionFile</text>
+<text x="1242" y="547" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="1268" y="547" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1514" y="547" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1242" y="568" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="1268" y="568" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">progression_id</text>
+<text x="1514" y="568" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1268" y="589" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">file</text>
+<text x="1514" y="589" font-size="10" text-anchor="end" fill="#969ba5">varchar(100)</text>
+<text x="1268" y="610" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">sort_order</text>
+<text x="1514" y="610" font-size="10" text-anchor="end" fill="#969ba5">smallint</text>
+<line x1="1240" y1="623" x2="1516" y2="623" stroke="#e0e4eb"/>
+<text x="1268" y="639" font-size="10" fill="#969ba5">+3 more columns</text>
+<rect x="1228" y="669" width="300" height="221" rx="10" fill="#ffffff" stroke="rgb(104,104,124)" stroke-width="1.6"/>
+<path d="M 1228 679 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(238,238,242)"/>
+<line x1="1228" y1="715" x2="1528" y2="715" stroke="rgb(104,104,124)" stroke-width="1.6"/>
+<text x="1242" y="690" font-size="14" font-weight="700" fill="#18202e">rg_import_batches</text>
+<text x="1242" y="706" font-size="11" fill="#606878">ImportBatch</text>
+<text x="1242" y="731" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="1268" y="731" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1514" y="731" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1242" y="752" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="1268" y="752" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">imported_by_id</text>
+<text x="1514" y="752" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1268" y="773" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">file_sha256</text>
+<text x="1514" y="773" font-size="10" text-anchor="end" fill="#969ba5">varchar(64)</text>
+<text x="1268" y="794" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">as_on_date</text>
+<text x="1514" y="794" font-size="10" text-anchor="end" fill="#969ba5">date</text>
+<text x="1268" y="815" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">status</text>
+<text x="1514" y="815" font-size="10" text-anchor="end" fill="#969ba5">varchar(16)</text>
+<text x="1268" y="836" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">column_map</text>
+<text x="1514" y="836" font-size="10" text-anchor="end" fill="#969ba5">jsonb</text>
+<text x="1268" y="857" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">parsed_rows</text>
+<text x="1514" y="857" font-size="10" text-anchor="end" fill="#969ba5">jsonb</text>
+<line x1="1240" y1="870" x2="1516" y2="870" stroke="#e0e4eb"/>
+<text x="1268" y="886" font-size="10" fill="#969ba5">+13 more columns</text>
+<rect x="1228" y="916" width="300" height="200" rx="10" fill="#ffffff" stroke="rgb(104,104,124)" stroke-width="1.6"/>
+<path d="M 1228 926 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(238,238,242)"/>
+<line x1="1228" y1="962" x2="1528" y2="962" stroke="rgb(104,104,124)" stroke-width="1.6"/>
+<text x="1242" y="937" font-size="14" font-weight="700" fill="#18202e">rg_import_issues</text>
+<text x="1242" y="953" font-size="11" fill="#606878">ImportIssue</text>
+<text x="1242" y="978" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="1268" y="978" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1514" y="978" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1242" y="999" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="1268" y="999" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">batch_id</text>
+<text x="1514" y="999" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1242" y="1020" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="1268" y="1020" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">resolved_by_id</text>
+<text x="1514" y="1020" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1268" y="1041" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">source_row</text>
+<text x="1514" y="1041" font-size="10" text-anchor="end" fill="#969ba5">integer</text>
+<text x="1268" y="1062" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">issue_type</text>
+<text x="1514" y="1062" font-size="10" text-anchor="end" fill="#969ba5">varchar(40)</text>
+<text x="1268" y="1083" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">severity</text>
+<text x="1514" y="1083" font-size="10" text-anchor="end" fill="#969ba5">varchar(12)</text>
+<line x1="1240" y1="1096" x2="1516" y2="1096" stroke="#e0e4eb"/>
+<text x="1268" y="1112" font-size="10" fill="#969ba5">+7 more columns</text>
+<rect x="1228" y="1142" width="300" height="200" rx="10" fill="#ffffff" stroke="rgb(104,104,124)" stroke-width="1.6"/>
+<path d="M 1228 1152 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(238,238,242)"/>
+<line x1="1228" y1="1188" x2="1528" y2="1188" stroke="rgb(104,104,124)" stroke-width="1.6"/>
+<text x="1242" y="1163" font-size="14" font-weight="700" fill="#18202e">rg_activity_events</text>
+<text x="1242" y="1179" font-size="11" fill="#606878">ActivityEvent</text>
+<text x="1242" y="1204" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="1268" y="1204" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1514" y="1204" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1242" y="1225" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="1268" y="1225" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">actor_id</text>
+<text x="1514" y="1225" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1242" y="1246" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="1268" y="1246" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">parent_event_id</text>
+<text x="1514" y="1246" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1268" y="1267" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">source</text>
+<text x="1514" y="1267" font-size="10" text-anchor="end" fill="#969ba5">varchar(16)</text>
+<text x="1268" y="1288" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">entity_type</text>
+<text x="1514" y="1288" font-size="10" text-anchor="end" fill="#969ba5">varchar(32)</text>
+<text x="1268" y="1309" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">field</text>
+<text x="1514" y="1309" font-size="10" text-anchor="end" fill="#969ba5">varchar(40)</text>
+<line x1="1240" y1="1322" x2="1516" y2="1322" stroke="#e0e4eb"/>
+<text x="1268" y="1338" font-size="10" fill="#969ba5">+7 more columns</text>
+<rect x="1228" y="1368" width="300" height="179" rx="10" fill="#ffffff" stroke="rgb(104,104,124)" stroke-width="1.6"/>
+<path d="M 1228 1378 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(238,238,242)"/>
+<line x1="1228" y1="1414" x2="1528" y2="1414" stroke="rgb(104,104,124)" stroke-width="1.6"/>
+<text x="1242" y="1389" font-size="14" font-weight="700" fill="#18202e">rg_report_runs</text>
+<text x="1242" y="1405" font-size="11" fill="#606878">ReportRun</text>
+<text x="1242" y="1430" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="1268" y="1430" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1514" y="1430" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1242" y="1451" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="1268" y="1451" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">generated_by_id</text>
+<text x="1514" y="1451" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1268" y="1472" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">code</text>
+<text x="1514" y="1472" font-size="10" text-anchor="end" fill="#969ba5">varchar(8)</text>
+<text x="1268" y="1493" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">as_on_date</text>
+<text x="1514" y="1493" font-size="10" text-anchor="end" fill="#969ba5">date</text>
+<text x="1268" y="1514" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">output_file</text>
+<text x="1514" y="1514" font-size="10" text-anchor="end" fill="#969ba5">varchar(100)</text>
+<line x1="1240" y1="1527" x2="1516" y2="1527" stroke="#e0e4eb"/>
+<text x="1268" y="1543" font-size="10" fill="#969ba5">+4 more columns</text>
+<rect x="1228" y="1573" width="300" height="200" rx="10" fill="#ffffff" stroke="rgb(104,104,124)" stroke-width="1.6"/>
+<path d="M 1228 1583 a 10 10 0 0 1 10 -10 h 280 a 10 10 0 0 1 10 10 v 36 h -300 Z" fill="rgb(238,238,242)"/>
+<line x1="1228" y1="1619" x2="1528" y2="1619" stroke="rgb(104,104,124)" stroke-width="1.6"/>
+<text x="1242" y="1594" font-size="14" font-weight="700" fill="#18202e">rg_interactive_presets</text>
+<text x="1242" y="1610" font-size="11" fill="#606878">InteractivePreset</text>
+<text x="1242" y="1635" font-size="10" fill="rgb(58,122,84)">PK</text>
+<text x="1268" y="1635" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">id</text>
+<text x="1514" y="1635" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1242" y="1656" font-size="10" fill="rgb(91,133,184)">FK</text>
+<text x="1268" y="1656" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#18202e">created_by_id</text>
+<text x="1514" y="1656" font-size="10" text-anchor="end" fill="#969ba5">bigint</text>
+<text x="1268" y="1677" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">title</text>
+<text x="1514" y="1677" font-size="10" text-anchor="end" fill="#969ba5">varchar(160)</text>
+<text x="1268" y="1698" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">sheet_by</text>
+<text x="1514" y="1698" font-size="10" text-anchor="end" fill="#969ba5">varchar(64)</text>
+<text x="1268" y="1719" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">columns</text>
+<text x="1514" y="1719" font-size="10" text-anchor="end" fill="#969ba5">jsonb</text>
+<text x="1268" y="1740" font-size="12" font-family="Consolas, ui-monospace, monospace" fill="#404856">setup_filters</text>
+<text x="1514" y="1740" font-size="10" text-anchor="end" fill="#969ba5">jsonb</text>
+<line x1="1240" y1="1753" x2="1516" y2="1753" stroke="#e0e4eb"/>
+<text x="1268" y="1769" font-size="10" fill="#969ba5">+3 more columns</text>
+<text x="60" y="1819" font-size="11" font-weight="700" fill="#606878">Groups</text>
+<rect x="122" y="1809" width="13" height="13" rx="3" fill="rgb(233,240,250)" stroke="rgb(91,133,184)"/>
+<text x="141" y="1819" font-size="10" fill="#606878">Masters</text>
+<rect x="207" y="1809" width="13" height="13" rx="3" fill="rgb(226,238,232)" stroke="rgb(58,122,84)"/>
+<text x="226" y="1819" font-size="10" fill="#606878">Core register</text>
+<rect x="325" y="1809" width="13" height="13" rx="3" fill="rgb(249,240,227)" stroke="rgb(176,122,43)"/>
+<text x="344" y="1819" font-size="10" fill="#606878">Progress</text>
+<rect x="415" y="1809" width="13" height="13" rx="3" fill="rgb(243,235,247)" stroke="rgb(128,90,156)"/>
+<text x="434" y="1819" font-size="10" fill="#606878">Finance</text>
+<rect x="500" y="1809" width="13" height="13" rx="3" fill="rgb(238,238,242)" stroke="rgb(104,104,124)"/>
+<text x="519" y="1819" font-size="10" fill="#606878">Ingest &amp; audit</text>
+<rect x="646" y="1809" width="13" height="13" rx="3" fill="rgb(238,238,242)" stroke="rgb(150,150,160)"/>
+<text x="665" y="1819" font-size="10" fill="#606878">authentication app</text>
+<text x="60" y="1843" font-size="10" fill="#8c929e">Arrows point from the parent (1) to the child (N). PK = primary key, FK = foreign key. Boxes show identity, foreign keys and the columns that drive behaviour; the full column list is in the Excel workbook.</text>
+</svg>

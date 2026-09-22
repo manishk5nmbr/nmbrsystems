@@ -3,10 +3,12 @@ import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 import { REPORTS_NAV_ITEMS } from '../../reports-workspace/reports-config/navigation.config';
 import { NavItem } from '../../../shared/nav-item';
+import { AuthService } from './authService.service';
 
 @Injectable({ providedIn: 'root' })
 export class LayoutService {
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
 
   readonly mobileOpen = signal(false);
   readonly desktopCollapsed = signal(false);
@@ -14,7 +16,24 @@ export class LayoutService {
   readonly expandedNested = signal<Record<string, boolean>>({});
   readonly currentUrl = signal('');
   readonly inReports = signal(false);
-  readonly navItems = signal<NavItem[]>(REPORTS_NAV_ITEMS);
+  readonly navItems = computed(() => {
+    const allowed = (item: NavItem): NavItem | null => {
+      if (item.module && !this.auth.hasModule(item.module)) {
+        return null;
+      }
+      if (item.group === 'Configuration' && !this.auth.isAdmin()) {
+        return null;
+      }
+      const children = (item.children || [])
+        .map((child) => allowed(child))
+        .filter((child): child is NavItem => !!child);
+      if (item.children?.length && !children.length) {
+        return null;
+      }
+      return children.length ? { ...item, children } : item;
+    };
+    return REPORTS_NAV_ITEMS.map((item) => allowed(item)).filter((item): item is NavItem => !!item);
+  });
   readonly brandTitle = computed(() => 'BMSICL Reports');
   readonly brandSub = computed(() => 'Dashboard, data and templates');
 
@@ -29,7 +48,6 @@ export class LayoutService {
     this.currentUrl.set(url.split('?')[0]);
     const reports = url.startsWith('/reports');
     this.inReports.set(reports);
-    this.navItems.set(REPORTS_NAV_ITEMS);
     this.expandedGroups.update((state) => {
       const next = { ...state };
       for (const item of REPORTS_NAV_ITEMS) {

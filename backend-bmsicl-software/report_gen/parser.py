@@ -66,7 +66,10 @@ _UNIT_NUMBER_RE = re.compile(
     r"(?P<unit>crores?|crs?|lakhs?|lacs?|%)\b",
     re.I,
 )
-_PLAIN_NUMBER_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)")
+_PLAIN_NUMBER_RE = re.compile(
+    r"[-+]?(?:\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+\.?\d*|\.\d+)"
+)
+_INDIAN_GROUPED_RE = re.compile(r"^\d{1,3}(,\d{2})+(,\d{3})?(\.\d+)?$")
 _DATE_FORMATS = (
     "%Y-%m-%d",
     "%d-%m-%Y",
@@ -84,11 +87,34 @@ _DATE_FORMATS = (
     "%b %Y",
     "%B %Y",
 )
+_MDY_FORMATS = (
+    "%m-%d-%Y",
+    "%m/%d/%Y",
+    "%m.%d.%Y",
+    "%m-%d-%y",
+    "%m/%d/%y",
+    "%m.%d.%y",
+)
+
+CR_TO_RUPEES = Decimal("10000000")
+LAKH_TO_RUPEES = Decimal("100000")
+# Values at/above this without an explicit small-unit cue are treated as rupees.
+RUPEE_AMOUNT_THRESHOLD = Decimal("100000")
+ALL_PROJECTS_SHEET_NAMES = {
+    "all projects",
+    "all project",
+    "total projects",
+    "total project",
+}
 
 
 def _to_decimal(text: str) -> Decimal | None:
     cleaned = (
-        text.replace(",", "").replace("\u2212", "-").replace("\u2013", "-").strip()
+        text.replace(",", "")
+        .replace("\u2212", "-")
+        .replace("\u2013", "-")
+        .replace(" ", "")
+        .strip()
     )
     if not cleaned or cleaned in {".", "-", "+"}:
         return None
@@ -98,23 +124,119 @@ def _to_decimal(text: str) -> Decimal | None:
         return None
 
 
-def parse_number(raw) -> tuple[Decimal | None, str]:
-    if raw is None or raw == "":
-        return None, ""
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return Decimal(str(raw)), str(raw)
-    text = cell_text(raw)
+def _decimal_from_numeric(raw: int | float) -> Decimal:
+    if isinstance(raw, bool):
+        raise TypeError("bool is not a money value")
+    if isinstance(raw, int):
+        return Decimal(raw)
+    # Avoid binary-float artifacts (e.g. 23.749999999) on Excel numbers.
+    return Decimal(format(raw, ".12g"))
+
+
+def _normalize_crore(value: Decimal) -> Decimal:
+    quantized = value.quantize(Decimal("0.00000001"))
+    normalized = quantized.normalize()
+    if normalized == normalized.to_integral_value():
+        return normalized.to_integral_value()
+    return normalized
+
+
+def _crore_from_rupees(rupees: Decimal) -> Decimal:
+    return _normalize_crore(rupees / CR_TO_RUPEES)
+
+
+def _looks_like_indian_grouped(text: str) -> bool:
+    compact = text.replace(" ", "")
+    return bool(_INDIAN_GROUPED_RE.match(compact))
+
+
+def _extract_money_parts(text: str) -> tuple[Decimal | None, str | None, str]:
+    """Return (amount, unit_or_None, leftover_comment_text)."""
     masked = _DATE_TOKEN_RE.sub(" ", text)
     unit_match = _UNIT_NUMBER_RE.search(masked)
     if unit_match:
         amount = _to_decimal(unit_match.group("num"))
-        if amount is not None:
-            return amount, text
-    match = _PLAIN_NUMBER_RE.search(masked.replace(",", ""))
+        unit = unit_match.group("unit").lower()
+        leftover = (masked[: unit_match.start()] + masked[unit_match.end() :]).strip(
+            " -–—,;:|/()"
+        )
+        leftover = re.sub(r"\s+", " ", leftover).strip(" -–—,;:|/")
+        return amount, unit, leftover
+
+    match = _PLAIN_NUMBER_RE.search(masked)
     if not match:
-        return None, text
+        leftover = re.sub(r"\s+", " ", masked).strip(" -–—,;:|/")
+        return None, None, leftover
     amount = _to_decimal(match.group(0))
-    return (amount, text) if amount is not None else (None, text)
+    leftover = (masked[: match.start()] + masked[match.end() :]).strip(" -–—,;:|/")
+    leftover = re.sub(r"\s+", " ", leftover).strip(" -–—,;:|/")
+    return amount, None, leftover
+
+
+def parse_number(raw) -> tuple[Decimal | None, str]:
+    """Generic number extract (filters / previews). Import money uses parse_money."""
+    if raw is None or raw == "":
+        return None, ""
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return _decimal_from_numeric(raw), str(raw)
+    text = cell_text(raw)
+    amount, _unit, _leftover = _extract_money_parts(text)
+    return amount, text
+
+
+def parse_money(raw) -> tuple[Decimal, str, str]:
+    """
+    Canonical import money parse.
+
+    Returns (crore_units, display_raw, comment_text) where crore_units is always
+    crore for downstream ×10,000,000 conversion. Blank / unusable text → 0 crore.
+    Values already in rupees (or Indian-grouped rupee figures) are not multiplied again.
+    """
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return Decimal("0"), "0", ""
+
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        amount = _decimal_from_numeric(raw)
+        text = format(amount, "f").rstrip("0").rstrip(".") if amount % 1 else str(int(amount))
+        if abs(amount) >= RUPEE_AMOUNT_THRESHOLD:
+            crore = _crore_from_rupees(amount)
+            return crore, text, ""
+        return _normalize_crore(amount), text, ""
+
+    text = cell_text(raw)
+    if not text:
+        return Decimal("0"), "0", ""
+
+    amount, unit, leftover = _extract_money_parts(text)
+    if amount is None:
+        # Pure text / NA — store zero and keep wording for comments.
+        return Decimal("0"), "0", text
+
+    unit_key = (unit or "").lower()
+    indian_grouped = _looks_like_indian_grouped(
+        re.sub(r"[^\d,.]", "", text.split()[0]) if text else ""
+    ) or ("," in text and abs(amount) >= Decimal("1000"))
+
+    if unit_key in {"%", "percent", "percentage"}:
+        return _normalize_crore(amount), text, leftover
+
+    if unit_key in {"lakh", "lakhs", "lac", "lacs"}:
+        rupees = amount * LAKH_TO_RUPEES
+        crore = _crore_from_rupees(rupees)
+        return crore, text, leftover
+
+    if unit_key in {"crore", "crores", "cr", "crs"}:
+        if abs(amount) >= RUPEE_AMOUNT_THRESHOLD or indian_grouped:
+            crore = _crore_from_rupees(amount)
+        else:
+            crore = _normalize_crore(amount)
+        return crore, text, leftover
+
+    if indian_grouped or abs(amount) >= RUPEE_AMOUNT_THRESHOLD:
+        crore = _crore_from_rupees(amount)
+        return crore, text, leftover
+
+    return _normalize_crore(amount), text, leftover
 
 
 def _excel_serial_date(value) -> dt.date | None:
@@ -127,11 +249,11 @@ def _excel_serial_date(value) -> dt.date | None:
     return dt.date(1899, 12, 30) + dt.timedelta(days=int(round(serial)))
 
 
-def _strptime_date(text: str) -> dt.date | None:
+def _strptime_date(text: str, formats: tuple[str, ...] = _DATE_FORMATS) -> dt.date | None:
     token = text.strip()
     if not token:
         return None
-    for fmt in _DATE_FORMATS:
+    for fmt in formats:
         try:
             parsed = dt.datetime.strptime(token, fmt)
         except ValueError:
@@ -140,6 +262,54 @@ def _strptime_date(text: str) -> dt.date | None:
             return dt.date(parsed.year, parsed.month, 1)
         return parsed.date()
     return None
+
+
+def _parse_numeric_date_token(token: str) -> dt.date | None:
+    """Prefer DD/MM/YYYY; recover swapped month/day when that reading is impossible."""
+    text = token.strip()
+    ymd = _strptime_date(text, ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d"))
+    if ymd:
+        return ymd
+
+    parts = re.split(r"[-/.]", text)
+    if len(parts) != 3:
+        return _strptime_date(text) or _strptime_date(text, _MDY_FORMATS)
+
+    try:
+        a, b, c = (int(p) for p in parts)
+    except ValueError:
+        return _strptime_date(text) or _strptime_date(text, _MDY_FORMATS)
+
+    year = c if c >= 100 else (2000 + c if c < 100 else c)
+    if year < 100:
+        year += 2000
+
+    dmy_valid = 1 <= a <= 31 and 1 <= b <= 12
+    mdy_valid = 1 <= a <= 12 and 1 <= b <= 31
+
+    def _make(day: int, month: int) -> dt.date | None:
+        try:
+            return dt.date(year, month, day)
+        except ValueError:
+            return None
+
+    # Unambiguous: first part can't be a month → day/month/year.
+    if a > 12 and b <= 12:
+        return _make(a, b)
+    # Unambiguous: second part can't be a month → month/day/year (e.g. 3-21-2025).
+    if b > 12 and a <= 12:
+        return _make(b, a)
+
+    dmy = _make(a, b) if dmy_valid else None
+    mdy = _make(b, a) if mdy_valid else None
+    if dmy and not mdy:
+        return dmy
+    if mdy and not dmy:
+        return mdy
+    # Both possible (e.g. 05-06-2024): Indian sheets use day-first.
+    if dmy:
+        return dmy
+    return mdy
 
 
 def parse_date(raw) -> dt.date | None:
@@ -154,16 +324,40 @@ def parse_date(raw) -> dt.date | None:
     text = cell_text(raw)
     if not text:
         return None
-    direct = _strptime_date(text)
+    # Skip yes/no style markers used in LoA / TEC columns.
+    if re.fullmatch(r"(yes|no|na|n/?a|nil|-)", text, re.I):
+        return None
+    direct = _parse_numeric_date_token(text)
     if direct:
         return direct
+    named = _strptime_date(text)
+    if named:
+        return named
     for match in _DATE_TOKEN_RE.finditer(text):
-        parsed = _strptime_date(match.group(0))
+        token = match.group(0)
+        parsed = _parse_numeric_date_token(token) or _strptime_date(token)
         if parsed:
             return parsed
     if re.fullmatch(r"\d{5}", text):
         return _excel_serial_date(text)
     return None
+
+
+def format_import_date(value: dt.date | None) -> str:
+    if value is None:
+        return ""
+    return value.strftime("%d/%m/%Y")
+
+
+def clean_date_raw(raw) -> str:
+    """Keep markers like Yes; otherwise rewrite to cleaned DD/MM/YYYY when parseable."""
+    text = cell_text(raw)
+    if not text:
+        return ""
+    if re.fullmatch(r"(yes|no|na|n/?a|nil|-)", text, re.I):
+        return text
+    parsed = parse_date(raw)
+    return format_import_date(parsed) if parsed else text
 
 
 def parse_month(raw) -> dt.date | None:
@@ -182,7 +376,7 @@ def parse_pct(raw) -> tuple[Decimal | None, str]:
     if value is None:
         return None, "AS_GIVEN"
     if value < 0:
-        return value, "AS_GIVEN"
+        return Decimal("0"), "AS_GIVEN"
     if value <= 1:
         return value * 100, "RESCALED_FROM_FRACTION"
     if value > 100:
@@ -196,32 +390,54 @@ def slug(value: str) -> str:
     return value or "blank"
 
 
+def _append_comment(*parts: str) -> str:
+    seen: list[str] = []
+    for part in parts:
+        text = re.sub(r"\s+", " ", (part or "").strip())
+        if not text:
+            continue
+        if text not in seen:
+            seen.append(text)
+    return " | ".join(seen)
+
+
+def _workbook_data_sheets(wb) -> list[str]:
+    preferred = [
+        name
+        for name in wb.sheetnames
+        if name.strip().lower() in ALL_PROJECTS_SHEET_NAMES
+    ]
+    if preferred:
+        return preferred
+    names = []
+    for name in wb.sheetnames:
+        folded = name.strip().lower()
+        if folded in SKIP_SHEET_NAMES or re.fullmatch(r"sheet\d+", folded):
+            continue
+        names.append(name)
+    return names
+
+
 SKIP_SHEET_NAMES = {"notes", "instructions", "readme", "how to use"}
 
 IMPORT_TEMPLATE_COLUMNS = [
     ("sl_no", "Sl. No."),
     ("district", "District Name"),
     ("constituency", "Vidhan Sabha"),
+    ("subdivision", "Subdivision"),
     ("block", "Block"),
+    ("panchayat", "Panchayat"),
+    ("ward", "Ward"),
     ("location", "Location"),
-    ("fund", "Source of Fund"),
-    ("project_group_name", "Project Group"),
     ("project_name", "Name of Project"),
-    ("description", "Description"),
-    ("project_letter_num", "Project Letter No."),
+    ("fund", "Source of Fund"),
     ("aa_amount", "A. A Amount (Cr)"),
-    ("aa_amount_comments", "A.A. Amount Comments"),
+    ("aa_amount_comments", "A.A Comments"),
     ("revised_aa_amount", "Revised A.A. Amount (In Cr.)"),
-    ("aa_amount_revision_date", "Revised A.A. Date"),
-    ("revised_aa_comments", "Revised A.A. Comments"),
     ("nit_publish_date", "NIT Publish Date"),
-    ("nit_publish_comment", "NIT Comments"),
     ("tec_completed", "TEC Completed"),
-    ("tec_completed_comment", "TEC Comments"),
     ("financial_complete", "Financial Complete"),
-    ("financial_complete_comment", "Financial Complete Comments"),
     ("loa_issued", "LoA Issued"),
-    ("loa_issued_note", "LoA (Yes / No / comments)"),
     ("agency", "Name of Agency"),
     ("agency_notes", "Agency Notes"),
     ("agreement_amount", "Agreement Amount (Cr.)"),
@@ -230,50 +446,46 @@ IMPORT_TEMPLATE_COLUMNS = [
     ("agreement_date", "Agreement Date"),
     ("work_order_date", "Work Order Date"),
     ("start_date", "Date of Start"),
-    ("duration_tentative", "Tentative Duration (Months)"),
-    ("duration_actual", "Actual Duration (Months)"),
+    ("duration_tentative", "Duration \n In Month"),
     ("completion_date", "Date of Completion"),
-    ("physical_pct", "Physical (%) Progress"),
-    ("financial_pct", "Financial (%) Progress"),
+    ("physical_pct", "Present Physical (%)"),
+    ("financial_pct", "Present Financial (%)"),
+    ("previous_physical_pct", "Previous Physical \n (%)"),
+    ("previous_financial_pct", "Previous Financial \n (%)"),
+    ("difference_physical_pct", "Difference in Physical (%)"),
+    ("difference_financial_pct", "Difference in Financial (%)"),
     ("current_status", "Current Status"),
     ("remarks", "Remarks"),
     ("expected_completion", "Expected date of Completion"),
-    ("bill_submitted_date", "Bill submitted date"),
-    ("bill_date", "Bill date"),
-    ("bill_reimbursed_date", "Bill reimbursed date"),
+    ("land_issue_details", "Land Issue Details"),
     ("bill_amount_hq", "Bill Amount Submitted in (HQ)"),
-    ("bill_remarks", "Bill remarks"),
-    ("expenditure", "Total expenditure incurred (In Cr.)"),
-    ("expenditure_as_of_month", "Expenditure as of month"),
-    ("fund_requirement", "Fund requirement (In Cr.)"),
-    ("fund_required_month", "Fund required month"),
-    ("forecast_remarks", "Forecast remarks"),
+    ("bill_submitted_date", "Date of Bill Submitted"),
+    ("expenditure", "Financial expenditure incurred (in Cr.)"),
+    ("fund_requirement", "Up to Date Fund required in current month (In Cr)"),
+    ("fund_requirement_2026_09", "Fund requirement for September'26 (In Cr)"),
+    ("fund_requirement_2026_10", "Fund requirement for October'26 (In Cr)"),
+    ("fund_requirement_2026_11", "Fund requirement for November'26 (In Cr)"),
+    ("fund_requirement_2026_12", "Fund requirement for December'26 (In Cr)"),
 ]
 
 IMPORT_TEMPLATE_SAMPLE = {
     "sl_no": 1,
     "district": "Patna",
     "constituency": "Bankipur",
+    "subdivision": "Patna Sadar",
     "block": "Patna Sadar",
-    "location": "Sample location",
+    "panchayat": "Sample panchayat",
+    "ward": "12",
+    "location": "District Hospital",
     "fund": "PM-ABHIM",
-    "project_group_name": "APHC",
     "project_name": "Sample APHC (replace this row)",
-    "description": "Example row — replace with a real project before import.",
-    "project_letter_num": "SAMPLE/AA/001",
     "aa_amount": 1.25,
     "aa_amount_comments": "Sanctioned for APHC building",
     "revised_aa_amount": 1.4,
-    "aa_amount_revision_date": dt.date(2025, 6, 15),
-    "revised_aa_comments": "Revision after site survey",
     "nit_publish_date": dt.date(2025, 7, 1),
-    "nit_publish_comment": "Published on website",
     "tec_completed": dt.date(2025, 8, 10),
-    "tec_completed_comment": "TEC recommended",
     "financial_complete": dt.date(2025, 8, 20),
-    "financial_complete_comment": "L1 identified",
     "loa_issued": dt.date(2025, 9, 1),
-    "loa_issued_note": "Yes",
     "agency": "Sample Construction Pvt. Ltd.",
     "agency_notes": "Selected after re-tender",
     "agreement_amount": 1.35,
@@ -283,33 +495,38 @@ IMPORT_TEMPLATE_SAMPLE = {
     "work_order_date": dt.date(2025, 9, 20),
     "start_date": dt.date(2025, 10, 1),
     "duration_tentative": 18,
-    "duration_actual": "",
-    "completion_date": "",
+    "completion_date": dt.date(2027, 3, 31),
     "physical_pct": 10,
     "financial_pct": 5,
+    "previous_physical_pct": 8,
+    "previous_financial_pct": 4,
+    "difference_physical_pct": 2,
+    "difference_financial_pct": 1,
     "current_status": "In Progress",
-    "remarks": "Example remarks",
+    "remarks": "Example remarks — replace with a real project before import.",
     "expected_completion": dt.date(2027, 3, 31),
-    "bill_submitted_date": dt.date(2026, 9, 1),
-    "bill_date": dt.date(2026, 8, 20),
-    "bill_reimbursed_date": dt.date(2026, 9, 15),
+    "land_issue_details": "Sample land issue",
     "bill_amount_hq": 0.45,
-    "bill_remarks": "Bill at HQ",
+    "bill_submitted_date": dt.date(2026, 9, 1),
     "expenditure": 0.9,
-    "expenditure_as_of_month": dt.date(2026, 9, 1),
     "fund_requirement": 1.1,
-    "fund_required_month": dt.date(2026, 9, 1),
-    "forecast_remarks": "Fund needed this month",
+    "fund_requirement_2026_09": 0.5,
+    "fund_requirement_2026_10": 0.6,
+    "fund_requirement_2026_11": 0.7,
+    "fund_requirement_2026_12": 0.8,
 }
 
 IMPORT_TEMPLATE_NOTES = [
     (
         "Required",
-        "District Name and Name of Project are required. Blank project-name rows are skipped.",
+        "District Name and Name of Project are required. Blank project-name rows are skipped. "
+        "Put all projects on a single 'All Projects' sheet (district-per-sheet workbooks still work). "
+        "Rows that share the same district, block, location and project name are still imported "
+        "as separate projects.",
     ),
     (
         "Matching",
-        "Project Letter No. matches an existing project. If blank, district + name (+ location/block) is used.",
+        "Project Letter No. is optional on this sheet. Matching uses district + name (+ location/block) when letter no. is absent.",
     ),
     (
         "As-on date",
@@ -317,15 +534,17 @@ IMPORT_TEMPLATE_NOTES = [
     ),
     (
         "Dates",
-        "Use YYYY-MM-DD or an Excel date cell. Tender dates (NIT, TEC, financial bid, LoA) and execution dates all import.",
+        "Day-first (DD/MM/YYYY or DD-MM-YYYY) is preferred. Swapped month/day values (e.g. 3-21-2025) are corrected automatically.",
     ),
     (
         "Amounts",
-        "A.A., revised A.A., agreement, revised amounts, bill amount (HQ), expenditure, and fund requirement are in crore.",
+        "Blank A.A. / agreement cells become 0. Crore figures (e.g. 2.5) convert to rupees; values already in rupees "
+        "(e.g. 25000000 or 1,46,26,708) are kept as-is. Text beside a number moves into the matching comments column.",
     ),
     (
         "Finance rows",
-        "Bill fields write a financial report. Expenditure / fund-required fields write a financial forecast (month defaults to the import as-on month when blank).",
+        "Bill fields write a project bill. Expenditure / fund-required fields feed financial "
+        "projection amounts (month defaults to the import as-on month when blank).",
     ),
     (
         "LoA file",
@@ -366,20 +585,79 @@ class ImportFieldSpec:
     group: str = ""
 
 
-PROJECT_REPORT_KEYS = {
+PROJECT_MASTER_KEYS = {
+    "district",
+    "constituency",
+    "subdivision",
+    "block",
+    "panchayat",
+    "ward",
+    "location",
+    "gps_location",
+    "latitude",
+    "longitude",
+    "fund",
+    "project_group_name",
+    "project_name",
+    "description",
+    "project_letter_num",
+}
+ADMINISTRATIVE_APPROVAL_KEYS = {
+    "aa_amount",
+    "aa_amount_comments",
+}
+ADMINISTRATIVE_REVISION_KEYS = {
+    "revised_aa_amount",
+    "aa_amount_revision_date",
+    "revised_aa_comments",
+}
+TENDER_DETAIL_KEYS = {
+    "nit_publish_date",
+    "nit_publish_comment",
+    "tec_completed",
+    "tec_completed_comment",
+    "financial_complete",
+    "financial_complete_comment",
+    "loa_issued",
+    "loa_issued_note",
+}
+PROJECT_AGREEMENT_KEYS = {
+    "agency",
+    "agency_notes",
+    "agreement_amount",
+    "agreement_amount_comments",
+    "agreement_date",
+    "work_order_date",
+    "start_date",
+    "duration_tentative",
+    "duration_actual",
+    "completion_date",
+}
+TECHNICAL_REVISION_KEYS = {
+    "revised_amount",
+}
+PHYSICAL_PROGRESS_KEYS = {
     "physical_pct",
-    "financial_pct",
     "current_status",
     "remarks",
 }
-FINANCIAL_REPORT_KEYS = {
+FINANCIAL_PROGRESS_KEYS = {
+    "financial_pct",
+}
+SUPPLEMENTARY_DETAIL_KEYS = {
+    "expected_completion",
+}
+PROJECT_BILL_KEYS = {
     "bill_submitted_date",
     "bill_date",
     "bill_reimbursed_date",
     "bill_amount_hq",
     "bill_remarks",
 }
-FINANCIAL_FORECAST_KEYS = {
+PROJECT_ISSUE_KEYS = {
+    "land_issue_details",
+}
+FINANCIAL_PROJECTION_KEYS = {
     "expenditure",
     "expenditure_as_of_month",
     "fund_requirement",
@@ -388,23 +666,53 @@ FINANCIAL_FORECAST_KEYS = {
 }
 
 FIELD_GROUP_LABELS = {
-    "project": "Project",
-    "project_report": "Project report",
-    "financial_report": "Financial report",
-    "financial_forecast": "Financial forecast",
+    "project_master": "Project master",
+    "administrative_approval": "Administrative approval",
+    "administrative_revision": "Administrative revision",
+    "tender_detail": "Tender detail",
+    "project_agreement": "Project agreement",
+    "technical_revision": "Technical revision",
+    "physical_progress": "Physical progress",
+    "financial_progress": "Financial progress",
+    "supplementary_detail": "Supplementary detail",
+    "project_bill": "Project bill",
+    "project_issue": "Project issue",
+    "financial_projection": "Financial projection",
 }
+
+FIELD_GROUP_ORDER = tuple(FIELD_GROUP_LABELS.keys())
 
 
 def field_group_for(spec: ImportFieldSpec) -> str:
     if spec.group:
         return spec.group
-    if spec.key in FINANCIAL_FORECAST_KEYS or spec.family == "forecast":
-        return "financial_forecast"
-    if spec.key in FINANCIAL_REPORT_KEYS or spec.family == "finance":
-        return "financial_report"
-    if spec.key in PROJECT_REPORT_KEYS:
-        return "project_report"
-    return "project"
+    if spec.key in FINANCIAL_PROJECTION_KEYS or spec.family == "forecast":
+        return "financial_projection"
+    if spec.key in PROJECT_BILL_KEYS or spec.family == "finance":
+        return "project_bill"
+    if spec.key in PROJECT_ISSUE_KEYS:
+        return "project_issue"
+    if spec.key in FINANCIAL_PROGRESS_KEYS:
+        return "financial_progress"
+    if spec.key in PHYSICAL_PROGRESS_KEYS:
+        return "physical_progress"
+    if spec.key in SUPPLEMENTARY_DETAIL_KEYS:
+        return "supplementary_detail"
+    if spec.key in TECHNICAL_REVISION_KEYS:
+        return "technical_revision"
+    if spec.key in PROJECT_AGREEMENT_KEYS or spec.family == "agreement":
+        return "project_agreement"
+    if spec.key in TENDER_DETAIL_KEYS or spec.family == "tender":
+        return "tender_detail"
+    if spec.key in ADMINISTRATIVE_REVISION_KEYS:
+        return "administrative_revision"
+    if spec.key in ADMINISTRATIVE_APPROVAL_KEYS or spec.family == "aa":
+        return "administrative_approval"
+    if spec.key in PROJECT_MASTER_KEYS or spec.family in {"place", "project", "other"}:
+        return "project_master"
+    if spec.family == "execution":
+        return "project_agreement"
+    return "project_master"
 
 
 IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
@@ -431,6 +739,13 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
         require=("vidhan",),
     ),
     ImportFieldSpec(
+        "subdivision",
+        "Sub Division",
+        "place",
+        aliases=("sub division", "subdivision", "sub-division"),
+        require=("sub", "division"),
+    ),
+    ImportFieldSpec(
         "block",
         "Block",
         "place",
@@ -438,11 +753,47 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
         require=("block",),
     ),
     ImportFieldSpec(
+        "panchayat",
+        "Panchayat",
+        "place",
+        aliases=("panchayat", "gram panchayat"),
+        require=("panchayat",),
+    ),
+    ImportFieldSpec(
+        "ward",
+        "Ward",
+        "place",
+        aliases=("ward", "ward no", "ward number"),
+        require=("ward",),
+    ),
+    ImportFieldSpec(
         "location",
         "Location",
         "place",
         aliases=("location",),
         require=("location",),
+        exclude=("gps",),
+    ),
+    ImportFieldSpec(
+        "gps_location",
+        "GPS Location",
+        "place",
+        aliases=("gps location", "gps"),
+        require=("gps",),
+    ),
+    ImportFieldSpec(
+        "latitude",
+        "Latitude",
+        "place",
+        aliases=("latitude",),
+        require=("latitude",),
+    ),
+    ImportFieldSpec(
+        "longitude",
+        "Longitude",
+        "place",
+        aliases=("longitude",),
+        require=("longitude",),
     ),
     ImportFieldSpec(
         "fund",
@@ -490,7 +841,7 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
     ),
     ImportFieldSpec(
         "aa_amount_comments",
-        "A.A. Amount Comments",
+        "A.A Comments",
         "aa",
         aliases=(
             "a a amount comments",
@@ -499,6 +850,8 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
             "aaamountcomments",
             "a a comments",
             "aa comments",
+            "a a comment",
+            "aa comment",
         ),
         require=("comment",),
         any_of=("a a", "aaamount", "administrative"),
@@ -681,16 +1034,24 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
         "physical_pct",
         "Physical (%) Progress",
         "execution",
-        aliases=("physical progress",),
+        aliases=("physical progress", "present physical", "present physical progress"),
         require=("physical",),
+        exclude=("previous", "difference"),
     ),
     ImportFieldSpec(
         "financial_pct",
         "Financial (%) Progress",
         "execution",
-        aliases=("financial progress",),
+        aliases=("financial progress", "present financial", "present financial progress"),
         require=("financial",),
-        exclude=("complete", "expenditure", "incurred", "fund"),
+        exclude=(
+            "complete",
+            "expenditure",
+            "incurred",
+            "fund",
+            "previous",
+            "difference",
+        ),
     ),
     ImportFieldSpec(
         "current_status",
@@ -712,6 +1073,13 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
         "execution",
         aliases=("expected date of completion",),
         require=("expected",),
+    ),
+    ImportFieldSpec(
+        "land_issue_details",
+        "Land Issue Details",
+        "execution",
+        aliases=("land issue details", "land issue"),
+        require=("land", "issue"),
     ),
     ImportFieldSpec(
         "bill_submitted_date",
@@ -755,7 +1123,7 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
         "bill_remarks",
         "Bill remarks",
         "finance",
-        aliases=("bill remarks", "financial report remarks"),
+        aliases=("bill remarks", "project bill remarks"),
         require=("bill", "remark"),
     ),
     ImportFieldSpec(
@@ -808,7 +1176,7 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
         "forecast_remarks",
         "Forecast remarks",
         "forecast",
-        aliases=("forecast remarks", "financial forecast remarks"),
+        aliases=("forecast remarks", "financial projection remarks"),
         require=("forecast", "remark"),
     ),
 )
@@ -1078,11 +1446,8 @@ def inspect_workbook_mapping(
     wb = load_workbook(path, data_only=True)
     merged: dict[str, dict] = {}
     try:
-        for sheet_name in wb.sheetnames:
+        for sheet_name in _workbook_data_sheets(wb):
             ws = wb[sheet_name]
-            folded = sheet_name.strip().lower()
-            if folded in SKIP_SHEET_NAMES or re.fullmatch(r"sheet\d+", folded):
-                continue
             sheet_rows = _sheet_rows_with_merges(ws)
             preview = sheet_rows[:8]
             if not preview or not any(
@@ -1209,19 +1574,58 @@ class ParsedIssue:
 
 
 @dataclass
+class ParsedMonthlyFundRequirement:
+    month: dt.date
+    raw_value: str
+    value: Decimal | None
+
+
+_FUND_MONTH_HEADER_RE = re.compile(
+    r"\b(?P<month>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|"
+    r"jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|"
+    r"nov(?:ember)?|dec(?:ember)?)\s*['’\-/ ]*\s*(?P<year>\d{2,4})\b",
+    re.I,
+)
+
+
+def monthly_fund_requirement_columns(headers: list[str]) -> list[tuple[int, dt.date]]:
+    result = []
+    for index, header in enumerate(headers):
+        folded = fold_header(header)
+        if "fund" not in folded or "requirement" not in folded:
+            continue
+        match = _FUND_MONTH_HEADER_RE.search(cell_text(header))
+        if not match:
+            continue
+        year = int(match.group("year"))
+        if year < 100:
+            year += 2000
+        month = dt.datetime.strptime(match.group("month")[:3], "%b").month
+        result.append((index, dt.date(year, month, 1)))
+    return result
+
+
+@dataclass
 class ParsedRow:
     source_sheet: str
     source_row: int
     district_raw: str
     constituency_raw: str
+    subdivision_raw: str
     block_raw: str
+    panchayat_raw: str
+    ward_raw: str
     location_raw: str
+    gps_location_raw: str
+    latitude_raw: str
+    longitude_raw: str
     project_name: str
     fund_raw: str
     aa_raw: str
     aa_value: Decimal | None
     agency_raw: str
     agreement_raw: str
+    agreement_value: Decimal | None
     start_raw: str
     completion_raw: str
     physical_pct: Decimal | None
@@ -1267,13 +1671,23 @@ class ParsedRow:
     fund_requirement_value: Decimal | None = None
     fund_required_month_raw: str = ""
     forecast_remarks: str = ""
+    land_issue_details: str = ""
+    monthly_fund_requirements: list[ParsedMonthlyFundRequirement] = field(
+        default_factory=list
+    )
     issues: list[ParsedIssue] = field(default_factory=list)
 
 
-def _parse_amount_at(raw, index: int | None) -> tuple[Decimal | None, str]:
+def _parse_amount_at(
+    raw, index: int | None, *, blank_as_zero: bool = False
+) -> tuple[Decimal | None, str, str]:
+    """Return (crore_units, display_raw, leftover_comment)."""
     if index is None or index >= len(raw):
-        return None, ""
-    return parse_number(raw[index])
+        return (Decimal("0"), "0", "") if blank_as_zero else (None, "", "")
+    cell = raw[index]
+    if cell in (None, "") and not blank_as_zero:
+        return None, "", ""
+    return parse_money(cell)
 
 
 def _parse_pct_at(raw, index: int | None) -> tuple[Decimal | None, str]:
@@ -1282,15 +1696,18 @@ def _parse_pct_at(raw, index: int | None) -> tuple[Decimal | None, str]:
     return parse_pct(raw[index])
 
 
+def _clean_date_at(raw, index: int | None) -> str:
+    if index is None or index >= len(raw):
+        return ""
+    return clean_date_raw(raw[index])
+
+
 def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]:
     wb = load_workbook(path, data_only=True)
     rows: list[ParsedRow] = []
     try:
-        for sheet_name in wb.sheetnames:
+        for sheet_name in _workbook_data_sheets(wb):
             ws = wb[sheet_name]
-            folded = sheet_name.strip().lower()
-            if folded in SKIP_SHEET_NAMES or re.fullmatch(r"sheet\d+", folded):
-                continue
             sheet_rows = _sheet_rows_with_merges(ws)
             preview = sheet_rows[:8]
             if not preview or not any(
@@ -1300,6 +1717,7 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
             hr = header_row_index(preview)
             headers = [cell_text(c) for c in preview[hr]]
             indices = indices_from_headers(headers, column_map)
+            monthly_fund_columns = monthly_fund_requirement_columns(headers)
             i_proj = indices.get("project_name")
             if i_proj is None:
                 i_proj = find_col(headers, "name of project")
@@ -1314,60 +1732,94 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                 project_name = col_text(raw, indices.get("project_name"))
                 if not project_name:
                     continue
-                aa_value, aa_raw = _parse_amount_at(raw, indices.get("aa_amount"))
-                rev_aa_value, rev_aa_raw = _parse_amount_at(
+                aa_value, aa_raw, aa_extra = _parse_amount_at(
+                    raw, indices.get("aa_amount"), blank_as_zero=True
+                )
+                rev_aa_value, rev_aa_raw, rev_aa_extra = _parse_amount_at(
                     raw, indices.get("revised_aa_amount")
                 )
-                rev_amt_value, rev_amt_raw = _parse_amount_at(
+                rev_amt_value, rev_amt_raw, rev_amt_extra = _parse_amount_at(
                     raw, indices.get("revised_amount")
+                )
+                agreement_value, agreement_raw, agreement_extra = _parse_amount_at(
+                    raw, indices.get("agreement_amount"), blank_as_zero=True
                 )
                 phys, phys_scale = _parse_pct_at(raw, indices.get("physical_pct"))
                 fin, _ = _parse_pct_at(raw, indices.get("financial_pct"))
-                bill_hq_value, bill_hq_raw = _parse_amount_at(
+                bill_hq_value, bill_hq_raw, bill_extra = _parse_amount_at(
                     raw, indices.get("bill_amount_hq")
                 )
-                fund_req_value, fund_req_raw = _parse_amount_at(
+                fund_req_value, fund_req_raw, fund_extra = _parse_amount_at(
                     raw, indices.get("fund_requirement")
                 )
-                expenditure_value, expenditure_raw = _parse_amount_at(
+                expenditure_value, expenditure_raw, expenditure_extra = _parse_amount_at(
                     raw, indices.get("expenditure")
                 )
+                monthly_fund_requirements = []
+                for fund_index, fund_month in monthly_fund_columns:
+                    cell = raw[fund_index] if fund_index < len(raw) else None
+                    if cell in (None, ""):
+                        continue
+                    value, text, _comment = _parse_amount_at(raw, fund_index)
+                    monthly_fund_requirements.append(
+                        ParsedMonthlyFundRequirement(fund_month, text, value)
+                    )
+                district_raw = col_text(raw, indices.get("district"))
+                if not district_raw and sheet_name.strip().lower() not in ALL_PROJECTS_SHEET_NAMES:
+                    district_raw = sheet_name
                 parsed = ParsedRow(
                     source_sheet=sheet_name,
                     source_row=excel_row,
-                    district_raw=col_text(raw, indices.get("district")) or sheet_name,
+                    district_raw=district_raw,
                     constituency_raw=col_text(raw, indices.get("constituency")),
+                    subdivision_raw=col_text(raw, indices.get("subdivision")),
                     block_raw=col_text(raw, indices.get("block")),
+                    panchayat_raw=col_text(raw, indices.get("panchayat")),
+                    ward_raw=col_text(raw, indices.get("ward")),
                     location_raw=col_text(raw, indices.get("location")),
+                    gps_location_raw=col_text(raw, indices.get("gps_location")),
+                    latitude_raw=col_text(raw, indices.get("latitude")),
+                    longitude_raw=col_text(raw, indices.get("longitude")),
                     project_name=project_name,
                     fund_raw=col_text(raw, indices.get("fund")),
                     aa_raw=aa_raw,
                     aa_value=aa_value,
                     agency_raw=col_text(raw, indices.get("agency")),
-                    agreement_raw=col_text(raw, indices.get("agreement_amount")),
-                    start_raw=col_text(raw, indices.get("start_date")),
-                    completion_raw=col_text(raw, indices.get("completion_date")),
+                    agreement_raw=agreement_raw,
+                    agreement_value=agreement_value,
+                    start_raw=_clean_date_at(raw, indices.get("start_date")),
+                    completion_raw=_clean_date_at(raw, indices.get("completion_date")),
                     physical_pct=phys,
                     financial_pct=fin,
                     pct_scale=phys_scale,
                     status_text=col_text(raw, indices.get("current_status")),
-                    remarks=col_text(raw, indices.get("remarks")),
-                    expected_completion_raw=col_text(
+                    remarks=_append_comment(
+                        col_text(raw, indices.get("remarks")),
+                        expenditure_extra,
+                        fund_extra,
+                    ),
+                    expected_completion_raw=_clean_date_at(
                         raw, indices.get("expected_completion")
                     ),
                     sanction_raw=col_text(raw, indices.get("project_letter_num")),
                     revised_aa_raw=rev_aa_raw,
                     revised_aa_value=rev_aa_value,
-                    nit_publish_raw=col_text(raw, indices.get("nit_publish_date")),
-                    tec_completed_raw=col_text(raw, indices.get("tec_completed")),
-                    financial_complete_raw=col_text(
+                    nit_publish_raw=_clean_date_at(
+                        raw, indices.get("nit_publish_date")
+                    ),
+                    tec_completed_raw=_clean_date_at(raw, indices.get("tec_completed")),
+                    financial_complete_raw=_clean_date_at(
                         raw, indices.get("financial_complete")
                     ),
-                    loa_issued_raw=col_text(raw, indices.get("loa_issued")),
+                    loa_issued_raw=_clean_date_at(raw, indices.get("loa_issued")),
                     revised_amount_raw=rev_amt_raw,
                     revised_amount_value=rev_amt_value,
-                    agreement_date_raw=col_text(raw, indices.get("agreement_date")),
-                    work_order_date_raw=col_text(raw, indices.get("work_order_date")),
+                    agreement_date_raw=_clean_date_at(
+                        raw, indices.get("agreement_date")
+                    ),
+                    work_order_date_raw=_clean_date_at(
+                        raw, indices.get("work_order_date")
+                    ),
                     duration_months_raw=col_text(
                         raw, indices.get("duration_tentative")
                     )[:80],
@@ -1375,13 +1827,18 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                         :255
                     ],
                     description_raw=col_text(raw, indices.get("description")),
-                    revised_aa_date_raw=col_text(
+                    revised_aa_date_raw=_clean_date_at(
                         raw, indices.get("aa_amount_revision_date")
                     ),
-                    revised_aa_comments=col_text(
-                        raw, indices.get("revised_aa_comments")
+                    revised_aa_comments=_append_comment(
+                        col_text(raw, indices.get("revised_aa_comments")),
+                        rev_aa_extra,
+                        rev_amt_extra,
                     ),
-                    aa_amount_comments=col_text(raw, indices.get("aa_amount_comments")),
+                    aa_amount_comments=_append_comment(
+                        col_text(raw, indices.get("aa_amount_comments")),
+                        aa_extra,
+                    ),
                     nit_publish_comment=col_text(
                         raw, indices.get("nit_publish_comment")
                     ),
@@ -1396,19 +1853,23 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                         :80
                     ],
                     agency_notes=col_text(raw, indices.get("agency_notes")),
-                    agreement_amount_comments=col_text(
-                        raw, indices.get("agreement_amount_comments")
+                    agreement_amount_comments=_append_comment(
+                        col_text(raw, indices.get("agreement_amount_comments")),
+                        agreement_extra,
                     ),
-                    bill_submitted_date_raw=col_text(
+                    bill_submitted_date_raw=_clean_date_at(
                         raw, indices.get("bill_submitted_date")
                     ),
-                    bill_date_raw=col_text(raw, indices.get("bill_date")),
-                    bill_reimbursed_date_raw=col_text(
+                    bill_date_raw=_clean_date_at(raw, indices.get("bill_date")),
+                    bill_reimbursed_date_raw=_clean_date_at(
                         raw, indices.get("bill_reimbursed_date")
                     ),
                     bill_amount_hq_raw=bill_hq_raw,
                     bill_amount_hq_value=bill_hq_value,
-                    bill_remarks=col_text(raw, indices.get("bill_remarks")),
+                    bill_remarks=_append_comment(
+                        col_text(raw, indices.get("bill_remarks")),
+                        bill_extra,
+                    ),
                     expenditure_raw=expenditure_raw,
                     expenditure_value=expenditure_value,
                     expenditure_as_of_month_raw=col_text(
@@ -1420,6 +1881,10 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                         raw, indices.get("fund_required_month")
                     ),
                     forecast_remarks=col_text(raw, indices.get("forecast_remarks")),
+                    land_issue_details=col_text(
+                        raw, indices.get("land_issue_details")
+                    ),
+                    monthly_fund_requirements=monthly_fund_requirements,
                 )
                 if "package" in parsed.agreement_raw.lower():
                     parsed.issues.append(
@@ -1439,7 +1904,7 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
 def build_import_template_bytes() -> bytes:
     workbook = Workbook()
     sheet = workbook.active
-    sheet.title = "Project metadata"
+    sheet.title = "All Projects"
     header_fill = PatternFill("solid", fgColor="1F4E79")
     wrap = Alignment(wrap_text=True, horizontal="center", vertical="center")
     thin = Border(
@@ -1455,7 +1920,7 @@ def build_import_template_bytes() -> bytes:
         cell.alignment = wrap
         cell.border = thin
         sheet.column_dimensions[get_column_letter(col)].width = min(
-            28, max(14, len(label) + 2)
+            28, max(14, len(label.replace("\n", " ")) + 2)
         )
     for col, (key, _label) in enumerate(IMPORT_TEMPLATE_COLUMNS, 1):
         cell = sheet.cell(2, col, IMPORT_TEMPLATE_SAMPLE.get(key, ""))
@@ -1465,7 +1930,7 @@ def build_import_template_bytes() -> bytes:
     last_col = get_column_letter(len(IMPORT_TEMPLATE_COLUMNS))
     sheet.auto_filter.ref = f"A1:{last_col}2"
     sheet.freeze_panes = "A2"
-    sheet.row_dimensions[1].height = 28
+    sheet.row_dimensions[1].height = 36
 
     notes = workbook.create_sheet("Notes")
     notes["A1"] = "Topic"

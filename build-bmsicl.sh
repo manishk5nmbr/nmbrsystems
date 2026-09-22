@@ -20,16 +20,25 @@ DB_SCHEMA="${DB_SCHEMA:-public}"
 DB_USER="${DB_USER:-postgres}"
 DB_PASSWORD="${DB_PASSWORD:-postgres}"
 
+# Host media root — survives docker rm/rebuild. Do not put under the git tree.
+MEDIA_HOST_DIR="${MEDIA_HOST_DIR:-/home/biharservers/media_bmsicl_DO_NOT_DELETE}"
+# Inside the image BASE_DIR is /app and media_root defaults to BMSICL_Media.
+MEDIA_CONTAINER_DIR="${MEDIA_CONTAINER_DIR:-/app/BMSICL_Media}"
+
 echo "=== 1/2 BMSICL API ==="
 SKIP_REBOOT=1 sh "$DIR/backend-bmsicl-software/build-backend.sh"
 
 echo "=== 2/2 BMSICL Frontend ==="
 sh "$DIR/frontend/build-frontend.sh"
 
+echo "=== Ensure persistent media folder on host ==="
+sudo mkdir -p "${MEDIA_HOST_DIR}"
+
 echo "=== Reboot API with env overrides ==="
 sudo docker stop ba api || true
 sudo docker rm -f ba api || true
 sudo docker run -d --network=host \
+  -v "${MEDIA_HOST_DIR}:${MEDIA_CONTAINER_DIR}" \
   -e environment=PRODUCTION \
   -e debug=False \
   -e domain="${DOMAIN}" \
@@ -42,7 +51,9 @@ sudo docker run -d --network=host \
   -e db.schema_name="${DB_SCHEMA}" \
   -e db.user="${DB_USER}" \
   -e db.password="${DB_PASSWORD}" \
+  -e media_root=BMSICL_Media \
   --log-opt max-size=1000m \
   --name ba ba
 
 echo "=== Both builds complete ==="
+echo "Media persisted at host ${MEDIA_HOST_DIR} -> container ${MEDIA_CONTAINER_DIR}"

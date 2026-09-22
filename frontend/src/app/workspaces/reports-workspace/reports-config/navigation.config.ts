@@ -1,58 +1,76 @@
 import { NavItem } from '../../../shared/nav-item';
 
-export const REPORT_EXTRACTS: { code: string; label: string }[] = [
-  // { code: 'R1', label: 'R1 · Major projects' },
-  // { code: 'R2', label: 'R2 · PM-ABHIM' },
-  // { code: 'R3', label: 'R3 · XV-FC' },
-  // { code: 'R4', label: 'R4 · 7-Nishchay Yojna' },
-  // { code: 'R5', label: 'R5 · NHM Project' },
-  // { code: 'R6', label: 'R6 · Agriculture Department' },
-  // { code: 'R7', label: 'R7 · Drug Warehouse' },
-  // { code: 'R8', label: 'R8 · Drug Control Office' },
-  // { code: 'R9', label: 'R9 · Conventional HWC' },
-  // { code: 'R10', label: 'R10 · Health Dept Projects' },
-  // { code: 'R11', label: 'R11 · SHS Projects' },
-  // { code: 'R12', label: 'R12 · Vidhan Sabha (WIP/NS)' },
-  // { code: 'R13', label: 'R13 · Ayush' },
-];
+export const REPORT_EXTRACTS: { code: string; label: string }[] = [];
 
 export const REPORTS_DATA_TABS = [
-  { label: 'Project', route: '/reports/districts' },
+  { label: 'Projects', route: '/reports/register' },
   { label: 'Progress', route: '/reports/progress' },
   { label: 'Financial', route: '/reports/financial' },
 ] as const;
 
 export const REPORTS_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', route: '/reports', icon: 'dashboard', group: 'Register' },
+  { label: 'Dashboard', route: '/reports', icon: 'dashboard', group: 'Register', module: 'dashboard' },
   {
     label: 'Data',
-    route: '/reports/districts',
+    route: '/reports/register',
     icon: 'list',
     group: 'Register',
+    module: 'projects',
     children: [
-      { label: 'Project', route: '/reports/districts', icon: 'list' },
-      { label: 'Progress', route: '/reports/progress', icon: 'chart' },
-      { label: 'Financial', route: '/reports/financial', icon: 'receipt' },
+      { label: 'Projects', route: '/reports/register', icon: 'list', module: 'projects' },
+      { label: 'Progress', route: '/reports/progress', icon: 'chart', module: 'progress' },
+      { label: 'Financial', route: '/reports/financial', icon: 'receipt', module: 'financial' },
     ],
   },
-  { label: 'Data Management', route: '/reports/ingest', icon: 'folder', group: 'Register' },
+  { label: 'Data Management', route: '/reports/ingest', icon: 'folder', group: 'Register', module: 'ingest' },
   {
     label: 'Interactive Report',
     route: '/reports/interactive',
     icon: 'chart',
     group: 'Report Templates',
+    module: 'interactive',
   },
   {
     label: 'Abstract Summary',
     route: '/reports/abstract',
     icon: 'chart',
     group: 'Report Templates',
+    module: 'abstract',
   },
+  {
+    label: 'Presentations',
+    route: '/reports/presentations',
+    icon: 'chart',
+    group: 'Report Templates',
+    module: 'presentations',
+  },
+  // {
+  //   label: 'Reporting superset',
+  //   route: '/reports/superset',
+  //   icon: 'list',
+  //   group: 'Report Templates',
+  // },
   ...REPORT_EXTRACTS.map((report) => ({
     label: report.label,
     route: `/reports/generate/${report.code}`,
     icon: 'chart',
     group: 'Report Templates',
   })),
+  {
+    label: 'Configuration',
+    route: '/reports/configuration',
+    icon: 'settings',
+    group: 'Configuration',
+    children: [
+      { label: 'Column order', route: '/reports/configuration/columns', icon: 'list', module: 'configuration' },
+      {
+        label: 'Software configuration',
+        route: '/reports/configuration/software',
+        icon: 'settings',
+        module: 'configuration',
+      },
+      { label: 'Access control', route: '/reports/configuration/access', icon: 'team', module: 'access' },
+    ],
+  },
   { label: 'Workspaces', route: '/', icon: 'play', group: 'Other systems' },
 ];

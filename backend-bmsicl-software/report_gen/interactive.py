@@ -9,29 +9,23 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
-from .generators import (
-    CENTER_WRAP,
-    COMPLETED_STATUSES,
-    TITLE_FILL,
-    _data_style,
-    _header_style,
-    _latest_progress_map,
-    excel_filename,
-)
-from .models import Project
+from .generators import (CENTER_WRAP, COMPLETED_STATUSES, TITLE_FILL,
+                         _data_style, _header_style, excel_filename)
 from .parser import parse_date, parse_number, slug
 
 MAX_SHEETS = 300
 BLANK_SHEET = "(Blank)"
 BLANK_FILTER = "__blank__"
 INVALID_SHEET_CHARS = re.compile(r"[\\/*?:\[\]]+")
-CHILD_SHEET_KEYS = {"block", "constituency"}
+CHILD_SHEET_KEYS = {"block", "constituency", "subdivision", "panchayat"}
 
 SHEET_BY_OPTIONS = [
     ("", "One sheet (no grouping)"),
     ("district", "District Name"),
     ("constituency", "Vidhan Sabha"),
+    ("subdivision", "Sub Division"),
     ("block", "Block"),
+    ("panchayat", "Panchayat"),
     ("region", "North / South"),
     ("fund", "Source of Fund"),
     ("project_group_name", "Project Group"),
@@ -40,16 +34,10 @@ SHEET_BY_OPTIONS = [
     ("current_status", "Current Status"),
     ("facility_type", "Facility type"),
     ("major_project_class", "Major project class"),
-    ("loa_issued_note", "LoA (Yes / No / comments)"),
+    ("loa_issued_note", "LoA Issued"),
 ]
 
-EXTRA_COLUMNS = [
-    ("region", "North / South"),
-    ("status_label", "Status"),
-    ("facility_type", "Facility type"),
-    ("major_project_class", "Major project class"),
-]
-
+EXTRA_COLUMNS = []
 SKIP_DATA_KEYS = {"sl_no", "loa_issued_file", "loa_issued_file_url"}
 DEFAULT_COLUMNS = [
     "district",
@@ -63,45 +51,50 @@ DEFAULT_COLUMNS = [
     "current_status",
     "expected_completion",
 ]
-EXTRAS_AFTER = {
-    "district": [("region", "North / South")],
-    "project_name": [
-        ("facility_type", "Facility type"),
-        ("major_project_class", "Major project class"),
-    ],
-    "current_status": [("status_label", "Status")],
-}
+EXTRAS_AFTER = {}
 
 FILTER_TEXT = [
     ("district", "District Name", "details"),
     ("constituency", "Vidhan Sabha", "details"),
+    ("subdivision", "Subdivision", "details"),
     ("block", "Block", "details"),
-    ("region", "North / South", "details"),
+    ("panchayat", "Panchayat", "details"),
+    ("ward_no", "Ward", "details"),
     ("fund", "Source of Fund", "details"),
-    ("project_group_name", "Project Group", "details"),
     ("agency", "Name of Agency", "details"),
-    ("facility_type", "Facility type", "details"),
-    ("major_project_class", "Major project class", "details"),
-    ("status_label", "Status", "other"),
+    ("agency_notes", "Agency Notes", "details"),
     ("current_status", "Current Status", "other"),
-    ("loa_issued_note", "LoA (Yes / No / comments)", "other"),
+    ("loa_issued", "LoA Issued", "other"),
+    ("land_issue_details", "Land Issue Details", "other"),
+    ("remarks", "Remarks", "other"),
 ]
 FILTER_NUMBER = [
     ("aa_amount", "A. A Amount (Cr)", "amount"),
     ("revised_aa_amount", "Revised A.A. Amount (In Cr.)", "amount"),
     ("agreement_amount", "Agreement Amount (Cr.)", "amount"),
     ("revised_amount", "Revised Amount (In Cr.)", "amount"),
-    ("physical_pct", "Physical (%) Progress", "amount"),
-    ("financial_pct", "Financial (%) Progress", "amount"),
+    ("duration_tentative", "Duration In Month", "amount"),
+    ("physical_pct", "Present Physical (%)", "amount"),
+    ("financial_pct", "Present Financial (%)", "amount"),
+    ("previous_physical_pct", "Previous Physical (%)", "amount"),
+    ("previous_financial_pct", "Previous Financial (%)", "amount"),
+    ("difference_physical_pct", "Difference in Physical (%)", "amount"),
+    ("difference_financial_pct", "Difference in Financial (%)", "amount"),
+    ("bill_amount_hq", "Bill Amount Submitted in (HQ)", "amount"),
+    ("expenditure", "Financial expenditure incurred (in Cr.)", "amount"),
+    ("fund_requirement", "Up to Date Fund required in current month (In Cr)", "amount"),
 ]
 FILTER_DATE = [
-    ("aa_amount_revision_date", "Revised A.A. Date", "dates"),
     ("nit_publish_date", "NIT Publish Date", "dates"),
+    ("tec_completed", "TEC Completed", "dates"),
+    ("financial_complete", "Financial Complete", "dates"),
     ("agreement_date", "Agreement Date", "dates"),
     ("work_order_date", "Work Order Date", "dates"),
     ("start_date", "Date of Start", "dates"),
     ("completion_date", "Date of Completion", "dates"),
     ("expected_completion", "Expected date of Completion", "dates"),
+    ("actual_completion_date", "Actual Date of Completion", "dates"),
+    ("bill_submitted_date", "Date of Bill Submitted", "dates"),
 ]
 NUMBER_OPS = [
     ("eq", "="),
@@ -113,12 +106,12 @@ NUMBER_OPS = [
 ]
 
 
-def _column_catalog():
-    from .views import MASTER_EXPORT_COLUMNS
+def raw_interactive_columns():
+    from .column_layouts import master_register_pairs
 
     seen = set()
     columns = []
-    for key, label in MASTER_EXPORT_COLUMNS:
+    for key, label in master_register_pairs():
         if key in SKIP_DATA_KEYS or key in seen:
             continue
         seen.add(key)
@@ -134,6 +127,12 @@ def _column_catalog():
         seen.add(key)
         columns.append({"key": key, "label": label})
     return columns
+
+
+def _column_catalog():
+    from .column_layouts import ordered_column_dicts
+
+    return ordered_column_dicts("interactive", raw_interactive_columns())
 
 
 def interactive_meta():
@@ -178,7 +177,8 @@ def _resolve_columns(keys):
         selected.append({"key": key, "label": lookup[key]})
     if not selected:
         raise ValueError("Select at least one column for the sheet.")
-    return _order_columns(selected)
+    # Preserve the caller's order (preset / column-sequence). Do not re-rank by catalog.
+    return selected
 
 
 def _resolve_sheet_by(key):
@@ -229,43 +229,12 @@ def _safe_sheet_title(name, used):
     return title
 
 
-def _overlay_progress(row, project, progress, fmt_pct, status_label):
-    view = progress.get(project.id)
-    if not view:
-        return row
-    row["physical_pct"] = fmt_pct(view.physical_pct)
-    row["financial_pct"] = fmt_pct(view.financial_pct)
-    if view.current_status_text:
-        row["current_status"] = view.current_status_text
-    if view.remarks_text:
-        row["remarks"] = view.remarks_text
-    if view.status:
-        row["status"] = view.status
-        row["status_label"] = status_label(view.status)
-    return row
+def _project_rows(as_on_date=None, request=None):
+    from .master_grid import _serialize_master, master_report_qs
 
-
-def _project_rows(as_on_date=None):
-    from .views import _annotate_latest, _fmt_pct, _serialize_project, _status_label
-
-    qs = Project.objects.select_related(
-        "district",
-        "block",
-        "scheme",
-        "facility_type",
-        "constituency",
-    ).order_by("district__name_en", "id")
-    qs = _annotate_latest(qs)
-    progress = _latest_progress_map(as_on_date)
     rows = []
-    for sl_no, project in enumerate(qs, 1):
-        row = _serialize_project(project, sl_no=sl_no)
-        row["facility_type"] = (
-            project.facility_type.name_en if project.facility_type else ""
-        )
-        row["major_project_class"] = project.major_project_class or ""
-        _overlay_progress(row, project, progress, _fmt_pct, _status_label)
-        rows.append(row)
+    for sl_no, row in enumerate(master_report_qs(request, as_on_date=as_on_date), 1):
+        rows.append(_serialize_master(row, sl_no=sl_no, request=request))
     return rows
 
 
@@ -284,7 +253,10 @@ def _normalize_setup_filters(raw):
                 continue
             seen.add(value)
             picked.append(value)
-        text[key] = picked
+        # Empty list means "None selected" in the UI and always matches zero rows.
+        # Treat it as no filter so a stray None click cannot wipe the report.
+        if picked:
+            text[key] = picked
     number = {}
     allowed_number = {key for key, _label, _group in FILTER_NUMBER}
     for key, rule in (data.get("number") or {}).items():
@@ -448,10 +420,10 @@ def _text_facet_values(rows, key):
     return values
 
 
-def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None):
+def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None, request=None):
     sheet_by = _resolve_sheet_by(sheet_by)
     filters = _normalize_setup_filters(setup_filters)
-    all_rows = _project_rows(as_on_date)
+    all_rows = _project_rows(as_on_date, request)
     rows = _apply_setup_filters(all_rows, filters)
     qualify = sheet_by in CHILD_SHEET_KEYS and len(_districts_in_filters(filters)) != 1
     sheet_count = _sheet_count(rows, sheet_by, qualify_child=qualify)
@@ -525,11 +497,11 @@ def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None):
     }
 
 
-def build_interactive_preview(sheet_by, columns, as_on_date=None, setup_filters=None):
+def build_interactive_preview(sheet_by, columns, as_on_date=None, setup_filters=None, request=None):
     sheet_by = _resolve_sheet_by(sheet_by)
     selected = _resolve_columns(columns)
     filters = _normalize_setup_filters(setup_filters)
-    rows = _apply_setup_filters(_project_rows(as_on_date), filters)
+    rows = _apply_setup_filters(_project_rows(as_on_date, request), filters)
     qualify = sheet_by in CHILD_SHEET_KEYS and len(_districts_in_filters(filters)) != 1
     grouped = _group_rows(rows, sheet_by, qualify_child=qualify)
     if len(grouped) > MAX_SHEETS:
@@ -573,7 +545,8 @@ def build_interactive_preview(sheet_by, columns, as_on_date=None, setup_filters=
         selected.append(
             {"key": "district", "label": lookup.get("district") or "District Name"}
         )
-    preview_columns = [{"key": "sl_no", "label": "Sl. No."}, *_order_columns(selected)]
+    # Keep the requested column sequence (preset / column-order editor). Do not re-rank.
+    preview_columns = [{"key": "sl_no", "label": "Sl. No."}, *selected]
 
     keep = {"id", "sheet_code", "sheet_name", "sl_no", "status", "district"}
     keep.update(col["key"] for col in preview_columns)
@@ -591,7 +564,9 @@ def build_interactive_preview(sheet_by, columns, as_on_date=None, setup_filters=
             if should_split_by_district(sheet_by, filters)
             else "Only the columns you selected are shown. "
         )
-        + "Progress % and current status use the latest Project Progression on or before the as-on date."
+        + "Progress % uses the latest Physical / Financial Progress row on or before the as-on date. "
+        + "Agreement / agency fields come from Project Agreements; NIT / LoA come from Tender Details. "
+        + "Amounts are stored in rupees and shown in crore."
     )
     return {
         "code": "INTERACTIVE",

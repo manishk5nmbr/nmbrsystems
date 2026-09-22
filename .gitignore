@@ -133,6 +133,7 @@ venv*/
 staticfiles/
 temp_media/
 backend-bmsicl-software/media/
+backend-bmsicl-software/BMSICL_Media/
 
 ##############################
 ## Firebase

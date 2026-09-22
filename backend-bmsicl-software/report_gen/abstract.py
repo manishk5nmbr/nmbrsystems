@@ -2,17 +2,17 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from decimal import Decimal
+from io import BytesIO
 
+from django.http import HttpResponse
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
 from .generators import (HEADER_FILL, R1_SHEETS, THIN, TITLE_FILL, _data_style,
-                         _header_style, _latest_progress_map, _row_status,
-                         _save_run)
-from .models import District, Project
+                         _header_style, _save_run, excel_filename)
+from .models import District
 
-CR = Decimal("10000000")
 UNASSIGNED = "Unassigned"
 INVALID_SHEET = "".maketrans({c: " " for c in r"\/*?:[]"})
 
@@ -22,7 +22,7 @@ ABS_NAME = "Abstract Summary"
 COLUMN_LEGEND = [
     {
         "column": "Total No of Projects Approved",
-        "description": "Count of projects in the row (count_in_rollups = true).",
+        "description": "Count of projects in the row (Project master where count_in_rollups is true).",
     },
     {
         "column": "Total Cost (Approx)",
@@ -163,17 +163,18 @@ COST_RULE = (
     "in the row has the same approval value."
 )
 AS_ON_RULE = (
-    "Status is taken from the latest Project Progression on or before the "
-    "as-on date, then a progress snapshot, then Project metadata Status. "
+    "Status is taken from Project master. Progress figures on other reports use "
+    "the latest Physical / Financial Progress row on or before the as-on date. "
     "Each project is counted in exactly one bucket, so the eight status "
     "columns add up to Nos of Project Approved."
 )
 
 ABS_HOW = (
-    "Portfolio counters from Project metadata. Projects with count_in_rollups "
-    "turned off are left out. Rows are grouped by project type, scheme, or "
-    "district. Status buckets follow the Status column as of the as-on date. "
-    "Costs are summed from A.A. Amount at request time — nothing is stored."
+    "Portfolio counters from Project master plus the latest lifecycle subset "
+    "row per table. Projects with Project master count_in_rollups turned off "
+    "are left out. Rows are grouped by project type, scheme, or district. Status buckets "
+    "follow Project master Status. Costs are summed from the latest "
+    "Administrative Approval amount — nothing is stored."
 )
 ABS_SIGNIFICANCE = (
     "Single-page leadership abstract: how many works are sanctioned, what "
@@ -184,7 +185,7 @@ ABS_SIGNIFICANCE = (
 ABS_DEFINITION = {
     "code": ABS_CODE,
     "name": ABS_NAME,
-    "source": "Project metadata, rolled up by type, scheme, and district",
+    "source": "Project master, rolled up by type, scheme, and district",
     "how": ABS_HOW,
     "significance": ABS_SIGNIFICANCE,
 }
@@ -220,6 +221,23 @@ COUNT_COLUMNS = [
     ("other", "Other"),
     ("other_remark", "Other's Remark"),
 ]
+
+def _ordered_abs_columns(pairs):
+    from .column_layouts import ordered_column_dicts, ordered_column_pairs
+
+    if pairs and isinstance(pairs[0], dict):
+        return ordered_column_dicts("ABS", pairs)
+    return [
+        {"key": key, "label": label}
+        for key, label in ordered_column_pairs("ABS", list(pairs))
+    ]
+
+
+def _ordered_abs_pairs(pairs):
+    from .column_layouts import ordered_column_pairs
+
+    return ordered_column_pairs("ABS", list(pairs))
+
 
 NAME_LABELS = {
     "PROJECTS": "Name of Project",
@@ -259,10 +277,11 @@ def status_label(code: str) -> str:
     return STATUS_LABELS.get(code, code.replace("_", " ").title())
 
 
-def _aa_cr(project: Project) -> Decimal | None:
-    if project.aa_amount_rupees is None:
+def _aa_cr(row) -> Decimal | None:
+    amount = getattr(row, "aa_amount", None)
+    if amount is None:
         return None
-    return Decimal(project.aa_amount_rupees) / CR
+    return Decimal(str(amount)) / Decimal("10000000")
 
 
 def _money(value: Decimal | None):
@@ -275,7 +294,7 @@ def _money(value: Decimal | None):
     return as_float
 
 
-def project_type_label(project: Project) -> str:
+def project_type_label(project) -> str:
     group = (project.project_group_name or "").strip()
     if group:
         return group
@@ -290,14 +309,14 @@ def project_type_label(project: Project) -> str:
     return UNASSIGNED
 
 
-def scheme_label(project: Project) -> str:
+def scheme_label(project) -> str:
     if not project.scheme_id or not project.scheme:
         return UNASSIGNED
     code = project.scheme.code or ""
     return SCHEME_LABELS.get(code) or project.scheme.name_en or code or UNASSIGNED
 
 
-def district_label(project: Project) -> str:
+def district_label(project) -> str:
     if project.district_id and project.district:
         return project.district.name_en
     return UNASSIGNED
@@ -401,25 +420,23 @@ def _sheet_meta(code, name, rows, *, has_cost, kind):
     }
 
 
-def _collect_facts(as_on_date=None):
-    progress = _latest_progress_map(as_on_date)
-    projects = (
-        Project.objects.filter(count_in_rollups=True)
-        .select_related("district", "scheme", "facility_type")
-        .order_by("district__name_en", "id")
-    )
+def _collect_facts(as_on_date=None, request=None):
+    from .master_grid import master_report_qs
+
     facts = []
-    for project in projects:
-        status = _row_status(project, progress)
+    for row in master_report_qs(
+        request, as_on_date=as_on_date, rollups_only=True
+    ):
+        status = row.status or ""
         facts.append(
             {
-                "type": project_type_label(project),
-                "scheme": scheme_label(project),
-                "district": district_label(project),
-                "major_class": project.major_project_class or "",
+                "type": project_type_label(row),
+                "scheme": scheme_label(row),
+                "district": district_label(row),
+                "major_class": row.major_project_class or "",
                 "bucket": bucket_key(status),
                 "status_label": status_label(status),
-                "aa_cr": _aa_cr(project),
+                "aa_cr": _aa_cr(row),
             }
         )
     return facts
@@ -453,8 +470,8 @@ def _grouped_rows(
     return rows
 
 
-def build_abstract_preview(as_on_date=None):
-    facts = _collect_facts(as_on_date)
+def build_abstract_preview(as_on_date=None, request=None):
+    facts = _collect_facts(as_on_date, request)
     by_type = defaultdict(list)
     by_scheme = defaultdict(list)
     by_district = defaultdict(list)
@@ -560,8 +577,8 @@ def build_abstract_preview(as_on_date=None):
         "cost_rule": COST_RULE,
         "as_on_rule": AS_ON_RULE,
         "sheet_axis": "abstract",
-        "columns": [{"key": key, "label": label} for key, label in COST_COLUMNS],
-        "count_columns": [{"key": key, "label": label} for key, label in COUNT_COLUMNS],
+        "columns": _ordered_abs_columns(COST_COLUMNS),
+        "count_columns": _ordered_abs_columns(COUNT_COLUMNS),
         "sheets": sheets,
         "rows": rows,
         "total": len(data_rows),
@@ -705,60 +722,140 @@ def _write_summary_sheet(wb, used, sheet_name, title, columns, name_label, rows)
     return ws
 
 
-def generate_abstract(as_on_date, user=None):
-    pack = build_abstract_preview(as_on_date)
-    by_sheet = defaultdict(list)
-    for row in pack["rows"]:
-        by_sheet[row["sheet_code"]].append(row)
+def _date_suffix(as_on_date):
+    if not as_on_date:
+        return ""
+    return f"  ·  as on {as_on_date.strftime('%d/%m/%Y')}"
 
-    date_label = ""
-    if as_on_date:
-        date_label = as_on_date.strftime("%d-%m-%Y")
-    suffix = f"  ·  as on {date_label}" if date_label else ""
 
-    wb = Workbook()
-    wb.remove(wb.active)
-    used = set()
-    legend = wb.create_sheet(_safe_sheet_name("Column Description", used))
-    _write_legend(legend)
+def _sheet_rows(pack, code):
+    return [row for row in pack.get("rows") or [] if row.get("sheet_code") == code]
 
-    _write_summary_sheet(
-        wb,
-        used,
-        "Project Summary",
-        f"Summary of Different Projects{suffix}",
-        COST_COLUMNS,
-        NAME_LABELS["PROJECTS"],
-        by_sheet.get("PROJECTS") or [],
-    )
-    _write_summary_sheet(
-        wb,
-        used,
-        "Scheme Summary",
-        f"Summary of Different Scheme / Source of Fund{suffix}",
-        COST_COLUMNS,
-        NAME_LABELS["SCHEMES"],
-        by_sheet.get("SCHEMES") or [],
-    )
-    _write_summary_sheet(
-        wb,
-        used,
-        "District Summary",
-        f"Summary of all Districts{suffix}",
-        COUNT_COLUMNS,
-        NAME_LABELS["DISTRICTS"],
-        by_sheet.get("DISTRICTS") or [],
-    )
-    for meta in pack["sheets"]:
+
+def _write_overview_sheets(wb, used, pack, suffix, sheet_code=None):
+    wanted = {sheet_code} if sheet_code else None
+    specs = [
+        (
+            "PROJECTS",
+            "Project Summary",
+            f"Summary of Different Projects{suffix}",
+            COST_COLUMNS,
+            NAME_LABELS["PROJECTS"],
+        ),
+        (
+            "SCHEMES",
+            "Scheme Summary",
+            f"Summary of Different Scheme / Source of Fund{suffix}",
+            COST_COLUMNS,
+            NAME_LABELS["SCHEMES"],
+        ),
+        (
+            "DISTRICTS",
+            "District Summary",
+            f"Summary of all Districts{suffix}",
+            COUNT_COLUMNS,
+            NAME_LABELS["DISTRICTS"],
+        ),
+    ]
+    for code, sheet_name, title, columns, name_label in specs:
+        if wanted and code not in wanted:
+            continue
+        _write_summary_sheet(
+            wb,
+            used,
+            sheet_name,
+            title,
+            _ordered_abs_pairs(columns),
+            name_label,
+            _sheet_rows(pack, code),
+        )
+    for meta in pack.get("sheets") or []:
         if meta.get("kind") != "district":
+            continue
+        if wanted and meta.get("code") not in wanted:
             continue
         _write_summary_sheet(
             wb,
             used,
             meta["name"],
             f"Summary of {meta['name']}{suffix}",
-            COST_COLUMNS,
+            _ordered_abs_pairs(COST_COLUMNS),
             NAME_LABELS["PROJECTS"],
-            by_sheet.get(meta["code"]) or [],
+            _sheet_rows(pack, meta["code"]),
         )
+
+
+def build_abstract_workbook(pack, as_on_date=None, sheet_code=None):
+    sheet_code = (sheet_code or "").strip() or None
+    if sheet_code:
+        known = {item.get("code") for item in pack.get("sheets") or []}
+        if sheet_code not in known:
+            raise ValueError("Unknown Abstract Summary sheet.")
+    wb = Workbook()
+    wb.remove(wb.active)
+    used = set()
+    if not sheet_code:
+        legend = wb.create_sheet(_safe_sheet_name("Column Description", used))
+        _write_legend(legend)
+    _write_overview_sheets(wb, used, pack, _date_suffix(as_on_date), sheet_code)
+    return wb
+
+
+def _xlsx_download(wb, filename):
+    buffer = BytesIO()
+    wb.save(buffer)
+    response = HttpResponse(
+        buffer.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+def _name_filter_values(filters):
+    if not isinstance(filters, dict):
+        return None
+    raw = str(filters.get("name") or "").strip()
+    if not raw:
+        return None
+    return {item for item in raw.split("||") if item}
+
+
+def _filter_abstract_pack(pack, filters):
+    allowed = _name_filter_values(filters)
+    if not allowed:
+        return pack
+    rows = []
+    for row in pack.get("rows") or []:
+        if row.get("is_total") or (row.get("name") or "") == "Total":
+            continue
+        value = str(row.get("name") or "").strip()
+        encoded = "__blank__" if value == "" else value
+        if encoded in allowed:
+            rows.append(row)
+    return {**pack, "rows": rows}
+
+
+def export_abstract_preview(as_on_date=None, sheet_code=None, request=None, filters=None):
+    pack = _filter_abstract_pack(build_abstract_preview(as_on_date, request), filters)
+    wb = build_abstract_workbook(pack, as_on_date, sheet_code)
+    meta = next(
+        (
+            item
+            for item in pack.get("sheets") or []
+            if item.get("code") == (sheet_code or "").strip()
+        ),
+        None,
+    )
+    label = (
+        f"Abstract Summary - {meta['name']}"
+        if meta
+        else "Abstract Summary"
+    )
+    return _xlsx_download(wb, excel_filename(label, as_on_date))
+
+
+def generate_abstract(as_on_date, user=None):
+    pack = build_abstract_preview(as_on_date)
+    wb = build_abstract_workbook(pack, as_on_date)
     return _save_run(ABS_CODE, as_on_date, user, wb, pack["total"])

@@ -1,0 +1,106 @@
+.back {
+  display: inline-block;
+  margin: 0 0 0.75rem;
+  color: #1f4e79;
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.panel {
+  padding: 16px;
+}
+
+.panel__title {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
+
+.panel__lead {
+  margin: 0;
+  color: var(--muted, #667085);
+  font-size: 0.875rem;
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+  margin-bottom: 1rem;
+}
+
+.head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.logo-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--sheet-line, #eceef2);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.file-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--gpms-text-muted, #667085);
+}
+
+.file-label input {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.logo-card small {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--muted, #667085);
+}
+
+.logo-preview {
+  width: fit-content;
+  max-width: min(100%, 18rem);
+  max-height: 6rem;
+  object-fit: contain;
+  border: 1px solid var(--sheet-line, #eceef2);
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 0.5rem;
+}
+
+.logo-name {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--gpms-text, #1d2939);
+}
+
+.logo-empty {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted, #667085);
+}
+
+.rg-ok {
+  color: #067647;
+  margin: 0 0 0.75rem;
+}
+
+.rg-error {
+  color: #b42318;
+  margin: 0 0 0.75rem;
+}
+
+@media (max-width: 800px) {
+  .head {
+    flex-direction: column;
+  }
+}

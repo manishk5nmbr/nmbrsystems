@@ -3,18 +3,12 @@ import { AdminLayoutComponent } from './layouts/admin-layout/admin-layout.compon
 import { InternalAdminLayoutComponent } from './layouts/admin-layout/internal-admin-layout/internal-admin-layout.component';
 import { INTERNAL_ADMIN_ROUTES } from './layouts/admin-layout/internal-admin-layout/internal-admin-layout.routes';
 import { ChooserLayoutComponent } from './layouts/chooser-layout/chooser-layout.component';
-import { LoginComponent } from './workspaces/gpms-workspace/gpms-pages/login/login.component';
-import { ForgetPasswordComponent } from './workspaces/gpms-workspace/gpms-pages/forgetPassword/forgetPassword.component';
-import { ResetPasswordComponent } from './workspaces/gpms-workspace/gpms-pages/forgetPassword/resetPassword/resetPassword.component';
-import { HomeComponent } from './workspaces/home/home.component';
-import { ManageTeamComponent } from './workspaces/gpms-workspace/gpms-pages/manage-team/manage-team.component';
 import {
   adminGuard,
   authGuard,
   passwordResetGuard,
   workspaceGuard,
 } from './workspaces/gpms-workspace/gpms-services/auth.guard';
-import { AccountComponent } from './workspaces/home/account.component';
 
 export const routes: Routes = [
   {
@@ -27,18 +21,38 @@ export const routes: Routes = [
         path: '',
         pathMatch: 'full',
         component: ChooserLayoutComponent,
-        children: [{ path: '', component: HomeComponent }],
+        children: [
+          {
+            path: '',
+            loadComponent: () =>
+              import('./workspaces/home/home.component').then((m) => m.HomeComponent),
+          },
+        ],
       },
       {
         path: 'account',
         component: ChooserLayoutComponent,
-        children: [{ path: '', component: AccountComponent }],
+        children: [
+          {
+            path: '',
+            loadComponent: () =>
+              import('./workspaces/home/account.component').then((m) => m.AccountComponent),
+          },
+        ],
       },
       {
         path: 'manage-team',
         component: ChooserLayoutComponent,
         canActivate: [adminGuard],
-        children: [{ path: '', component: ManageTeamComponent }],
+        children: [
+          {
+            path: '',
+            loadComponent: () =>
+              import('./workspaces/gpms-workspace/gpms-pages/manage-team/manage-team.component').then(
+                (m) => m.ManageTeamComponent,
+              ),
+          },
+        ],
       },
       {
         path: '',
@@ -50,14 +64,23 @@ export const routes: Routes = [
   },
   {
     path: 'login',
-    component: LoginComponent,
+    loadComponent: () =>
+      import('./workspaces/gpms-workspace/gpms-pages/login/login.component').then(
+        (m) => m.LoginComponent,
+      ),
   },
   {
     path: 'forgot-password',
-    component: ForgetPasswordComponent,
+    loadComponent: () =>
+      import('./workspaces/gpms-workspace/gpms-pages/forgetPassword/forgetPassword.component').then(
+        (m) => m.ForgetPasswordComponent,
+      ),
   },
   {
     path: 'reset-password',
-    component: ResetPasswordComponent,
+    loadComponent: () =>
+      import(
+        './workspaces/gpms-workspace/gpms-pages/forgetPassword/resetPassword/resetPassword.component'
+      ).then((m) => m.ResetPasswordComponent),
   },
 ];

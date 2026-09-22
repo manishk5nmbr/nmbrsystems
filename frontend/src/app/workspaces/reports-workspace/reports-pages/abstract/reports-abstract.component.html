@@ -1,7 +1,7 @@
 <section class="about gpms-card">
   <div class="about__copy">
     <h1>{{ title() }}</h1>
-    <details open>
+    <details>
       <summary>How this report is built</summary>
       <p>{{ how() }}</p>
       @if (significance()) {
@@ -62,7 +62,7 @@
       <input type="date" name="asOn" [(ngModel)]="asOnDate" (ngModelChange)="onAsOnChange()" />
     </label>
     <app-btn (click)="download()" [loading]="busy()">
-      {{ busy() ? 'Preparing Excel…' : 'Download Excel' }}
+      {{ busy() ? 'Preparing Excel…' : 'Download all Excel' }}
     </app-btn>
   </div>
 </section>
@@ -75,12 +75,25 @@
   <header class="toolbar">
     <div class="toolbar__title">
       <h1>{{ activeSheet()?.name || title() }}</h1>
-      <p>Runtime rollup of Project metadata · nothing is stored</p>
+      <p>Runtime rollup of Project master · switch reports with the tabs below</p>
     </div>
     <div class="toolbar__meta">
       <span class="pill">{{ activeSheet()?.sanctioned || 0 }} sanctioned</span>
       <span class="pill pill--accent">{{ activeSheet()?.completed || 0 }} completed</span>
       <span class="pill">{{ rows().length }} rows</span>
+      @if (filterCount()) {
+        <span class="pill pill--accent">{{ filterCount() }} filter</span>
+        <button type="button" class="ghost" (click)="clearAll()">Clear all</button>
+      }
+      <app-btn
+        size="sm"
+        variant="secondary"
+        (click)="downloadSheet()"
+        [loading]="sheetBusy()"
+        [disabled]="!activeSheet()"
+      >
+        {{ sheetBusy() ? 'Preparing…' : 'Download this report' }}
+      </app-btn>
     </div>
   </header>
 
@@ -124,8 +137,39 @@
       <thead>
         <tr>
           @for (col of displayColumns(); track col.key) {
-            <th [class.wrap]="wrap(col.key)" [class.center]="center(col.key)">
-              {{ col.label }}
+            <th
+              [class.wrap]="wrap(col.key)"
+              [class.center]="center(col.key)"
+              [class.col-filtered]="isFiltered(col.key)"
+              [class.col-sorted]="sort() === col.key"
+            >
+              @if (canFilter(col.key)) {
+                <div class="sheet-head">
+                  <button
+                    type="button"
+                    class="sheet-head__label"
+                    (click)="sortBy(col.key, sort() === col.key && dir() === 'asc' ? 'desc' : 'asc')"
+                  >
+                    {{ col.label }}
+                    @if (sort() === col.key) {
+                      <span class="sort-mark">{{ dir() === 'asc' ? '↑' : '↓' }}</span>
+                    }
+                  </button>
+                  <button
+                    type="button"
+                    class="sheet-filter"
+                    [class.sheet-filter--on]="isFiltered(col.key)"
+                    [attr.aria-label]="'Filter ' + col.label"
+                    (click)="toggleFilter(col.key, $event)"
+                  >
+                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                      <path fill="currentColor" d="M2 3h12L9.5 8.2V13l-3 1.5V8.2L2 3Z" />
+                    </svg>
+                  </button>
+                </div>
+              } @else {
+                {{ col.label }}
+              }
             </th>
           }
         </tr>
@@ -134,14 +178,22 @@
         @if (!loading() && !rows().length) {
           <tr>
             <td class="sheet-empty" [attr.colspan]="displayColumns().length">
-              No projects to summarise. Import Project metadata first.
+              {{
+                filterCount()
+                  ? 'No rows match this name filter.'
+                  : 'No projects to summarise. Import Project metadata first.'
+              }}
             </td>
           </tr>
         } @else {
           @for (row of rows(); track row.sheet_code + '-' + row.name + '-' + row.sl_no) {
             <tr [class.is-total]="isTotal(row)">
               @for (col of displayColumns(); track col.key) {
-                <td [class.wrap]="wrap(col.key)" [class.center]="center(col.key)">
+                <td
+                  [class.wrap]="wrap(col.key)"
+                  [class.center]="center(col.key)"
+                  [class.col-filtered]="isFiltered(col.key)"
+                >
                   {{ cell(row, col.key) }}
                 </td>
               }
@@ -151,4 +203,52 @@
       </tbody>
     </table>
   </div>
+
+  @if (openFilter; as key) {
+    <div
+      class="filter-menu"
+      [style.top.px]="filterPos.top"
+      [style.left.px]="filterPos.left"
+      (click)="keepFilterOpen($event)"
+    >
+      <div class="filter-menu__section">
+        <button type="button" (click)="sortBy(key, 'asc')">
+          <span>A → Z</span> Sort ascending
+        </button>
+        <button type="button" (click)="sortBy(key, 'desc')">
+          <span>Z → A</span> Sort descending
+        </button>
+      </div>
+      <div class="filter-menu__search">
+        <input type="search" [(ngModel)]="filterSearch" placeholder="Search names…" />
+        @if (matchingCount(key); as matchCount) {
+          <button type="button" class="matching" (click)="selectMatching(key)">
+            Select matching ({{ matchCount }})
+          </button>
+        }
+      </div>
+      <div class="filter-menu__list" role="listbox" aria-multiselectable="true">
+        <button type="button" class="all" (click)="applyColumnFilter(key, null)">Show all</button>
+        @for (value of facetOptions(key); track value === '' ? '(blank)' : value) {
+          <button
+            type="button"
+            class="clip"
+            role="option"
+            [attr.aria-selected]="isFilterValueActive(key, value)"
+            [class.active]="isFilterValueActive(key, value)"
+            [title]="facetLabel(value)"
+            (click)="toggleColumnFilter(key, value)"
+          >
+            <span class="check" [class.check--on]="isFilterValueActive(key, value)"></span>
+            {{ facetLabel(value) }}
+          </button>
+        }
+      </div>
+    </div>
+  }
+
+  <footer class="status-bar">
+    <span>{{ rows().length }} of {{ sourceRows().length }} rows on {{ activeSheet()?.name || 'this report' }}</span>
+    <span class="status-bar__hint">Sort or filter by name · Download this report for the open tab</span>
+  </footer>
 </div>

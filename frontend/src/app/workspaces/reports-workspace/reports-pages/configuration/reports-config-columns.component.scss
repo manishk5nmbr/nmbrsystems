@@ -1,0 +1,152 @@
+.panel {
+  padding: 16px;
+}
+
+.panel__title {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
+
+.panel__lead,
+.panel__empty {
+  margin: 0;
+  color: var(--muted, #667085);
+  font-size: 0.875rem;
+}
+
+.config-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.report-list__group {
+  margin: 0.85rem 0 0.35rem;
+  color: var(--muted, #667085);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.report-list__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  width: 100%;
+  margin: 0 0 0.35rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--sheet-line, #eceef2);
+  border-radius: 10px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.report-list__item--active {
+  border-color: #1f4e79;
+  background: #f3f7fb;
+}
+
+.report-list__item small {
+  color: var(--muted, #667085);
+}
+
+.order-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+  margin-bottom: 0.75rem;
+}
+
+.order-head__actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.order-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.order-list__item {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto auto;
+  gap: 0.65rem;
+  align-items: center;
+  margin: 0 0 0.4rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--sheet-line, #eceef2);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.order-list__item[draggable='true'] {
+  cursor: grab;
+}
+
+.order-list__item--pinned {
+  background: #f8fafc;
+  color: var(--muted, #667085);
+}
+
+.order-list__item--hidden {
+  background: #fafafa;
+  opacity: 0.72;
+}
+
+.order-list__handle {
+  font-size: 0.85rem;
+  letter-spacing: -0.08em;
+}
+
+.order-list__key {
+  color: var(--muted, #667085);
+  font-size: 0.75rem;
+}
+
+.visibility-toggle {
+  min-width: 3.25rem;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid #c5d0dc;
+  border-radius: 999px;
+  background: #e8f5e9;
+  color: #1b5e20;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.visibility-toggle--off {
+  background: #f3f4f6;
+  color: #667085;
+  border-color: #d0d5dd;
+}
+
+.visibility-toggle--locked {
+  display: inline-flex;
+  justify-content: center;
+  cursor: default;
+  background: #eef2f6;
+  color: #667085;
+}
+
+.rg-ok {
+  color: #067647;
+  margin: 0 0 0.75rem;
+}
+
+@media (max-width: 800px) {
+  .config-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .order-head {
+    flex-direction: column;
+  }
+}

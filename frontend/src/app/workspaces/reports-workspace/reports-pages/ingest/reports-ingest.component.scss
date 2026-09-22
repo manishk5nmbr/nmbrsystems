@@ -350,24 +350,6 @@
   padding: 0;
 }
 
-.confirm-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  margin-top: var(--gpms-space-md);
-  font-size: 0.8125rem;
-  font-weight: 600;
-
-  input {
-    max-width: 16rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--gpms-border-strong);
-    border-radius: var(--gpms-radius);
-    font: inherit;
-    font-weight: 500;
-  }
-}
-
 .rg-table-wrap {
   overflow-x: auto;
   margin-top: 0.5rem;
@@ -392,6 +374,10 @@
     text-transform: uppercase;
     color: var(--gpms-text-muted);
     white-space: nowrap;
+  }
+
+  .col-center {
+    text-align: center;
   }
 
   .clip {
@@ -453,6 +439,24 @@
     &.is-blank td:first-child {
       color: var(--gpms-text-muted);
     }
+  }
+}
+
+.file-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--gpms-primary);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--gpms-primary-muted);
   }
 }
 

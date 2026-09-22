@@ -76,7 +76,7 @@
             <td>{{ event.actor_name || '—' }}</td>
             <td>
               @if (event.entity_type === 'project') {
-                <a [routerLink]="['/reports/districts']" [queryParams]="{ id: event.entity_id }">
+                <a [routerLink]="['/reports/register']" [queryParams]="{ id: event.entity_id }">
                   {{ event.entity_label || 'Project #' + event.entity_id }}
                 </a>
               } @else {

@@ -175,13 +175,11 @@ td.open-col {
 
 .edit-modal__panel {
   width: min(76rem, 100%);
-  max-height: calc(100dvh - 6rem);
   display: flex;
   flex-direction: column;
   background: var(--gpms-surface);
   border-radius: 16px;
   box-shadow: var(--gpms-shadow-lg);
-  overflow: hidden;
 }
 
 .edit-modal__head {
@@ -269,9 +267,6 @@ td.open-col {
 }
 
 .edit-modal__body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
   padding: 1rem 1.15rem;
 
   [hidden] {

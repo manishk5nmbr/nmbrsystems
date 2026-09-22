@@ -1,5 +1,6 @@
-import { Component, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
 import {
@@ -19,7 +20,9 @@ import {
   localIsoDate,
   compareMixedText,
 } from '../../reports-services/reports-api.service';
-import { EXCEL_COLUMNS } from '../projects/reports-projects.component';
+import { DistrictScopeService } from '../../reports-services/district-scope.service';
+import { ReportsColumnOrderService } from '../../reports-services/reports-column-order.service';
+import { MASTER_EXCEL_COLUMNS } from '../projects/reports-projects.component';
 
 const BLANK = '__blank__';
 const MULTI_SEP = '||';
@@ -29,20 +32,44 @@ const COLUMN_GROUPS = [
   { id: 'execution', label: 'Execution & progress' },
 ] as const;
 const EXTRA_GROUP: Record<string, (typeof COLUMN_GROUPS)[number]['id']> = {
-  region: 'details',
-  facility_type: 'details',
-  major_project_class: 'details',
-  status_label: 'execution',
+  agency_notes: 'execution',
+  agreement_amount_comments: 'execution',
+  revised_amount: 'execution',
+  previous_physical_pct: 'execution',
+  previous_financial_pct: 'execution',
+  difference_physical_pct: 'execution',
+  difference_financial_pct: 'execution',
+  land_issue_details: 'execution',
+  bill_amount_hq: 'execution',
+  bill_submitted_date: 'execution',
+  expenditure: 'execution',
+  fund_requirement: 'execution',
+  fund_requirement_2026_09: 'execution',
+  fund_requirement_2026_10: 'execution',
+  fund_requirement_2026_11: 'execution',
+  fund_requirement_2026_12: 'execution',
 };
 const CENTER_KEYS = new Set([
   'sl_no',
-  'region',
   'aa_amount',
+  'revised_aa_amount',
+  'agreement_amount',
+  'revised_amount',
   'physical_pct',
   'financial_pct',
+  'previous_physical_pct',
+  'previous_financial_pct',
+  'difference_physical_pct',
+  'difference_financial_pct',
+  'bill_amount_hq',
+  'expenditure',
+  'fund_requirement',
+  'fund_requirement_2026_09',
+  'fund_requirement_2026_10',
+  'fund_requirement_2026_11',
+  'fund_requirement_2026_12',
   'created_date',
   'updated_date',
-  'status_label',
 ]);
 
 const FILTER_GROUPS = [
@@ -66,6 +93,21 @@ type HomeTab = 'saved' | 'new';
 })
 export class ReportsInteractiveComponent {
   private readonly api = inject(ReportsApiService);
+  private readonly scope = inject(DistrictScopeService);
+  private readonly columnOrder = inject(ReportsColumnOrderService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private pendingPresetId: number | null = null;
+  private readonly reloadOnScope = effect(() => {
+    this.scope.revision();
+    untracked(() => {
+      if (this.step() === 2) {
+        this.loadSetup();
+      } else if (this.step() === 4) {
+        this.loadPreview();
+      }
+    });
+  });
 
   protected asOnDate = localIsoDate();
   protected readonly step = signal<WizardStep>(1);
@@ -247,6 +289,12 @@ export class ReportsInteractiveComponent {
   });
 
   constructor() {
+    this.route.queryParamMap.subscribe((params) => {
+      const raw = params.get('preset');
+      const id = raw ? Number(raw) : NaN;
+      this.pendingPresetId = Number.isFinite(id) && id > 0 ? id : null;
+      this.tryApplyPendingPreset();
+    });
     this.api.interactiveMeta().subscribe({
       next: (meta) => this.applyMeta(meta),
       error: () => {
@@ -270,6 +318,7 @@ export class ReportsInteractiveComponent {
     this.filterOps.set(meta.filter_ops?.number || [['eq', '='], ['gte', '≥'], ['lte', '≤']]);
     this.maxSheets.set(meta.max_sheets || 300);
     this.metaLoading.set(false);
+    this.tryApplyPendingPreset();
   }
 
   @HostListener('document:click')
@@ -290,15 +339,15 @@ export class ReportsInteractiveComponent {
     if (EXTRA_GROUP[key]) {
       return EXTRA_GROUP[key];
     }
-    return EXCEL_COLUMNS.find((col) => col.key === key)?.group || 'execution';
+    return MASTER_EXCEL_COLUMNS.find((col) => col.key === key)?.group || 'execution';
   }
 
   protected wrap(key: string): boolean {
-    return !!EXCEL_COLUMNS.find((col) => col.key === key)?.wrap;
+    return !!MASTER_EXCEL_COLUMNS.find((col) => col.key === key)?.wrap;
   }
 
   protected center(key: string): boolean {
-    const col = EXCEL_COLUMNS.find((item) => item.key === key);
+    const col = MASTER_EXCEL_COLUMNS.find((item) => item.key === key);
     return col?.align === 'center' || CENTER_KEYS.has(key);
   }
 
@@ -307,8 +356,27 @@ export class ReportsInteractiveComponent {
   }
 
   private orderedKeys(keys: string[]): string[] {
-    const rank = new Map(this.dataColumns().map((col, index) => [col.key, index]));
-    return [...new Set(keys)].sort((a, b) => (rank.get(a) ?? 999) - (rank.get(b) ?? 999));
+    const unique = [...new Set(keys)];
+    const preset = this.activePreset();
+    const preferred = preset
+      ? this.columnOrder.visibleKeys(`interactive-preset-${preset.id}`).length
+        ? this.columnOrder.visibleKeys(`interactive-preset-${preset.id}`)
+        : (preset.columns || []).filter(
+            (key) => !this.columnOrder.hiddenKeys(`interactive-preset-${preset.id}`).includes(key),
+          )
+      : this.columnOrder.visibleKeys('interactive').length
+        ? this.columnOrder.visibleKeys('interactive')
+        : this.columnOrder.keys('interactive');
+    const catalogRank = new Map(this.dataColumns().map((col, index) => [col.key, index]));
+    if (!preferred.length) {
+      return unique.sort((a, b) => (catalogRank.get(a) ?? 999) - (catalogRank.get(b) ?? 999));
+    }
+    const rank = new Map(preferred.map((key, index) => [key, index]));
+    return unique.sort((a, b) => {
+      const left = rank.has(a) ? rank.get(a)! : 1000 + (catalogRank.get(a) ?? 999);
+      const right = rank.has(b) ? rank.get(b)! : 1000 + (catalogRank.get(b) ?? 999);
+      return left - right;
+    });
   }
 
   protected toggleColumn(key: string): void {
@@ -352,6 +420,7 @@ export class ReportsInteractiveComponent {
       this.error.set(setup.message || 'Too many sheets. Narrow the filters first.');
       return;
     }
+    this.scrubEmptyTextFilters();
     this.error.set('');
     this.step.set(3);
   }
@@ -376,6 +445,7 @@ export class ReportsInteractiveComponent {
       this.error.set('Select at least one column for the sheet.');
       return;
     }
+    this.scrubEmptyTextFilters();
     this.error.set('');
     this.step.set(4);
     this.loadPreview();
@@ -397,7 +467,10 @@ export class ReportsInteractiveComponent {
   private buildSetupFilters(): SetupFilters {
     const text: Record<string, string[]> = {};
     for (const [key, values] of Object.entries(this.textSelected)) {
-      text[key] = values;
+      // Empty means UI "None" and would match zero rows — omit so it does not wipe the report.
+      if (values.length) {
+        text[key] = values;
+      }
     }
     const number: Record<string, { op: string; value: string }> = {};
     for (const [key, rule] of Object.entries(this.numberRules)) {
@@ -645,7 +718,7 @@ export class ReportsInteractiveComponent {
     return {
       as_on_date: this.asOnDate,
       sheet_by: this.sheetBy(),
-      columns: this.orderedKeys(this.selectedKeys()),
+      columns: [...this.selectedKeys()],
       sheet: sheet || undefined,
       filters: this.columnFilters(),
       setup_filters: this.buildSetupFilters(),
@@ -655,6 +728,7 @@ export class ReportsInteractiveComponent {
   }
 
   private loadPreview(): void {
+    this.scrubEmptyTextFilters();
     this.loading.set(true);
     this.sheet.set('');
     this.columnFilters.set({});
@@ -872,8 +946,30 @@ export class ReportsInteractiveComponent {
 
   private loadPresets(): void {
     this.api.interactivePresets().subscribe({
-      next: (res) => this.presets.set(res.items || []),
+      next: (res) => {
+        this.presets.set(res.items || []);
+        this.tryApplyPendingPreset();
+      },
       error: () => this.presets.set([]),
+    });
+  }
+
+  private tryApplyPendingPreset(): void {
+    const id = this.pendingPresetId;
+    if (id == null || this.metaLoading()) {
+      return;
+    }
+    const item = this.presets().find((row) => row.id === id);
+    if (!item) {
+      return;
+    }
+    this.pendingPresetId = null;
+    this.usePreset(item);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { preset: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
     });
   }
 
@@ -937,7 +1033,9 @@ export class ReportsInteractiveComponent {
   private applySavedFilters(filters?: SetupFilters | null): void {
     const text: Record<string, string[]> = {};
     for (const [key, values] of Object.entries(filters?.text || {})) {
-      text[key] = [...values];
+      if (values.length) {
+        text[key] = [...values];
+      }
     }
     const number: Record<string, { op: string; value: string }> = {};
     for (const [key, rule] of Object.entries(filters?.number || {})) {
@@ -950,6 +1048,15 @@ export class ReportsInteractiveComponent {
     this.textSelected = text;
     this.numberRules = number;
     this.dateRules = date;
+  }
+
+  /** Empty text filters mean UI "None" and match zero rows — drop them before preview/save. */
+  private scrubEmptyTextFilters(): void {
+    for (const key of Object.keys(this.textSelected)) {
+      if (!this.textSelected[key]?.length) {
+        delete this.textSelected[key];
+      }
+    }
   }
 
   protected startNew(): void {
@@ -973,9 +1080,13 @@ export class ReportsInteractiveComponent {
     this.chooseSheetBy(item.sheet_by);
     const known = new Set(this.dataColumns().map((col) => col.key));
     const columns = (item.columns || []).filter((key) => known.has(key));
-    this.selectedKeys.set(this.orderedKeys(columns.length ? columns : this.defaultColumns));
+    // Keep the saved report's column sequence — do not re-rank by the global catalog.
     this.applySavedFilters(item.setup_filters);
     this.activePreset.set(item);
+    const layoutCode = `interactive-preset-${item.id}`;
+    const preferred = this.columnOrder.visibleKeys(layoutCode);
+    const ordered = (preferred.length ? preferred : columns).filter((key) => known.has(key));
+    this.selectedKeys.set(ordered.length ? ordered : [...this.defaultColumns]);
   }
 
   protected usePreset(item: InteractivePreset): void {
@@ -1010,11 +1121,12 @@ export class ReportsInteractiveComponent {
   }
 
   private selectionPayload(): InteractivePresetPayload {
+    this.scrubEmptyTextFilters();
     return {
       title: this.saveTitle.trim(),
       description: this.saveDesc.trim(),
       sheet_by: this.sheetBy(),
-      columns: this.orderedKeys(this.selectedKeys()),
+      columns: [...this.selectedKeys()],
       setup_filters: this.buildSetupFilters(),
     };
   }
@@ -1041,6 +1153,7 @@ export class ReportsInteractiveComponent {
         const item = res.item;
         this.presets.update((list) => [item, ...list.filter((row) => row.id !== item.id)]);
         this.activePreset.set(item);
+        this.columnOrder.reload();
         this.savingPreset.set(false);
         this.saveOpen.set(false);
       },
@@ -1063,6 +1176,7 @@ export class ReportsInteractiveComponent {
         if (this.activePreset()?.id === item.id) {
           this.activePreset.set(null);
         }
+        this.columnOrder.reload();
         this.deletingPresetId = null;
       },
       error: (err) => {

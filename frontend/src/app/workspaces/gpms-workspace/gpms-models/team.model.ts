@@ -1,4 +1,26 @@
-export type TeamRole = 'ADMIN' | 'EDITOR' | 'READER';
+export type TeamRole = 'SU' | 'ADMIN' | 'EDITOR' | 'READER';
+
+export interface AccessDistrict {
+  id: number;
+  name: string;
+}
+
+export interface UserAccessProfile {
+  state_level: boolean;
+  all_districts: boolean;
+  districts: AccessDistrict[];
+  assigned_district_ids?: number[];
+  assigned_modules?: string[];
+  modules: string[];
+  can_view: boolean;
+  can_add: boolean;
+  can_edit: boolean;
+  can_delete: boolean;
+  edit_always: boolean;
+  edit_days: number | null;
+  delete_always: boolean;
+  delete_days: number | null;
+}
 
 export interface AuthUser {
   id: number;
@@ -11,6 +33,7 @@ export interface AuthUser {
   can_access_gpms?: boolean;
   can_access_reports?: boolean;
   must_reset_password?: boolean;
+  access?: UserAccessProfile;
 }
 
 export interface TeamMember {
@@ -28,6 +51,7 @@ export interface TeamMember {
   must_reset_password?: boolean;
   date_joined: string | null;
   last_login?: string | null;
+  access?: UserAccessProfile;
 }
 
 export interface CreateTeamMemberRequest {
@@ -43,12 +67,14 @@ export interface CreateTeamMemberRequest {
 export const TEAM_ROLES: TeamRole[] = ['ADMIN', 'EDITOR', 'READER'];
 
 export const ROLE_LABELS: Record<TeamRole, string> = {
+  SU: 'Super User',
   ADMIN: 'Admin',
   EDITOR: 'Engineer',
   READER: 'Reader',
 };
 
 export const ROLE_HELP: Record<TeamRole, string> = {
+  SU: 'All Admin features, plus Configuration (column order for every report).',
   ADMIN:
     'Can update project metadata, progression reports, financial reports, and financial forecasts. Can add or edit reports for any month.',
   EDITOR:

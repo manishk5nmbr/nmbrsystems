@@ -1,3 +1,28 @@
+# Country master. India first because it is the default for every agency; the
+# rest are the countries BMSICL vendors have actually been registered in.
+COUNTRIES = [
+    ("IN", "India"),
+    ("AE", "United Arab Emirates"),
+    ("AU", "Australia"),
+    ("BD", "Bangladesh"),
+    ("CA", "Canada"),
+    ("CN", "China"),
+    ("DE", "Germany"),
+    ("FR", "France"),
+    ("GB", "United Kingdom"),
+    ("IT", "Italy"),
+    ("JP", "Japan"),
+    ("KR", "South Korea"),
+    ("LK", "Sri Lanka"),
+    ("MY", "Malaysia"),
+    ("NL", "Netherlands"),
+    ("NP", "Nepal"),
+    ("SG", "Singapore"),
+    ("TH", "Thailand"),
+    ("US", "United States of America"),
+    ("VN", "Vietnam"),
+]
+
 DISTRICTS = [
     ("Araria", "Purnea", "North"),
     ("Arwal", "Magadh", "South"),

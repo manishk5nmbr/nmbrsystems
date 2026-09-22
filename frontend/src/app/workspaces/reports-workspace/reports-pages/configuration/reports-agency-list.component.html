@@ -1,0 +1,56 @@
+<a class="back" routerLink="/reports/configuration/software">← Software configuration</a>
+<app-page-header
+  title="Agency list"
+  subtitle="Choose which agency statuses appear on Tender Details. Super User only — Active agencies always stay in the list."
+/>
+
+@if (loading()) {
+  <div class="panel gpms-card">
+    <app-spinner />
+  </div>
+} @else {
+  <section class="panel gpms-card">
+    <header class="head">
+      <div>
+        <h2 class="panel__title">Tender Details picker</h2>
+        <p class="panel__lead">
+          Name of Agency is stored as the agency id. Keep the list limited to Active agencies for
+          day-to-day work. Turn on Blacklisted or De-barred when a data dump needs those records.
+        </p>
+      </div>
+      <app-btn size="sm" [disabled]="saving() || !settings()?.can_edit" (click)="save()">
+        Save settings
+      </app-btn>
+    </header>
+    @if (error()) {
+      <p class="rg-error">{{ error() }}</p>
+    }
+    @if (saved()) {
+      <p class="rg-ok">{{ saved() }}</p>
+    }
+    <ul class="status-list">
+      @for (option of settings()?.status_options || []; track option.value) {
+        <li>
+          <label [class.locked]="option.required">
+            <input
+              type="checkbox"
+              [checked]="enabled(option.value)"
+              [disabled]="option.required || saving() || !settings()?.can_edit"
+              (change)="toggle(option.value, option.required)"
+            />
+            <span>
+              <strong>{{ option.label }}</strong>
+              <small>
+                {{
+                  option.required
+                    ? 'Always included in the Tender Details agency list.'
+                    : 'Include these agencies when entering historical or dump data.'
+                }}
+              </small>
+            </span>
+          </label>
+        </li>
+      }
+    </ul>
+  </section>
+}

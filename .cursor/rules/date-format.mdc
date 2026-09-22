@@ -1,0 +1,14 @@
+---
+description: Use DD/MM/YYYY for all user-facing report and query dates
+globs: **/*.{py,ts,html,scss}
+alwaysApply: true
+---
+
+# User-facing date format
+
+- Display dates in reports, grids, query results, exports, activity history, and API display payloads as `DD/MM/YYYY`.
+- Display datetimes as `DD/MM/YYYY HH:mm`.
+- Accept `DD/MM/YYYY` in backend filters and request parsing.
+- Database `DateField` values and internal calculations remain real dates; do not store formatted strings.
+- Native HTML `<input type="date">` values must remain `YYYY-MM-DD` because browsers require ISO input values. Convert `DD/MM/YYYY` API values at the form boundary.
+- Month-only controls may remain `YYYY-MM` internally and use a localized month/year label when displayed.

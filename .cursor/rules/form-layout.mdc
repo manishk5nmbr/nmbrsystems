@@ -1,0 +1,38 @@
+---
+description: Forms must expand to fit all controls; never shrink to the viewport with an inner scroller
+globs: frontend/**/*.{scss,css,html,ts}
+alwaysApply: true
+---
+
+# Forms expand; do not viewport-cap them
+
+Do not shrink a form (modal, dialog, or page panel) to the screen height. Let it grow with its fields so every control is visible without scrolling inside the form.
+
+```scss
+/* BAD — form is clipped to the viewport; fields hide behind an inner scrollbar */
+.edit-modal__panel {
+  max-height: calc(100dvh - 6rem);
+  overflow: hidden;
+}
+.edit-modal__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* GOOD — form is as tall as its content. The overlay may scroll if the dialog is taller than the window. */
+.edit-modal {
+  overflow: auto;
+  align-items: flex-start;
+}
+.edit-modal__panel {
+  /* no max-height */
+}
+.edit-modal__body {
+  /* no overflow: auto, no min-height: 0 */
+}
+```
+
+- Never set `max-height` + `overflow: auto` on a form body, fieldset, or dialog body that holds inputs.
+- Overlay/backdrop (`position: fixed; inset: 0`) may use `overflow: auto` so a tall dialog can move as a whole.
+- Data tables, sheet grids, sidebar rails, and dropdown lists may still scroll. Camera/photo viewers may stay viewport-bound.

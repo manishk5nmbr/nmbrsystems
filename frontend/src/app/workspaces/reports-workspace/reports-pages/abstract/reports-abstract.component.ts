@@ -1,4 +1,4 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
@@ -9,11 +9,16 @@ import {
   ReportPreviewRow,
   ReportSheet,
   ReportsApiService,
+  compareMixedText,
   excelFilename,
   localIsoDate,
 } from '../../reports-services/reports-api.service';
+import { DistrictScopeService } from '../../reports-services/district-scope.service';
 
 const CODE = 'ABS';
+const NAME_KEY = 'name';
+const BLANK = '__blank__';
+const MULTI_SEP = '||';
 const COUNT_KEYS = new Set([
   'approved',
   'complete',
@@ -34,13 +39,19 @@ const WRAP_KEYS = new Set(['name', 'other_remark']);
   templateUrl: './reports-abstract.component.html',
   styleUrls: ['../projects/reports-projects.component.scss', './reports-abstract.component.scss'],
 })
-export class ReportsAbstractComponent implements OnInit {
+export class ReportsAbstractComponent {
   private readonly api = inject(ReportsApiService);
+  private readonly scope = inject(DistrictScopeService);
+  private readonly reloadOnScope = effect(() => {
+    this.scope.revision();
+    untracked(() => this.load());
+  });
 
   protected asOnDate = localIsoDate();
   protected readonly loading = signal(true);
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+  protected readonly sheetBusy = signal(false);
   protected readonly title = signal('Abstract Summary');
   protected readonly how = signal('');
   protected readonly significance = signal('');
@@ -54,6 +65,12 @@ export class ReportsAbstractComponent implements OnInit {
   protected readonly sheets = signal<ReportSheet[]>([]);
   protected readonly allRows = signal<ReportPreviewRow[]>([]);
   protected readonly sheet = signal('PROJECTS');
+  protected readonly sort = signal('');
+  protected readonly dir = signal<'asc' | 'desc'>('asc');
+  protected readonly columnFilters = signal<Record<string, string>>({});
+  protected openFilter: string | null = null;
+  protected filterSearch = '';
+  protected filterPos = { top: 0, left: 0 };
 
   protected readonly overviewSheets = computed(() =>
     this.sheets().filter((item) => item.kind !== 'district'),
@@ -72,14 +89,35 @@ export class ReportsAbstractComponent implements OnInit {
     }
     return this.costColumns();
   });
-  protected readonly rows = computed(() => {
+  protected readonly sourceRows = computed(() => {
     const code = this.activeSheet()?.code || this.sheet();
     return this.allRows().filter((row) => row.sheet_code === code);
   });
-
-  ngOnInit(): void {
-    this.load();
-  }
+  protected readonly filterCount = computed(() => Object.keys(this.columnFilters()).length);
+  protected readonly rows = computed(() => {
+    const filters = this.columnFilters();
+    const sortKey = this.sort();
+    const dir = this.dir();
+    const source = this.sourceRows();
+    const total = source.filter((row) => this.isTotal(row));
+    let list = source.filter((row) => !this.isTotal(row));
+    const nameFilter = filters[NAME_KEY];
+    if (nameFilter) {
+      const allowed = nameFilter.split(MULTI_SEP);
+      list = list.filter((row) => {
+        const value = this.cell(row, NAME_KEY);
+        return allowed.includes(value === '' ? BLANK : value);
+      });
+    }
+    if (sortKey === NAME_KEY) {
+      list = [...list].sort((a, b) => {
+        const cmp = compareMixedText(this.cell(a, NAME_KEY), this.cell(b, NAME_KEY));
+        return dir === 'desc' ? -cmp : cmp;
+      });
+    }
+    const numbered = list.map((row, index) => ({ ...row, sl_no: index + 1 }) as ReportPreviewRow);
+    return nameFilter ? numbered : [...numbered, ...total];
+  });
 
   protected onAsOnChange(): void {
     if (!this.asOnDate) {
@@ -90,10 +128,25 @@ export class ReportsAbstractComponent implements OnInit {
 
   protected selectSheet(code: string): void {
     this.sheet.set(code);
+    this.clearAll();
+  }
+
+  @HostListener('document:click')
+  protected closeMenus(): void {
+    this.openFilter = null;
+  }
+
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    this.openFilter = null;
+  }
+
+  protected canFilter(key: string): boolean {
+    return key === NAME_KEY;
   }
 
   protected isTotal(row: ReportPreviewRow): boolean {
-    return row.name === 'Total';
+    return Boolean(row['is_total']) || row.name === 'Total';
   }
 
   protected wrap(key: string): boolean {
@@ -122,6 +175,170 @@ export class ReportsAbstractComponent implements OnInit {
       return value.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
     }
     return String(value);
+  }
+
+  protected isFiltered(key: string): boolean {
+    return Object.prototype.hasOwnProperty.call(this.columnFilters(), key);
+  }
+
+  protected facetOptions(key: string): string[] {
+    const search = this.filterSearch.trim().toLowerCase();
+    const seen = new Set<string>();
+    const values: string[] = [];
+    for (const row of this.sourceRows()) {
+      if (this.isTotal(row)) {
+        continue;
+      }
+      const value = this.cell(row, key);
+      if (seen.has(value)) {
+        continue;
+      }
+      seen.add(value);
+      const label = value === '' ? '(blanks)' : value;
+      if (!search || label.toLowerCase().includes(search)) {
+        values.push(value);
+      }
+    }
+    return values.sort((a, b) => {
+      if (a === '' && b !== '') {
+        return -1;
+      }
+      if (b === '' && a !== '') {
+        return 1;
+      }
+      return compareMixedText(a, b);
+    });
+  }
+
+  protected matchingCount(key: string): number {
+    return this.filterSearch.trim() ? this.facetOptions(key).length : 0;
+  }
+
+  protected isFilterValueActive(key: string, value: string): boolean {
+    const raw = this.columnFilters()[key];
+    if (raw === undefined) {
+      return false;
+    }
+    return raw.split(MULTI_SEP).includes(value === '' ? BLANK : value);
+  }
+
+  protected facetLabel(value: string): string {
+    return value === '' ? '(Blanks)' : value;
+  }
+
+  protected toggleFilter(key: string, event: Event): void {
+    event.stopPropagation();
+    this.filterSearch = '';
+    if (this.openFilter === key) {
+      this.openFilter = null;
+      return;
+    }
+    this.placeFilterMenu(event);
+    this.openFilter = key;
+  }
+
+  protected keepFilterOpen(event: Event): void {
+    event.stopPropagation();
+  }
+
+  private placeFilterMenu(event: Event): void {
+    const trigger = event.currentTarget as HTMLElement;
+    const rect = trigger.getBoundingClientRect();
+    const host = trigger.closest('.workbook')?.getBoundingClientRect();
+    const width = 280;
+    const pad = 8;
+    const minLeft = (host?.left ?? pad) + pad;
+    const maxLeft = Math.max(minLeft, (host?.right ?? window.innerWidth) - width - pad);
+    const estimatedHeight = 320;
+    let top = rect.bottom + 8;
+    if (top + estimatedHeight > window.innerHeight - pad) {
+      top = Math.max(pad, rect.top - estimatedHeight - 8);
+    }
+    this.filterPos = {
+      top,
+      left: Math.min(Math.max(rect.left, minLeft), maxLeft),
+    };
+  }
+
+  protected sortBy(key: string, dir: 'asc' | 'desc'): void {
+    if (key !== NAME_KEY) {
+      return;
+    }
+    this.sort.set(key);
+    this.dir.set(dir);
+    this.openFilter = null;
+  }
+
+  protected applyColumnFilter(key: string, value: string | null): void {
+    this.columnFilters.update((filters) => {
+      const next = { ...filters };
+      if (value === null) {
+        delete next[key];
+      }
+      return next;
+    });
+  }
+
+  protected toggleColumnFilter(key: string, value: string): void {
+    const encoded = value === '' ? BLANK : value;
+    this.columnFilters.update((filters) => {
+      const next = { ...filters };
+      const current = next[key] ? next[key].split(MULTI_SEP) : [];
+      const selected = current.includes(encoded)
+        ? current.filter((item) => item !== encoded)
+        : [...current, encoded];
+      if (!selected.length) {
+        delete next[key];
+      } else {
+        next[key] = selected.join(MULTI_SEP);
+      }
+      return next;
+    });
+  }
+
+  protected selectMatching(key: string): void {
+    const values = this.facetOptions(key);
+    if (!values.length) {
+      return;
+    }
+    this.columnFilters.update((filters) => ({
+      ...filters,
+      [key]: values.map((value) => (value === '' ? BLANK : value)).join(MULTI_SEP),
+    }));
+  }
+
+  protected clearAll(): void {
+    this.columnFilters.set({});
+    this.sort.set('');
+    this.openFilter = null;
+  }
+
+  protected downloadSheet(): void {
+    const current = this.activeSheet();
+    if (this.sheetBusy() || !current?.code) {
+      return;
+    }
+    this.sheetBusy.set(true);
+    this.error.set('');
+    this.api
+      .exportFilteredPreview(CODE, {
+        as_on_date: this.asOnDate,
+        sheet: current.code,
+        filters: this.columnFilters(),
+      })
+      .subscribe({
+        next: (blob) => {
+          this.api.saveBlob(
+            blob,
+            excelFilename(`Abstract Summary - ${current.name}`, this.asOnDate),
+          );
+          this.sheetBusy.set(false);
+        },
+        error: (err) => {
+          this.sheetBusy.set(false);
+          this.error.set(err?.error?.error || 'Could not download this report.');
+        },
+      });
   }
 
   protected download(): void {

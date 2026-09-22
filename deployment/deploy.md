@@ -1,6 +1,12 @@
 # Deployment
 
-### ssh -i ~/.ssh/biharservers.pem -t biharservers@52.140.112.148
+### 
+> ssh -i ~/.ssh/biharservers.pem -t biharservers@52.140.112.148
+> cd bmsicl-software
+> sh local-cleaner.sh
+> change branch
+> sh build-bmsicl.sh
+
 
 Host nginx (80/443) terminates TLS and proxies:
 

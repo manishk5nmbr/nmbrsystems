@@ -1,0 +1,56 @@
+<a class="back" routerLink="/reports/configuration/software">← Software configuration</a>
+<app-page-header title="Presentation logo" />
+
+@if (loading()) {
+  <div class="panel gpms-card">
+    <app-spinner />
+  </div>
+} @else {
+  <section class="panel gpms-card">
+    <header class="head">
+      <div>
+        <h2 class="panel__title">Default PowerPoint logo</h2>
+        <p class="panel__lead">
+          This logo is applied automatically on the Presentations cover slide. Users can still browse a
+          different logo for one deck, or remove it and export without a logo.
+        </p>
+      </div>
+      <div class="head__actions">
+        @if (previewUrl() || settings()?.presentation_logo_set) {
+          <app-btn size="sm" [disabled]="saving() || !settings()?.can_edit" (click)="clear()">
+            Clear default
+          </app-btn>
+        }
+        <app-btn size="sm" [disabled]="saving() || !settings()?.can_edit || !hasPending()" (click)="save()">
+          Save logo
+        </app-btn>
+      </div>
+    </header>
+    @if (error()) {
+      <p class="rg-error">{{ error() }}</p>
+    }
+    @if (saved()) {
+      <p class="rg-ok">{{ saved() }}</p>
+    }
+    <div class="logo-card">
+      <label class="file-label">
+        Choose image
+        <input
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp"
+          [disabled]="saving() || !settings()?.can_edit"
+          (change)="onFileSelected($event)"
+        />
+      </label>
+      <small>PNG, JPG, GIF, or WebP · max 800 KB</small>
+      @if (previewUrl()) {
+        <img class="logo-preview" [src]="previewUrl()" [alt]="previewName() || 'Default logo'" />
+        @if (previewName()) {
+          <p class="logo-name">{{ previewName() }}</p>
+        }
+      } @else {
+        <p class="logo-empty">No default logo set. Presentations will start without a logo until one is chosen.</p>
+      }
+    </div>
+  </section>
+}

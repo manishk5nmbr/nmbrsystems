@@ -41,6 +41,36 @@ export class TeamService {
     return this.update(id, { is_active: isActive });
   }
 
+  accessCatalog() {
+    return this.http.get<{
+      modules: { key: string; name: string }[];
+      districts: { id: number; name: string }[];
+      users: TeamMember[];
+    }>(`${this.apiUrl.replace(/\/team$/, '')}/access/`, { withCredentials: true });
+  }
+
+  saveAccess(
+    id: number,
+    payload: {
+      district_ids: number[];
+      modules: string[];
+      can_view: boolean;
+      can_add: boolean;
+      can_edit: boolean;
+      can_delete: boolean;
+      edit_always: boolean;
+      edit_days: number | null;
+      delete_always: boolean;
+      delete_days: number | null;
+    },
+  ) {
+    return this.http.post<{ user: TeamMember }>(
+      `${this.apiUrl.replace(/\/team$/, '')}/access/${id}/`,
+      payload,
+      { withCredentials: true },
+    );
+  }
+
   remove(id: number): Observable<{ ok: boolean }> {
     return this.http.post<{ ok: boolean }>(
       `${this.apiUrl}/${id}/remove/`,

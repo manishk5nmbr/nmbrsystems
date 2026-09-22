@@ -11,13 +11,23 @@
         <path fill="currentColor" d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z" />
       </svg>
     </button>
-    <div class="navbar__brand">
-      <span class="navbar__title">{{ layout.brandTitle() }}</span>
-      <span class="navbar__sub">{{ layout.brandSub() }}</span>
-    </div>
+    <label class="navbar__scope">
+      <span class="navbar__scope-label">District</span>
+      <select
+        [ngModel]="scope.selectedId() ?? ''"
+        (ngModelChange)="onDistrictChange($event)"
+        aria-label="Allowed districts"
+      >
+        <option value="">All Districts</option>
+        @for (district of scope.districts(); track district.id) {
+          <option [value]="district.id">{{ district.name }}</option>
+        }
+      </select>
+    </label>
   </div>
 
   <div class="navbar__right">
+    <app-software-version />
     <app-user-menu />
   </div>
 </header>

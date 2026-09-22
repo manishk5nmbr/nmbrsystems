@@ -1,0 +1,71 @@
+<a class="back" routerLink="/reports/configuration/software">← Software configuration</a>
+<app-page-header title="File uploads" />
+
+@if (loading()) {
+  <div class="panel gpms-card">
+    <app-spinner />
+  </div>
+} @else {
+  <section class="panel gpms-card">
+    <header class="head">
+      <div>
+        <h2 class="panel__title">Allowed types and sizes</h2>
+        <p class="panel__lead">
+          File types are fixed. Super Users can change the maximum size. Uploads are checked against
+          both.
+        </p>
+      </div>
+      <app-btn size="sm" [disabled]="saving() || !settings()?.can_edit" (click)="save()">
+        Save settings
+      </app-btn>
+    </header>
+    @if (error()) {
+      <p class="rg-error">{{ error() }}</p>
+    }
+    @if (saved()) {
+      <p class="rg-ok">{{ saved() }}</p>
+    }
+    <form class="limits" (submit)="save(); $event.preventDefault()">
+      <fieldset class="limit-card">
+        <legend>Image</legend>
+        <label>
+          Allowed type
+          <input type="text" [value]="imageTypeLabel()" readonly tabindex="-1" />
+        </label>
+        <label>
+          Maximum size (MB)
+          <input
+            type="number"
+            name="maxImageMb"
+            [min]="minMb()"
+            [max]="maxMb()"
+            step="1"
+            [(ngModel)]="maxImageMb"
+            [disabled]="saving() || !settings()?.can_edit"
+          />
+        </label>
+        <small>Photos only. Allowed range {{ minMb() }}–{{ maxMb() }} MB.</small>
+      </fieldset>
+      <fieldset class="limit-card">
+        <legend>Document</legend>
+        <label>
+          Allowed type
+          <input type="text" [value]="documentTypeLabel()" readonly tabindex="-1" />
+        </label>
+        <label>
+          Maximum size (MB)
+          <input
+            type="number"
+            name="maxPdfMb"
+            [min]="minMb()"
+            [max]="maxMb()"
+            step="1"
+            [(ngModel)]="maxPdfMb"
+            [disabled]="saving() || !settings()?.can_edit"
+          />
+        </label>
+        <small>PDF attachments only. Allowed range {{ minMb() }}–{{ maxMb() }} MB.</small>
+      </fieldset>
+    </form>
+  </section>
+}

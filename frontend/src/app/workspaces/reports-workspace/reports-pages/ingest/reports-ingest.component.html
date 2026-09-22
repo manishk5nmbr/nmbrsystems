@@ -48,9 +48,9 @@
             {{ templateBusy() ? 'Preparing sample…' : 'Download sample Excel' }}
           </app-btn>
           <span class="form__hint">
-            Headers match the project metadata form. Replace the example row before importing. After
-            parse, use Column mapping to review or change how Excel headers map to fields. LoA files
-            are attached in the form, not in Excel.
+            Headers match Total Projects / All Projects. Replace the example row before importing.
+            After parse, use Column mapping to review or change how Excel headers map to fields.
+            LoA files are attached in the form, not in Excel.
           </span>
         </div>
         <div class="form__field form__field--wide">
@@ -190,7 +190,7 @@
           }
           @if (current.status !== 'APPLIED' && current.status !== 'REJECTED') {
             · Issues are kept for review. Apply writes every parsed row, and missing
-            districts, schemes, blocks, Vidhan Sabhas, and agencies are created from the file.
+            districts, schemes, blocks, sub divisions, panchayats, Vidhan Sabhas, and agencies are created from the file.
           }
         </p>
         @if (mapping() && current.status !== 'APPLIED' && current.status !== 'REJECTED') {
@@ -224,8 +224,9 @@
                     Some headers could belong to more than one field — especially comments, amounts,
                     and dates. Confirm where they go, then use this mapping before Apply.
                   } @else {
-                    All Excel headers are listed below. Maps to options are grouped under Project,
-                    Project report, Financial report, and Financial forecast.
+                    All Excel headers are listed below. Maps to options are grouped under the
+                    lifecycle tables (Project master, Administrative approval, Tender detail,
+                    Project agreement, progress, bills, issues, and Financial projection).
                   }
                 </p>
                 @if (!mappingRows().length) {
@@ -409,6 +410,9 @@
       <div class="panel__head">
         <h2 class="panel__title">Previous imports</h2>
       </div>
+      @if (historyError()) {
+        <p class="rg-error">{{ historyError() }}</p>
+      }
       @if (historyLoading() && !history().length) {
         <div class="panel__loading">
           <app-spinner />
@@ -424,6 +428,7 @@
               <tr>
                 <th>When</th>
                 <th>File</th>
+                <th class="col-center">Download</th>
                 <th>As-on</th>
                 <th>Status</th>
                 <th>Rows</th>
@@ -436,6 +441,26 @@
                 <tr [class.is-active]="batch()?.id === item.id" (click)="openBatch(item)">
                   <td>{{ formatWhen(item.created_date) }}</td>
                   <td>{{ item.source_filename || 'Batch ' + item.id }}</td>
+                  <td class="col-center">
+                    @if (item.upload_url) {
+                      <button
+                        type="button"
+                        class="file-link"
+                        title="Download {{ item.source_filename || 'file' }}"
+                        [attr.aria-label]="'Download ' + (item.source_filename || 'file')"
+                        (click)="downloadBatchFile(item, $event)"
+                      >
+                        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                          <path
+                            fill="currentColor"
+                            d="M5 20h14v-2H5v2zm7-3 5-5h-3V4h-4v8H7l5 5z"
+                          />
+                        </svg>
+                      </button>
+                    } @else {
+                      —
+                    }
+                  </td>
                   <td>{{ item.as_on_date }}</td>
                   <td>
                     <span class="badge" [attr.data-status]="item.status">{{
@@ -646,37 +671,16 @@
     <h2 class="panel__title">Clear all current data</h2>
     <p>
       Removes {{ projectCount() }} project{{ projectCount() === 1 ? '' : 's' }} from Project metadata,
-      generated R1–R13 files, and unused master-field records (agencies, blocks, Vidhan Sabhas, schemes,
+      generated R1–R13 files, and unused master-field records (agencies, blocks, sub divisions, panchayats, Vidhan Sabhas, schemes,
       facility types, and extra districts). Official districts, import history, and activity are kept.
       This cannot be undone.
     </p>
     @if (!isAdmin) {
       <p class="form__hint">Only admins can clear the register.</p>
-    } @else if (!confirmOpen()) {
+    } @else {
       <div class="panel__actions">
         <app-btn variant="secondary" [disabled]="busy() || clearing()" (click)="openClear()">
           Clear register
-        </app-btn>
-      </div>
-    } @else {
-      <label class="confirm-field">
-        Type <strong>DELETE</strong> to confirm
-        <input
-          type="text"
-          name="confirm"
-          [(ngModel)]="confirmText"
-          autocomplete="off"
-          [disabled]="clearing()"
-        />
-      </label>
-      <div class="panel__actions">
-        <app-btn variant="ghost" (click)="cancelClear()" [disabled]="clearing()">Cancel</app-btn>
-        <app-btn
-          (click)="clearRegister()"
-          [loading]="clearing()"
-          [disabled]="clearing() || confirmText.trim().toUpperCase() !== 'DELETE'"
-        >
-          {{ clearing() ? 'Clearing…' : 'Remove all current data' }}
         </app-btn>
       </div>
     }

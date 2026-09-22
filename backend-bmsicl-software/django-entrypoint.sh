@@ -16,6 +16,10 @@ python3 manage.py collectstatic --noinput
 
 echo "Applying database migrations"
 python3 manage.py migrate
+# if ! python3 manage.py migrate; then
+#   echo "ERROR: migrate failed — refusing to start API"
+#   exit 1
+# fi
 
 echo "Calling createadmin to create admin user if not present."
 python3 manage.py createadmin

@@ -1,7 +1,18 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, inject, input, output, signal } from '@angular/core';
+import { Component, inject, input, output, signal, NgZone } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
+import { Btn } from '../../../../shared/components/btn/btn';
+import { UploadHint } from '../../../../shared/components/upload-hint/upload-hint';
+import { pickMapLocation } from '../../../../shared/components/photo-capture/map-picker';
+import {
+  googleMapsUrl,
+  isGeneratedMapsUrl,
+  openGoogleMapDialog,
+  parseMapCoords,
+} from '../../../../shared/components/photo-capture/photo-location';
+import { FileLimitsService } from '../../reports-services/file-limits.service';
+import { ProtectedFileService } from '../../../../shared/components/protected-file/protected-file.service';
 import { NameRow, OfficialGeo, OfficialGeoPlace, ReportsApiService } from '../../reports-services/reports-api.service';
 
 function foldGeo(value: string): string {
@@ -63,6 +74,7 @@ export interface FormFieldRef {
 export interface FormCluster {
   title: string;
   hint?: string;
+  lifecycleModule?: string;
   rows: FormFieldRef[][];
 }
 
@@ -70,11 +82,13 @@ export interface FormSection {
   id: string;
   title: string;
   hint?: string;
+  lifecycleModule?: string;
   rows?: FormFieldRef[][];
   clusters?: FormCluster[];
 }
 
 const DATE_KEYS = new Set([
+  'project_letter_date',
   'aa_amount_revision_date',
   'nit_publish_date',
   'tec_completed',
@@ -100,8 +114,16 @@ const TEXTAREA_KEYS = new Set([
   'remarks',
 ]);
 const REQUIRED_KEYS = new Set(['district', 'project_name', 'revised_aa_comments']);
-const MASTER_KEYS = new Set(['district', 'constituency', 'block', 'fund', 'agency']);
-const DISTRICT_SCOPED_KEYS = new Set(['constituency', 'block']);
+const MASTER_KEYS = new Set([
+  'district',
+  'constituency',
+  'subdivision',
+  'block',
+  'panchayat',
+  'fund',
+  'agency',
+]);
+const DISTRICT_SCOPED_KEYS = new Set(['constituency', 'subdivision', 'block', 'panchayat']);
 
 export const FORM_SECTIONS: FormSection[] = [
   {
@@ -114,8 +136,22 @@ export const FORM_SECTIONS: FormSection[] = [
         { key: 'constituency', label: 'Vidhan Sabha' },
       ],
       [
+        { key: 'subdivision', label: 'Sub Division' },
         { key: 'block', label: 'Block' },
+      ],
+      [
+        { key: 'panchayat', label: 'Panchayat' },
+        { key: 'ward_no', label: 'Ward No.' },
+      ],
+      [
         { key: 'location', label: 'Location' },
+      ],
+      [
+        { key: 'gps_location', label: 'GPS Location' },
+      ],
+      [
+        { key: 'latitude', label: 'Latitude' },
+        { key: 'longitude', label: 'Longitude' },
       ],
     ],
   },
@@ -136,7 +172,8 @@ export const FORM_SECTIONS: FormSection[] = [
   {
     id: 'aa',
     title: 'Administrative approval',
-    hint: 'Sanctioned amount, then revision if any',
+    hint: 'Read-only here. Use Update to change the matching record.',
+    lifecycleModule: 'administrative-approvals',
     rows: [
       [{ key: 'aa_amount', label: 'A.A. amount (Cr)' }],
       [{ key: 'aa_amount_comments', label: 'Comments' }],
@@ -144,7 +181,8 @@ export const FORM_SECTIONS: FormSection[] = [
     clusters: [
       {
         title: 'Revised A.A.',
-        hint: 'Fill amount, date and comments together',
+        hint: 'Updated from Administrative Revision',
+        lifecycleModule: 'administrative-revisions',
         rows: [
           [
             { key: 'revised_aa_amount', label: 'Amount (Cr)' },
@@ -158,7 +196,8 @@ export const FORM_SECTIONS: FormSection[] = [
   {
     id: 'tender',
     title: 'Tender',
-    hint: 'NIT → TEC → financial bid → LoA',
+    hint: 'Read-only here. Use Update to change Tender Details.',
+    lifecycleModule: 'tender-details',
     clusters: [
       {
         title: 'NIT',
@@ -202,7 +241,8 @@ export const FORM_SECTIONS: FormSection[] = [
   {
     id: 'agreement',
     title: 'Agreement',
-    hint: 'Agency, amounts and dates',
+    hint: 'Read-only here. Use Update to change Tender Details.',
+    lifecycleModule: 'tender-details',
     rows: [
       [{ key: 'agency', label: 'Name of agency' }],
       [{ key: 'agency_notes', label: 'Notes' }],
@@ -220,29 +260,154 @@ export const FORM_SECTIONS: FormSection[] = [
   {
     id: 'execution',
     title: 'Execution',
-    hint: 'Start, duration and completion',
+    hint: 'Read-only here. Use Update to change the matching record.',
+    lifecycleModule: 'tender-details',
     rows: [
       [{ key: 'start_date', label: 'Date of start' }],
       [
         { key: 'duration_tentative', label: 'Tentative duration (months)' },
         { key: 'duration_actual', label: 'Actual duration (months)' },
       ],
-      [
-        { key: 'completion_date', label: 'Date of completion' },
-        { key: 'expected_completion', label: 'Expected completion' },
-      ],
+      [{ key: 'completion_date', label: 'Date of completion' }],
       [{ key: 'current_status', label: 'Current status' }],
       [{ key: 'remarks', label: 'Remarks' }],
+    ],
+    clusters: [
+      {
+        title: 'Expected completion',
+        hint: 'Updated from Supplementary Details',
+        lifecycleModule: 'supplementary-details',
+        rows: [[{ key: 'expected_completion', label: 'Expected completion' }]],
+      },
+    ],
+  },
+];
+
+const LINKED_SECTION_IDS = new Set(['aa', 'tender', 'agreement', 'execution']);
+const LINKED_FIELD_KEYS = new Set(
+  FORM_SECTIONS.filter((section) => LINKED_SECTION_IDS.has(section.id)).flatMap((section) => [
+    ...(section.rows || []).flatMap((row) => row.map((field) => field.key)),
+    ...(section.clusters || []).flatMap((cluster) =>
+      cluster.rows.flatMap((row) => row.map((field) => field.key)),
+    ),
+  ]),
+);
+
+const STATUS_OPTIONS = [
+  { value: 'NOT_STARTED', label: 'Not started' },
+  { value: 'IN_TENDER', label: 'In tender' },
+  { value: 'TENDER_FINALISED', label: 'Tender finalised' },
+  { value: 'LOA_ISSUED', label: 'LOA issued' },
+  { value: 'IN_PROGRESS', label: 'In progress' },
+  { value: 'COMPLETED', label: 'Completed' },
+  { value: 'HANDED_OVER', label: 'Handed over' },
+  { value: 'TO_BE_DROPPED', label: 'To be dropped' },
+  { value: 'DROPPED', label: 'Dropped' },
+  { value: 'ON_HOLD', label: 'On hold' },
+  { value: 'LAND_ISSUE', label: 'Land Issue' },
+];
+
+const IDENTITY_SECTIONS: FormSection[] = [
+  {
+    id: 'project',
+    title: 'Project',
+    rows: [
+      [
+        { key: 'fund', label: 'Source of fund' },
+        { key: 'project_group_name', label: 'Project group' },
+      ],
+      [{ key: 'project_name', label: 'Name of project' }],
+      [
+        { key: 'project_letter_num', label: 'Project letter no.' },
+        { key: 'project_letter_date', label: 'Project letter date' },
+      ],
+      [{ key: 'status', label: 'Status' }],
+      [{ key: 'description', label: 'Description' }],
+    ],
+  },
+  {
+    id: 'place',
+    title: 'Location',
+    rows: [
+      [
+        { key: 'district', label: 'District' },
+        { key: 'constituency', label: 'Vidhan Sabha' },
+      ],
+      [
+        { key: 'subdivision', label: 'Sub Division' },
+        { key: 'block', label: 'Block' },
+      ],
+      [
+        { key: 'panchayat', label: 'Panchayat' },
+        { key: 'ward_no', label: 'Ward No.' },
+      ],
+      [{ key: 'location', label: 'Location' }],
+      [{ key: 'gps_location', label: 'GPS Location' }],
+      [
+        { key: 'latitude', label: 'Latitude' },
+        { key: 'longitude', label: 'Longitude' },
+      ],
     ],
   },
 ];
 
 @Component({
   selector: 'app-project-metadata-fields',
-  imports: [FormsModule, NgTemplateOutlet],
+  imports: [FormsModule, NgTemplateOutlet, Btn, UploadHint],
+  host: {
+    '[class.identity-only]': 'identityOnly()',
+  },
   styles: `
     :host {
       display: block;
+    }
+
+    :host.identity-only {
+      fieldset {
+        margin: 0 0 0.9rem;
+        padding: 0.7rem 0.8rem 0.85rem;
+        border: 1px solid #e6eaf0;
+        border-radius: 10px;
+      }
+
+      fieldset:last-child {
+        margin-bottom: 0;
+      }
+
+      legend {
+        padding: 0 0.3rem;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #1f4e79;
+      }
+
+      .meta-row {
+        gap: 0.65rem 0.85rem;
+        margin-bottom: 0.65rem;
+      }
+
+      label {
+        gap: 0.25rem;
+        font-size: 0.72rem;
+        color: #475467;
+      }
+
+      input,
+      select,
+      textarea {
+        padding: 0.4rem 0.5rem;
+        border: 1px solid #d5dbe6;
+        border-radius: 8px;
+        font-size: 0.85rem;
+        font-weight: 400;
+        color: #111827;
+      }
+
+      textarea {
+        min-height: 4.2rem;
+      }
     }
 
     .meta-section {
@@ -254,12 +419,26 @@ export const FORM_SECTIONS: FormSection[] = [
       overflow: hidden;
     }
 
+    .meta-section__head,
+    .meta-cluster__head {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.45rem;
+    }
+
+    .meta-section__head app-btn,
+    .meta-cluster__head app-btn {
+      flex: 0 0 auto;
+      margin: 0.55rem 0.7rem 0 0;
+    }
+
     .meta-section__toggle {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
       gap: 0.75rem;
-      width: 100%;
+      flex: 1;
+      width: auto;
       margin: 0;
       padding: 0.8rem 0.9rem;
       border: 0;
@@ -341,7 +520,8 @@ export const FORM_SECTIONS: FormSection[] = [
       align-items: flex-start;
       justify-content: space-between;
       gap: 0.75rem;
-      width: 100%;
+      flex: 1;
+      width: auto;
       margin: 0;
       padding: 0.65rem 0.75rem;
       border: 0;
@@ -405,7 +585,9 @@ export const FORM_SECTIONS: FormSection[] = [
       cursor: pointer;
     }
 
-    select:disabled {
+    input:disabled,
+    select:disabled,
+    textarea:disabled {
       cursor: not-allowed;
       background: #f4f5f8;
       color: var(--gpms-text-muted);
@@ -438,12 +620,74 @@ export const FORM_SECTIONS: FormSection[] = [
       color: var(--gpms-primary);
     }
 
+    .file-error {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #b42318;
+    }
+
     .file-link {
+      padding: 0;
+      border: 0;
+      background: none;
+      font: inherit;
+      cursor: pointer;
       text-decoration: none;
     }
 
     .file-link:hover {
       text-decoration: underline;
+    }
+
+    .gps-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .gps-row input {
+      flex: 1 1 12rem;
+      min-width: 0;
+    }
+
+    .gps-row input[readonly] {
+      background: #f7f8fc;
+      color: #334155;
+      cursor: default;
+    }
+
+    .gps-pin,
+    .gps-pick {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.3rem;
+      border: 1px solid #d5dbe6;
+      border-radius: 8px;
+      background: #fff;
+      color: #1d4f91;
+      cursor: pointer;
+    }
+
+    .gps-pin {
+      width: 2.15rem;
+      height: 2.15rem;
+      padding: 0;
+    }
+
+    .gps-pick {
+      height: 2.15rem;
+      padding: 0 0.7rem;
+      font: inherit;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+
+    .gps-pin:hover,
+    .gps-pick:hover {
+      background: #f3f6fb;
     }
 
     .ghost {
@@ -458,24 +702,39 @@ export const FORM_SECTIONS: FormSection[] = [
     }
   `,
   template: `
+    @if (identityOnly()) {
+      @for (section of sections; track section.id) {
+        <fieldset>
+          <legend>{{ section.title }}</legend>
+          @for (row of section.rows || []; track $index) {
+            <ng-container *ngTemplateOutlet="rowTpl; context: { row: row }" />
+          }
+        </fieldset>
+      }
+    } @else {
     @for (section of sections; track section.id) {
       <section class="meta-section" [class.meta-section--open]="isOpen(section.id)">
-        <button
-          type="button"
-          class="meta-section__toggle"
-          [attr.aria-expanded]="isOpen(section.id)"
-          (click)="toggle(section.id)"
-        >
-          <span class="meta-section__copy">
-            <h3>{{ section.title }}</h3>
-            @if (section.hint) {
-              <p>{{ section.hint }}</p>
-            }
-          </span>
-          <svg class="meta-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-            <path fill="currentColor" d="M3 2.2 9 6 3 9.8V2.2Z" />
-          </svg>
-        </button>
+        <div class="meta-section__head">
+          <button
+            type="button"
+            class="meta-section__toggle"
+            [attr.aria-expanded]="isOpen(section.id)"
+            (click)="toggle(section.id)"
+          >
+            <span class="meta-section__copy">
+              <h3>{{ section.title }}</h3>
+              @if (section.hint) {
+                <p>{{ section.hint }}</p>
+              }
+            </span>
+            <svg class="meta-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+              <path fill="currentColor" d="M3 2.2 9 6 3 9.8V2.2Z" />
+            </svg>
+          </button>
+          @if (showUpdate(section.lifecycleModule)) {
+            <app-btn size="sm" (click)="openLinked(section.lifecycleModule!)">Update</app-btn>
+          }
+        </div>
         @if (isOpen(section.id)) {
           <div class="meta-section__body">
             @for (row of section.rows || []; track $index) {
@@ -486,28 +745,33 @@ export const FORM_SECTIONS: FormSection[] = [
                 class="meta-cluster"
                 [class.meta-cluster--open]="isOpen(section.id + ':' + cluster.title)"
               >
-                <button
-                  type="button"
-                  class="meta-cluster__toggle"
-                  [attr.aria-expanded]="isOpen(section.id + ':' + cluster.title)"
-                  (click)="toggle(section.id + ':' + cluster.title)"
-                >
-                  <span class="meta-cluster__copy">
-                    <h4>{{ cluster.title }}</h4>
-                    @if (cluster.hint) {
-                      <p>{{ cluster.hint }}</p>
-                    }
-                  </span>
-                  <svg
-                    class="meta-chevron"
-                    viewBox="0 0 12 12"
-                    width="11"
-                    height="11"
-                    aria-hidden="true"
+                <div class="meta-cluster__head">
+                  <button
+                    type="button"
+                    class="meta-cluster__toggle"
+                    [attr.aria-expanded]="isOpen(section.id + ':' + cluster.title)"
+                    (click)="toggle(section.id + ':' + cluster.title)"
                   >
-                    <path fill="currentColor" d="M3 2.2 9 6 3 9.8V2.2Z" />
-                  </svg>
-                </button>
+                    <span class="meta-cluster__copy">
+                      <h4>{{ cluster.title }}</h4>
+                      @if (cluster.hint) {
+                        <p>{{ cluster.hint }}</p>
+                      }
+                    </span>
+                    <svg
+                      class="meta-chevron"
+                      viewBox="0 0 12 12"
+                      width="11"
+                      height="11"
+                      aria-hidden="true"
+                    >
+                      <path fill="currentColor" d="M3 2.2 9 6 3 9.8V2.2Z" />
+                    </svg>
+                  </button>
+                  @if (showUpdate(cluster.lifecycleModule)) {
+                    <app-btn size="sm" (click)="openLinked(cluster.lifecycleModule!)">Update</app-btn>
+                  }
+                </div>
                 @if (isOpen(section.id + ':' + cluster.title)) {
                   <div class="meta-cluster__body">
                     @for (row of cluster.rows; track $index) {
@@ -521,6 +785,7 @@ export const FORM_SECTIONS: FormSection[] = [
         }
       </section>
     }
+    }
 
     <ng-template #rowTpl let-row="row">
       <div class="meta-row" [class.meta-row--2]="row.length > 1">
@@ -531,7 +796,7 @@ export const FORM_SECTIONS: FormSection[] = [
               <select
                 [(ngModel)]="draft()[field.key]"
                 [name]="prefix() + field.key"
-                [disabled]="disabled() || masterLocked(field.key)"
+                [disabled]="fieldDisabled(field.key) || masterLocked(field.key)"
               >
                 <option value="">{{ masterPlaceholder(field.key) }}</option>
                 @if (orphanMasterValue(field.key); as orphan) {
@@ -546,24 +811,44 @@ export const FORM_SECTIONS: FormSection[] = [
               @if (geoNote(field.key); as note) {
                 <span class="master-hint">{{ note }}</span>
               }
+            } @else if (isStatus(field.key)) {
+              <select
+                [(ngModel)]="draft()[field.key]"
+                [name]="prefix() + field.key"
+                [disabled]="fieldDisabled(field.key)"
+              >
+                <option value="">Select status…</option>
+                @for (item of statusOptions; track item.value) {
+                  <option [value]="item.value">{{ item.label }}</option>
+                }
+              </select>
             } @else if (isFile(field.key)) {
               <div class="file-row">
                 @if (!loaRemoved() && !pendingFileName() && loaFileUrl()) {
-                  <a class="file-link" [href]="loaFileUrl()" target="_blank" rel="noopener">{{
-                    loaFileName() || 'Open file'
-                  }}</a>
-                  @if (!disabled()) {
+                  <button
+                    type="button"
+                    class="file-link"
+                    (click)="files.open(loaFileUrl(), loaFileName() || 'Open file', $event)"
+                  >
+                    {{ loaFileName() || 'Open file' }}
+                  </button>
+                  @if (!fieldDisabled(field.key)) {
                     <button type="button" class="ghost" (click)="loaRemove.emit()">Remove</button>
                   }
                 }
                 <input
                   type="file"
                   [name]="prefix() + field.key"
-                  [disabled]="disabled()"
+                  [accept]="fileLimits.documentAccept()"
+                  [disabled]="fieldDisabled(field.key)"
                   (change)="onFile($event)"
                 />
+                <app-upload-hint [text]="fileLimits.documentHint()" />
                 @if (pendingFileName()) {
                   <span class="file-name">{{ pendingFileName() }}</span>
+                }
+                @if (fileError()) {
+                  <span class="file-error">{{ fileError() }}</span>
                 }
               </div>
             } @else if (isNote(field.key)) {
@@ -572,27 +857,62 @@ export const FORM_SECTIONS: FormSection[] = [
                 [name]="prefix() + field.key"
                 [attr.list]="prefix() + 'loa-note'"
                 placeholder="Yes / No / comments"
-                [disabled]="disabled()"
+                [disabled]="fieldDisabled(field.key)"
               />
             } @else if (isDate(field.key)) {
               <input
                 type="date"
                 [(ngModel)]="draft()[field.key]"
                 [name]="prefix() + field.key"
-                [disabled]="disabled()"
+                [disabled]="fieldDisabled(field.key)"
               />
             } @else if (isTextarea(field.key)) {
               <textarea
                 rows="3"
                 [(ngModel)]="draft()[field.key]"
                 [name]="prefix() + field.key"
-                [disabled]="disabled()"
+                [disabled]="fieldDisabled(field.key)"
               ></textarea>
+            } @else if (field.key === 'gps_location') {
+              <div class="gps-row">
+                <input
+                  [(ngModel)]="draft()[field.key]"
+                  [name]="prefix() + field.key"
+                  placeholder="Google Maps URL"
+                  readonly
+                  [disabled]="fieldDisabled(field.key)"
+                />
+                @if (hasGpsLocation()) {
+                  <button
+                    type="button"
+                    class="gps-pin"
+                    title="View on Google Maps"
+                    (click)="viewGpsMap()"
+                  >
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                      <path
+                        fill="currentColor"
+                        d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"
+                      />
+                    </svg>
+                  </button>
+                }
+                @if (!fieldDisabled(field.key)) {
+                  <button type="button" class="gps-pick" (click)="pickFromMap()">Pick on map</button>
+                }
+              </div>
+            } @else if (field.key === 'latitude' || field.key === 'longitude') {
+              <input
+                [(ngModel)]="draft()[field.key]"
+                [name]="prefix() + field.key"
+                [disabled]="fieldDisabled(field.key)"
+                (ngModelChange)="onCoordChange(field.key, $event)"
+              />
             } @else {
               <input
                 [(ngModel)]="draft()[field.key]"
                 [name]="prefix() + field.key"
-                [disabled]="disabled()"
+                [disabled]="fieldDisabled(field.key)"
               />
             }
           </label>
@@ -607,8 +927,12 @@ export const FORM_SECTIONS: FormSection[] = [
 })
 export class ProjectMetadataFields {
   private readonly api = inject(ReportsApiService);
+  private readonly zone = inject(NgZone);
+  protected readonly fileLimits = inject(FileLimitsService);
+  protected readonly files = inject(ProtectedFileService);
 
   readonly mode = input<'create' | 'edit'>('edit');
+  readonly identityOnly = input(false);
   readonly draft = input.required<Record<string, string>>();
   readonly districts = input<{ name: string; count: number }[]>([]);
   readonly disabled = input(false);
@@ -619,12 +943,19 @@ export class ProjectMetadataFields {
   readonly loaRemoved = input(false);
   readonly loaFile = output<File | null>();
   readonly loaRemove = output<void>();
+  readonly openModule = output<string>();
+  protected readonly fileError = signal('');
 
-  protected readonly sections = FORM_SECTIONS;
+  protected get sections(): FormSection[] {
+    return this.identityOnly() ? IDENTITY_SECTIONS : FORM_SECTIONS;
+  }
+  protected readonly statusOptions = STATUS_OPTIONS;
   private readonly openIds = signal(new Set(this.defaultOpenIds()));
   private readonly masterDistricts = signal<NameRow[]>([]);
   private readonly masterConstituencies = signal<NameRow[]>([]);
   private readonly masterBlocks = signal<NameRow[]>([]);
+  private readonly masterSubdivisions = signal<NameRow[]>([]);
+  private readonly masterPanchayats = signal<NameRow[]>([]);
   private readonly masterSchemes = signal<NameRow[]>([]);
   private readonly masterAgencies = signal<NameRow[]>([]);
   private readonly officialGeo = signal<OfficialGeo | null>(null);
@@ -634,6 +965,8 @@ export class ProjectMetadataFields {
       districts: this.api.nameRows('districts'),
       constituencies: this.api.nameRows('constituencies'),
       blocks: this.api.nameRows('blocks'),
+      subdivisions: this.api.nameRows('subdivisions'),
+      panchayats: this.api.nameRows('panchayats'),
       schemes: this.api.nameRows('schemes'),
       agencies: this.api.nameRows('agencies'),
       geo: this.api.officialGeo(),
@@ -642,11 +975,35 @@ export class ProjectMetadataFields {
         this.masterDistricts.set(res.districts.items || []);
         this.masterConstituencies.set(res.constituencies.items || []);
         this.masterBlocks.set(res.blocks.items || []);
+        this.masterSubdivisions.set(res.subdivisions.items || []);
+        this.masterPanchayats.set(res.panchayats.items || []);
         this.masterSchemes.set(res.schemes.items || []);
         this.masterAgencies.set(res.agencies.items || []);
         this.officialGeo.set(res.geo);
       },
     });
+  }
+
+  protected showUpdate(kind?: string): boolean {
+    return this.mode() === 'edit' && !this.identityOnly() && !!kind;
+  }
+
+  protected openLinked(kind: string): void {
+    this.openModule.emit(kind);
+  }
+
+  protected fieldDisabled(key: string): boolean {
+    if (this.disabled()) {
+      return true;
+    }
+    if (this.identityOnly()) {
+      return false;
+    }
+    return this.mode() === 'edit' && LINKED_FIELD_KEYS.has(key);
+  }
+
+  protected isStatus(key: string): boolean {
+    return key === 'status';
   }
 
   protected isOpen(id: string): boolean {
@@ -699,6 +1056,63 @@ export class ProjectMetadataFields {
     return NOTE_KEYS.has(key);
   }
 
+  protected hasGpsLocation(): boolean {
+    const draft = this.draft();
+    const lat = (draft['latitude'] || '').trim();
+    const lng = (draft['longitude'] || '').trim();
+    return !!(draft['gps_location'] || '').trim() || !!(lat && lng);
+  }
+
+  protected onCoordChange(key: string, value: string): void {
+    this.draft()[key] = value;
+    this.syncGpsUrl();
+  }
+
+  protected async pickFromMap(): Promise<void> {
+    const draft = this.draft();
+    const picked = await pickMapLocation({
+      latitude: draft['latitude'],
+      longitude: draft['longitude'],
+    });
+    if (!picked) {
+      return;
+    }
+    this.zone.run(() => this.applyCoords(picked.latitude, picked.longitude, picked.mapUrl));
+  }
+
+  protected viewGpsMap(): void {
+    const draft = this.draft();
+    const lat = (draft['latitude'] || '').trim();
+    const lng = (draft['longitude'] || '').trim();
+    if (lat && lng) {
+      openGoogleMapDialog(lat, lng, draft['location'] || '');
+      return;
+    }
+    const parsed = parseMapCoords(draft['gps_location'] || '');
+    if (parsed) {
+      openGoogleMapDialog(parsed.latitude, parsed.longitude, draft['location'] || '');
+    }
+  }
+
+  private applyCoords(latitude: string, longitude: string, mapUrl = ''): void {
+    this.draft()['latitude'] = latitude;
+    this.draft()['longitude'] = longitude;
+    this.draft()['gps_location'] = mapUrl || googleMapsUrl(latitude, longitude);
+  }
+
+  private syncGpsUrl(): void {
+    const lat = (this.draft()['latitude'] || '').trim();
+    const lng = (this.draft()['longitude'] || '').trim();
+    if (!lat || !lng) {
+      return;
+    }
+    const current = (this.draft()['gps_location'] || '').trim();
+    if (current && !isGeneratedMapsUrl(current)) {
+      return;
+    }
+    this.draft()['gps_location'] = googleMapsUrl(lat, lng);
+  }
+
   protected isMaster(key: string): boolean {
     return MASTER_KEYS.has(key);
   }
@@ -717,8 +1131,14 @@ export class ProjectMetadataFields {
     if (key === 'constituency') {
       return 'Select Vidhan Sabha…';
     }
+    if (key === 'subdivision') {
+      return 'Select sub division…';
+    }
     if (key === 'block') {
       return 'Select block…';
+    }
+    if (key === 'panchayat') {
+      return 'Select panchayat…';
     }
     if (key === 'fund') {
       return 'Select source of fund…';
@@ -744,8 +1164,14 @@ export class ProjectMetadataFields {
     if (key === 'constituency') {
       return this.inSelectedDistrict(this.masterConstituencies());
     }
+    if (key === 'subdivision') {
+      return this.inSelectedDistrict(this.masterSubdivisions());
+    }
     if (key === 'block') {
       return this.inSelectedDistrict(this.masterBlocks());
+    }
+    if (key === 'panchayat') {
+      return this.inSelectedDistrict(this.masterPanchayats());
     }
     if (key === 'fund') {
       return this.masterSchemes();
@@ -808,7 +1234,16 @@ export class ProjectMetadataFields {
 
   protected onFile(event: Event): void {
     const input = event.target as HTMLInputElement;
-    this.loaFile.emit(input.files?.[0] ?? null);
+    const file = input.files?.[0] ?? null;
+    const tooLarge = this.fileLimits.errorFor(file, 'document');
+    if (tooLarge) {
+      this.fileError.set(tooLarge);
+      input.value = '';
+      this.loaFile.emit(null);
+      return;
+    }
+    this.fileError.set('');
+    this.loaFile.emit(file);
   }
 
   private selectedDistrict(): string {

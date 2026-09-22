@@ -217,15 +217,15 @@ import {
           Financial forecasts
         } @else {
           Financial forecasts — expenditure and fund requirement
-          @if (canEdit && !isAdmin) {
-            · engineers can only add or edit forecasts for this month
+          @if ((canAddReports || canEdit || canDeleteReports) && !isAdmin) {
+            · add is this month; you can edit or delete only your own records within the access window
           }
         }
       </p>
       @if (error()) {
         <p class="error">{{ error() }}</p>
       }
-      @if (canEdit && adding()) {
+      @if (canAddReports && adding()) {
         <form class="composer" (submit)="$event.preventDefault(); saveNew()">
           <div class="grid">
             <label>
@@ -287,7 +287,7 @@ import {
                 <th>Remarks</th>
                 <th>Updated</th>
                 <th>By</th>
-                @if (canEdit) {
+                @if (canEdit || canDeleteReports) {
                   <th></th>
                 }
               </tr>
@@ -341,16 +341,18 @@ import {
                     <td class="wrap">{{ row.remarks || '—' }}</td>
                     <td>{{ row.updated_date || '—' }}</td>
                     <td>{{ row.created_by || '—' }}</td>
-                    @if (canEdit) {
+                    @if (canEdit || canDeleteReports) {
                       <td>
-                        @if (canEditRow(row)) {
-                          <div class="row-tools">
+                        <div class="row-tools">
+                          @if (canEditRow(row)) {
                             <button type="button" class="ghost" (click)="startEdit(row)">Edit</button>
+                          }
+                          @if (canDeleteRow(row)) {
                             <button type="button" class="ghost ghost--danger" (click)="remove(row)">
                               Delete
                             </button>
-                          </div>
-                        }
+                          }
+                        </div>
                       </td>
                     }
                   }
@@ -360,7 +362,7 @@ import {
           </table>
         </div>
       }
-      @if (canEdit) {
+      @if (canAddReports) {
         <div class="add-bar">
           <app-btn size="sm" variant="ghost" (click)="adding.set(!adding())">
             {{ adding() ? 'Cancel add' : 'Add financial forecast' }}
@@ -378,7 +380,9 @@ export class ProjectFinancialForecasts {
   readonly layout = input<'nested' | 'panel'>('panel');
   readonly changed = output<void>();
   protected readonly isAdmin = this.auth.isAdmin();
+  protected readonly canAddReports = this.auth.canAdd();
   protected readonly canEdit = this.auth.canEditProgressions();
+  protected readonly canDeleteReports = this.auth.canDeleteRecords();
   protected readonly monthKey = localIsoDate().slice(0, 7);
 
   protected readonly items = signal<FinancialForecastRow[]>([]);
@@ -421,12 +425,11 @@ export class ProjectFinancialForecasts {
   }
 
   protected canEditRow(row: FinancialForecastRow): boolean {
-    return (
-      this.canEdit &&
-      (this.isAdmin ||
-        this.isCurrentMonth(row.fund_required_month) ||
-        this.isCurrentMonth(row.expenditure_as_of_month))
-    );
+    return this.auth.canEditCreated(row.created_date, row.created_by_id);
+  }
+
+  protected canDeleteRow(row: FinancialForecastRow): boolean {
+    return this.auth.canDeleteCreated(row.created_date, row.created_by_id);
   }
 
   protected isCurrentMonth(value: string): boolean {
@@ -457,7 +460,7 @@ export class ProjectFinancialForecasts {
 
   protected saveNew(): void {
     const projectId = this.projectId();
-    if (!projectId || this.savingNew()) {
+    if (!projectId || this.savingNew() || !this.canAddReports) {
       return;
     }
     if (
@@ -509,12 +512,8 @@ export class ProjectFinancialForecasts {
     if (this.savingId() || !this.canEditRow(row)) {
       return;
     }
-    if (
-      !this.isAdmin &&
-      !this.isCurrentMonth(this.editDraft.fund_required_month) &&
-      !this.isCurrentMonth(this.editDraft.expenditure_as_of_month)
-    ) {
-      this.error.set('Engineers can only keep financial forecasts in the current month.');
+    if (!this.canEditRow(row)) {
+      this.error.set('The edit window for this report has ended.');
       return;
     }
     this.savingId.set(row.id);
@@ -535,7 +534,7 @@ export class ProjectFinancialForecasts {
 
   protected remove(row: FinancialForecastRow): void {
     if (
-      !this.canEditRow(row) ||
+      !this.canDeleteRow(row) ||
       !window.confirm(
         `Delete the financial forecast for ${row.fund_required_month_label || this.formatMonth(row.fund_required_month)}?`,
       )

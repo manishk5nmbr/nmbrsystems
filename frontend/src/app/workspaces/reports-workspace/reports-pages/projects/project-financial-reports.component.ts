@@ -3,15 +3,19 @@ import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
+import { UploadHint } from '../../../../shared/components/upload-hint/upload-hint';
+import { FileLimitsService } from '../../reports-services/file-limits.service';
+import { ProtectedFileService } from '../../../../shared/components/protected-file/protected-file.service';
 import {
   FinancialReportRow,
   ReportsApiService,
   localIsoDate,
 } from '../../reports-services/reports-api.service';
+import { dateInputValue, displayReportDate } from '../../reports-services/reports-date';
 
 @Component({
   selector: 'app-project-financial-reports',
-  imports: [FormsModule, Btn, Spinner],
+  imports: [FormsModule, Btn, Spinner, UploadHint],
   host: {
     '[class.financial--nested]': 'layout() === "nested"',
   },
@@ -140,8 +144,13 @@ import {
     }
 
     .file-link {
+      padding: 0;
+      border: 0;
+      background: none;
       color: var(--gpms-primary);
+      font: inherit;
       font-weight: 600;
+      cursor: pointer;
     }
 
     .file-name {
@@ -234,15 +243,16 @@ import {
           Financial reports
         } @else {
           Financial reports — bills submitted at HQ
-          @if (canEdit && !isAdmin) {
-            · engineers can only add or edit reports for this month
+          @if ((canAddReports || canEdit || canDeleteReports) && !isAdmin) {
+            · add is this month; you can edit or delete only your own records within the access
+            window
           }
         }
       </p>
       @if (error()) {
         <p class="error">{{ error() }}</p>
       }
-      @if (canEdit && adding()) {
+      @if (canAddReports && adding()) {
         <form class="composer" (submit)="$event.preventDefault(); saveNew()">
           <div class="grid">
             <label>
@@ -254,9 +264,10 @@ import {
               <input
                 type="file"
                 name="new-bill-proof"
-                accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.xlsx,.xls,.doc,.docx,.csv,.zip,.txt"
+                [accept]="fileLimits.mixedAccept()"
                 (change)="onDraftFile($event)"
               />
+              <app-upload-hint [text]="fileLimits.mixedHint()" />
               @if (draftFile) {
                 <span class="file-name">{{ draftFile.name }}</span>
               }
@@ -315,7 +326,7 @@ import {
                 <th>Remarks</th>
                 <th>Updated</th>
                 <th>By</th>
-                @if (canEdit) {
+                @if (canEdit || canDeleteReports) {
                   <th></th>
                 }
               </tr>
@@ -330,9 +341,13 @@ import {
                     <td>
                       <div class="file-row">
                         @if (row.bill_proof_url && !removeProof) {
-                          <a class="file-link" [href]="row.bill_proof_url" target="_blank" rel="noopener">
+                          <button
+                            type="button"
+                            class="file-link"
+                            (click)="files.open(row.bill_proof_url, row.bill_proof, $event)"
+                          >
                             {{ row.bill_proof || 'Open' }}
-                          </a>
+                          </button>
                           <button type="button" class="ghost ghost--danger" (click)="clearProof()">
                             Remove
                           </button>
@@ -340,16 +355,21 @@ import {
                         <input
                           type="file"
                           [name]="'fin-proof-' + row.id"
-                          accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.xlsx,.xls,.doc,.docx,.csv,.zip,.txt"
+                          [accept]="fileLimits.mixedAccept()"
                           (change)="onEditFile($event)"
                         />
+                        <app-upload-hint [text]="fileLimits.mixedHint()" />
                         @if (editFile) {
                           <span class="file-name">{{ editFile.name }}</span>
                         }
                       </div>
                     </td>
                     <td>
-                      <input type="date" [name]="'fin-bdate-' + row.id" [(ngModel)]="editDraft.bill_date" />
+                      <input
+                        type="date"
+                        [name]="'fin-bdate-' + row.id"
+                        [(ngModel)]="editDraft.bill_date"
+                      />
                     </td>
                     <td>
                       <input
@@ -368,7 +388,10 @@ import {
                       />
                     </td>
                     <td class="wrap">
-                      <textarea [name]="'fin-remarks-' + row.id" [(ngModel)]="editDraft.remarks"></textarea>
+                      <textarea
+                        [name]="'fin-remarks-' + row.id"
+                        [(ngModel)]="editDraft.remarks"
+                      ></textarea>
                     </td>
                     <td>{{ row.updated_date || '—' }}</td>
                     <td>{{ row.created_by || '—' }}</td>
@@ -382,9 +405,13 @@ import {
                     <td>{{ row.bill_amount || row.bill_amount_hq || '—' }}</td>
                     <td>
                       @if (row.bill_proof_url) {
-                        <a class="file-link" [href]="row.bill_proof_url" target="_blank" rel="noopener">
+                        <button
+                          type="button"
+                          class="file-link"
+                          (click)="files.open(row.bill_proof_url, row.bill_proof, $event)"
+                        >
                           {{ row.bill_proof || 'Open' }}
-                        </a>
+                        </button>
                       } @else {
                         —
                       }
@@ -395,16 +422,20 @@ import {
                     <td class="wrap">{{ row.remarks || '—' }}</td>
                     <td>{{ row.updated_date || '—' }}</td>
                     <td>{{ row.created_by || '—' }}</td>
-                    @if (canEdit) {
+                    @if (canEdit || canDeleteReports) {
                       <td>
-                        @if (canEditRow(row)) {
-                          <div class="row-tools">
-                            <button type="button" class="ghost" (click)="startEdit(row)">Edit</button>
+                        <div class="row-tools">
+                          @if (canEditRow(row)) {
+                            <button type="button" class="ghost" (click)="startEdit(row)">
+                              Edit
+                            </button>
+                          }
+                          @if (canDeleteRow(row)) {
                             <button type="button" class="ghost ghost--danger" (click)="remove(row)">
                               Delete
                             </button>
-                          </div>
-                        }
+                          }
+                        </div>
                       </td>
                     }
                   }
@@ -414,7 +445,7 @@ import {
           </table>
         </div>
       }
-      @if (canEdit) {
+      @if (canAddReports) {
         <div class="add-bar">
           <app-btn size="sm" variant="ghost" (click)="adding.set(!adding())">
             {{ adding() ? 'Cancel add' : 'Add financial report' }}
@@ -427,12 +458,16 @@ import {
 export class ProjectFinancialReports {
   private readonly api = inject(ReportsApiService);
   private readonly auth = inject(AuthService);
+  protected readonly fileLimits = inject(FileLimitsService);
+  protected readonly files = inject(ProtectedFileService);
 
   readonly projectId = input<number | null>(null);
   readonly layout = input<'nested' | 'panel'>('panel');
   readonly changed = output<void>();
   protected readonly isAdmin = this.auth.isAdmin();
+  protected readonly canAddReports = this.auth.canAdd();
   protected readonly canEdit = this.auth.canEditProgressions();
+  protected readonly canDeleteReports = this.auth.canDeleteRecords();
   protected readonly monthStart = this.monthBound('start');
   protected readonly monthEnd = this.monthBound('end');
 
@@ -480,7 +515,11 @@ export class ProjectFinancialReports {
   }
 
   protected canEditRow(row: FinancialReportRow): boolean {
-    return this.canEdit && (this.isAdmin || this.isCurrentMonth(row.bill_submitted_date));
+    return this.auth.canEditCreated(row.created_date, row.created_by_id);
+  }
+
+  protected canDeleteRow(row: FinancialReportRow): boolean {
+    return this.auth.canDeleteCreated(row.created_date, row.created_by_id);
   }
 
   protected isCurrentMonth(value: string): boolean {
@@ -508,24 +547,33 @@ export class ProjectFinancialReports {
   }
 
   protected formatDate(value: string): string {
-    if (!value) {
-      return '—';
-    }
-    const date = new Date(`${value}T00:00:00`);
-    if (Number.isNaN(date.getTime())) {
-      return value;
-    }
-    return date.toLocaleDateString('en-IN', { dateStyle: 'medium' });
+    return displayReportDate(value);
   }
 
   protected onDraftFile(event: Event): void {
     const input = event.target as HTMLInputElement;
-    this.draftFile = input.files?.[0] ?? null;
+    const file = input.files?.[0] ?? null;
+    const tooLarge = this.fileLimits.errorFor(file, 'mixed');
+    if (tooLarge) {
+      this.error.set(tooLarge);
+      this.draftFile = null;
+      input.value = '';
+      return;
+    }
+    this.draftFile = file;
   }
 
   protected onEditFile(event: Event): void {
     const input = event.target as HTMLInputElement;
-    this.editFile = input.files?.[0] ?? null;
+    const file = input.files?.[0] ?? null;
+    const tooLarge = this.fileLimits.errorFor(file, 'mixed');
+    if (tooLarge) {
+      this.error.set(tooLarge);
+      this.editFile = null;
+      input.value = '';
+      return;
+    }
+    this.editFile = file;
     if (this.editFile) {
       this.removeProof = false;
     }
@@ -538,7 +586,7 @@ export class ProjectFinancialReports {
 
   protected saveNew(): void {
     const projectId = this.projectId();
-    if (!projectId || this.savingNew()) {
+    if (!projectId || this.savingNew() || !this.canAddReports) {
       return;
     }
     if (!this.isAdmin && !this.isCurrentMonth(this.draft.bill_submitted_date)) {
@@ -572,9 +620,9 @@ export class ProjectFinancialReports {
     this.removeProof = false;
     this.editDraft = {
       bill_amount: row.bill_amount || row.bill_amount_hq || '',
-      bill_date: row.bill_date || '',
-      bill_submitted_date: row.bill_submitted_date,
-      bill_reimbursed_date: row.bill_reimbursed_date || '',
+      bill_date: dateInputValue(row.bill_date),
+      bill_submitted_date: dateInputValue(row.bill_submitted_date),
+      bill_reimbursed_date: dateInputValue(row.bill_reimbursed_date),
       remarks: row.remarks || '',
     };
   }
@@ -590,8 +638,8 @@ export class ProjectFinancialReports {
     if (this.savingId() || !this.canEditRow(row)) {
       return;
     }
-    if (!this.isAdmin && !this.isCurrentMonth(this.editDraft.bill_submitted_date)) {
-      this.error.set('Engineers can only keep financial reports in the current month.');
+    if (!this.canEditRow(row)) {
+      this.error.set('The edit window for this report has ended.');
       return;
     }
     this.savingId.set(row.id);
@@ -616,8 +664,10 @@ export class ProjectFinancialReports {
 
   protected remove(row: FinancialReportRow): void {
     if (
-      !this.canEditRow(row) ||
-      !window.confirm(`Delete the financial report dated ${this.formatDate(row.bill_submitted_date)}?`)
+      !this.canDeleteRow(row) ||
+      !window.confirm(
+        `Delete the financial report dated ${this.formatDate(row.bill_submitted_date)}?`,
+      )
     ) {
       return;
     }

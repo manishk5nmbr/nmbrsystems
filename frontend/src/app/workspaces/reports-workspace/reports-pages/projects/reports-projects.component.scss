@@ -29,15 +29,25 @@ app-reports-data-tabs {
   overflow: auto;
 }
 
+.edit-modal:has(.edit-modal__panel--compact) {
+  padding: 4.5rem 1rem 1.5rem;
+}
+
 .edit-modal__panel {
   width: min(76rem, 100%);
-  max-height: calc(100dvh - 6rem);
   display: flex;
   flex-direction: column;
   background: var(--gpms-surface);
   border-radius: 16px;
   box-shadow: var(--gpms-shadow-lg);
-  overflow: hidden;
+}
+
+.edit-modal__panel--compact {
+  width: min(76rem, 100%);
+
+  .edit-modal__body {
+    padding: 1rem 1.15rem;
+  }
 }
 
 .edit-modal__head {
@@ -116,9 +126,6 @@ app-reports-data-tabs {
 }
 
 .edit-modal__body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
   padding: 1rem 1.15rem;
 
   [hidden] {
@@ -192,7 +199,32 @@ app-reports-data-tabs {
 }
 
 .file-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
   text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.gps-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--gpms-primary);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
 
   &:hover {
     text-decoration: underline;
@@ -344,11 +376,17 @@ app-reports-data-tabs {
   position: sticky;
   right: 0;
   z-index: 2;
-  min-width: 5.6rem;
-  max-width: 5.6rem;
-  width: 5.6rem;
+  min-width: 8.6rem;
+  max-width: 9.4rem;
+  width: 8.8rem;
   text-align: center;
   white-space: nowrap;
+}
+
+.open-actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.3rem;
 }
 
 th.open-col {
@@ -383,6 +421,10 @@ td.open-col {
     background: var(--sheet-filter-head);
     border-color: #e2b93d;
     color: var(--sheet-filter-ink);
+  }
+
+  &--stages {
+    color: #1f4e79;
   }
 
   &:disabled {

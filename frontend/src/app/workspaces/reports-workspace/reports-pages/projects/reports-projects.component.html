@@ -79,7 +79,7 @@
     <table class="sheet">
       <thead>
         <tr>
-          @for (col of columns; track col.key) {
+          @for (col of columns(); track col.key) {
             <th
               [class.wrap]="col.wrap"
               [class.center]="col.align === 'center'"
@@ -119,13 +119,13 @@
               </div>
             </th>
           }
-          <th class="open-col">Edit</th>
+          <th class="open-col">Actions</th>
         </tr>
       </thead>
       <tbody>
         @if (!rows().length) {
           <tr>
-            <td class="sheet-empty" [attr.colspan]="columns.length + 1">
+            <td class="sheet-empty" [attr.colspan]="columns().length + 1">
               {{
                 loading()
                   ? 'Loading register…'
@@ -146,7 +146,7 @@
               title="Expand reports · double-click to edit"
               (dblclick)="openRecord(row, $event)"
             >
-              @for (col of columns; track col.key) {
+              @for (col of columns(); track col.key) {
                 <td
                   [class.wrap]="col.wrap"
                   [class.center]="col.align === 'center'"
@@ -182,16 +182,29 @@
                     <span class="tag">{{ cell(row, col.key) }}</span>
                   } @else if (col.key === 'status_label' && cell(row, col.key)) {
                     <span class="tag">{{ cell(row, col.key) }}</span>
+                  } @else if (col.key === 'gps_location') {
+                    @if (hasGpsMap(row)) {
+                      <button type="button" class="gps-link" (click)="openGpsMap(row, $event)">
+                        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                          <path
+                            fill="currentColor"
+                            d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"
+                          />
+                        </svg>
+                        View on map
+                      </button>
+                    } @else {
+                      —
+                    }
                   } @else if (col.kind === 'file') {
                     @if (row.loa_issued_file_url) {
-                      <a
+                      <button
+                        type="button"
                         class="file-link"
-                        [href]="row.loa_issued_file_url"
-                        target="_blank"
-                        rel="noopener"
-                        (click)="$event.stopPropagation()"
-                        >{{ cell(row, col.key) || 'Open file' }}</a
+                        (click)="files.open(row.loa_issued_file_url, '' + (cell(row, col.key) || 'Open file'), $event)"
                       >
+                        {{ cell(row, col.key) || 'Open file' }}
+                      </button>
                     } @else {
                       —
                     }
@@ -210,14 +223,19 @@
                 </td>
               }
               <td class="open-col">
-                <button type="button" class="open-row" (click)="openRecord(row, $event)">
-                  Edit
-                </button>
+                <div class="open-actions">
+                  <button type="button" class="open-row" (click)="openRecord(row, $event)">
+                    Edit
+                  </button>
+                  <button type="button" class="open-row open-row--stages" (click)="openStages(row, $event)">
+                    Stages
+                  </button>
+                </div>
               </td>
             </tr>
             @if (isExpanded(row)) {
               <tr class="sheet-nested">
-                <td [attr.colspan]="columns.length + 1" (click)="$event.stopPropagation()">
+                <td [attr.colspan]="columns().length + 1" (click)="$event.stopPropagation()">
                   <div class="nested-stack">
                     <app-project-progressions
                       layout="nested"
@@ -410,6 +428,16 @@
           type="button"
           role="tab"
           class="edit-modal__tab"
+          [class.edit-modal__tab--on]="editTab === 'records'"
+          [attr.aria-selected]="editTab === 'records'"
+          (click)="editTab = 'records'"
+        >
+          Records
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="edit-modal__tab"
           [class.edit-modal__tab--on]="editTab === 'progress'"
           [attr.aria-selected]="editTab === 'progress'"
           (click)="editTab = 'progress'"
@@ -456,15 +484,19 @@
               [loaRemoved]="editLoaRemove"
               (loaFile)="onEditLoaPicked($event)"
               (loaRemove)="clearEditLoaFile()"
+              (openModule)="openMetadataModule($event)"
             />
             <p class="edit-form__meta">
               Created {{ editProject()?.created_date || '—' }} · Updated
               {{ editProject()?.updated_date || '—' }}
-              @if (!isAdmin) {
-                · Only admins can change project metadata
-              }
+              · Location and Project can be saved here. Other sections use Update.
             </p>
           </div>
+          <app-project-lifecycle
+            [showList]="editTab === 'records'"
+            [projectId]="editProject()?.id ?? null"
+            (changed)="editProject() && refreshRow(editProject()!)"
+          />
           <div [hidden]="editTab !== 'progress'">
             <app-project-progressions
               layout="panel"

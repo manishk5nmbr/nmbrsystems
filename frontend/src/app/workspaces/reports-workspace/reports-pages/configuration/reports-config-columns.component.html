@@ -1,0 +1,89 @@
+<app-page-header
+  title="Column order"
+  subtitle="Drag to reorder. Toggle visibility on or off. Hidden columns stay out of the report and Excel download."
+/>
+
+@if (loading()) {
+  <div class="panel gpms-card">
+    <app-spinner />
+  </div>
+} @else {
+  <div class="config-grid">
+    <aside class="panel gpms-card report-list">
+      <h2 class="panel__title">Reports</h2>
+      @for (section of groups(); track section.group) {
+        <p class="report-list__group">{{ section.group }}</p>
+        @for (item of section.reports; track item.code) {
+          <button
+            type="button"
+            class="report-list__item"
+            [class.report-list__item--active]="item.code === selectedCode()"
+            (click)="select(item.code)"
+          >
+            <span>{{ item.name }}</span>
+            <small>{{ reportCodeLabel(item.code) }}</small>
+          </button>
+        }
+      }
+    </aside>
+
+    <section class="panel gpms-card">
+      @if (!selected()) {
+        <p class="panel__empty">Choose a report.</p>
+      } @else {
+        <header class="order-head">
+          <div>
+            <h2 class="panel__title">{{ selected()!.name }}</h2>
+            <p class="panel__lead">
+              Drag a label up or down. Use On / Off to show or hide a column. Serial number stays
+              first and always visible. Save to apply the next time the report is opened.
+            </p>
+          </div>
+          <div class="order-head__actions">
+            <app-btn size="sm" variant="ghost" [disabled]="saving()" (click)="resetDraft()">
+              Undo changes
+            </app-btn>
+            <app-btn size="sm" [disabled]="saving()" (click)="save()">Save</app-btn>
+          </div>
+        </header>
+        @if (error()) {
+          <p class="rg-error">{{ error() }}</p>
+        }
+        @if (saved()) {
+          <p class="rg-ok">{{ saved() }}</p>
+        }
+        <ol class="order-list">
+          @for (col of draft(); track col.key; let i = $index) {
+            <li
+              class="order-list__item"
+              [class.order-list__item--pinned]="!movable(col)"
+              [class.order-list__item--hidden]="col.visible === false"
+              [attr.draggable]="movable(col)"
+              (dragstart)="onDragStart(i, $event)"
+              (dragover)="onDragOver(i, $event)"
+              (drop)="onDrop(i, $event)"
+              (dragend)="onDragEnd()"
+            >
+              <span class="order-list__handle" aria-hidden="true">{{ movable(col) ? '⋮⋮' : '•' }}</span>
+              <span class="order-list__label">{{ col.label }}</span>
+              <span class="order-list__key">{{ col.key }}</span>
+              @if (canToggle(col)) {
+                <button
+                  type="button"
+                  class="visibility-toggle"
+                  [class.visibility-toggle--off]="col.visible === false"
+                  [attr.aria-pressed]="col.visible !== false"
+                  (click)="toggleVisible(i, $event)"
+                >
+                  {{ col.visible === false ? 'Off' : 'On' }}
+                </button>
+              } @else {
+                <span class="visibility-toggle visibility-toggle--locked">On</span>
+              }
+            </li>
+          }
+        </ol>
+      }
+    </section>
+  </div>
+}
