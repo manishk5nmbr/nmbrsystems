@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, inject, input, output, signal, NgZone } from '@angular/core';
+import { ChangeDetectorRef, Component, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import { Btn } from '../../../../shared/components/btn/btn';
@@ -927,7 +927,6 @@ const IDENTITY_SECTIONS: FormSection[] = [
 })
 export class ProjectMetadataFields {
   private readonly api = inject(ReportsApiService);
-  private readonly zone = inject(NgZone);
   protected readonly fileLimits = inject(FileLimitsService);
   protected readonly files = inject(ProtectedFileService);
 
@@ -945,6 +944,7 @@ export class ProjectMetadataFields {
   readonly loaRemove = output<void>();
   readonly openModule = output<string>();
   protected readonly fileError = signal('');
+  private readonly cdr = inject(ChangeDetectorRef);
 
   protected get sections(): FormSection[] {
     return this.identityOnly() ? IDENTITY_SECTIONS : FORM_SECTIONS;
@@ -1077,7 +1077,9 @@ export class ProjectMetadataFields {
     if (!picked) {
       return;
     }
-    this.zone.run(() => this.applyCoords(picked.latitude, picked.longitude, picked.mapUrl));
+    this.applyCoords(picked.latitude, picked.longitude, picked.mapUrl);
+    // Zoneless + in-place draft mutation: nothing else re-renders after the picker closes.
+    this.cdr.detectChanges();
   }
 
   protected viewGpsMap(): void {
