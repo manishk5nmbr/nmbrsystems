@@ -840,10 +840,15 @@ def _filter_excel_columns(qs, request):
 
 
 def _sort_projects(qs, request):
+    from .abstract import STATUS_PRIORITY_SORT_KEY, status_rank_annotation
+
     field = SORT_FIELDS.get(request.GET.get("sort") or "")
     direction = (request.GET.get("dir") or "asc").lower()
-    if not field:
-        return qs.order_by("district__name_en", "source_row", "id")
+    sort_key = (request.GET.get("sort") or "").strip()
+    if not field or sort_key == STATUS_PRIORITY_SORT_KEY:
+        return qs.annotate(_status_display_rank=status_rank_annotation("status")).order_by(
+            "_status_display_rank", "district__name_en", "source_row", "id"
+        )
     prefix = "-" if direction == "desc" else ""
     return qs.order_by(f"{prefix}{field}", "id")
 
@@ -3969,6 +3974,8 @@ def _preview_sort_key(row, key):
 
 
 def _filter_preview_rows(rows, sheet, filters, sort_key, direction):
+    from .abstract import STATUS_PRIORITY_SORT_KEY, status_display_rank
+
     if sheet:
         rows = [row for row in rows if row.get("sheet_code") == sheet]
     for key, raw in (filters or {}).items():
@@ -3982,7 +3989,18 @@ def _filter_preview_rows(rows, sheet, filters, sort_key, direction):
             if encoded in allowed:
                 filtered.append(row)
         rows = filtered
-    if sort_key and sort_key != "sl_no":
+    sort_key = (sort_key or "").strip()
+    if not sort_key or sort_key == STATUS_PRIORITY_SORT_KEY or sort_key == "sl_no":
+        rows = sorted(
+            rows,
+            key=lambda row: (
+                status_display_rank(row.get("status") or ""),
+                str(row.get("district") or "").lower(),
+                str(row.get("project_name") or "").lower(),
+                row.get("id") or 0,
+            ),
+        )
+    else:
         rows = sorted(
             rows,
             key=lambda row: _preview_sort_key(row, sort_key),

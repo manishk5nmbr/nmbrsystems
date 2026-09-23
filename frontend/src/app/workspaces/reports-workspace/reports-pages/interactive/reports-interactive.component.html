@@ -378,6 +378,43 @@
           </section>
         }
       }
+      <!--This section will be use to set custom ordering of selected columns-->
+      <!-- <section class="order-panel">
+        <header>
+          <h3>Order rows</h3>
+          <p>
+            Default order: ongoing projects, then land-issue, then tender, then completed, then
+            others. Change it here before choosing columns.
+          </p>
+        </header>
+        <div class="order-panel__row">
+          <label>
+            Order by
+            <select
+              [ngModel]="sort()"
+              (ngModelChange)="setOrderBy($event)"
+              [disabled]="setupLoading()"
+            >
+              @for (option of orderByOptions(); track option.key) {
+                <option [ngValue]="option.key">{{ option.label }}</option>
+              }
+            </select>
+          </label>
+          @if (!isStatusPrioritySort()) {
+            <label>
+              Direction
+              <select
+                [ngModel]="dir()"
+                (ngModelChange)="setOrderDir($event)"
+                [disabled]="setupLoading()"
+              >
+                <option [ngValue]="'asc'">Ascending (A → Z)</option>
+                <option [ngValue]="'desc'">Descending (Z → A)</option>
+              </select>
+            </label>
+          }
+        </div>
+      </section> -->
       <footer class="wizard__foot">
         @if (nextBlockedReason(); as reason) {
           <p class="wizard__block" id="next-block-reason" role="status">{{ reason }}</p>
@@ -477,7 +514,14 @@
     <header class="toolbar">
       <div class="toolbar__title">
         <h1>{{ activeSheet()?.name || 'Interactive Report' }}</h1>
-        <p>Filter any visible column, then download the Excel</p>
+        <p>
+          Filter any visible column. Rows follow
+          <strong>{{ orderByLabel() }}</strong>
+          @if (!isStatusPrioritySort()) {
+            ({{ dir() === 'asc' ? 'A → Z' : 'Z → A' }})
+          }
+          — change order under Filters, or click a column header.
+        </p>
       </div>
       <div class="toolbar__meta">
         <span class="pill">{{ totals().sanctioned }} sanctioned</span>

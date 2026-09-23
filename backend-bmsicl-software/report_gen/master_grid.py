@@ -491,6 +491,8 @@ def master_base_qs():
 def master_report_qs(
     request=None, as_on_date=None, rollups_only=False, extra_filter=None
 ):
+    from .abstract import status_rank_annotation
+
     qs = master_base_qs()
     if request is not None:
         qs = apply_project_scope(qs, request)
@@ -498,8 +500,10 @@ def master_report_qs(
         qs = qs.filter(count_in_rollups=True)
     if extra_filter is not None:
         qs = qs.filter(extra_filter)
-    return _annotate_latest_subset(qs, as_on_date=as_on_date).order_by(
-        "district__name_en", "pk"
+    return (
+        _annotate_latest_subset(qs, as_on_date=as_on_date)
+        .annotate(_status_display_rank=status_rank_annotation("status"))
+        .order_by("_status_display_rank", "district__name_en", "pk")
     )
 
 
@@ -511,10 +515,15 @@ def serialize_master_row(project_id, request=None):
 
 
 def _sort_master(qs, request):
+    from .abstract import STATUS_PRIORITY_SORT_KEY, status_rank_annotation
+
     field = SORT_FIELDS.get(request.GET.get("sort") or "")
     direction = (request.GET.get("dir") or "asc").lower()
-    if not field:
-        return qs.order_by("district__name_en", "pk")
+    sort_key = (request.GET.get("sort") or "").strip()
+    if not field or sort_key == STATUS_PRIORITY_SORT_KEY:
+        return qs.annotate(_status_display_rank=status_rank_annotation("status")).order_by(
+            "_status_display_rank", "district__name_en", "pk"
+        )
     prefix = "-" if direction == "desc" else ""
     return qs.order_by(f"{prefix}{field}", "pk")
 

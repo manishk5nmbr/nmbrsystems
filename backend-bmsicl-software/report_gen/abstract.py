@@ -121,6 +121,18 @@ BUCKET_CODES = (
 
 BUCKET_KEYS = tuple(key for key, _codes in BUCKET_CODES) + ("other",)
 
+# Grid / report row order: ongoing → land issues → tender → completed → others.
+STATUS_DISPLAY_RANK = {
+    "IN_PROGRESS": 0,
+    "LAND_ISSUE": 1,
+    "IN_TENDER": 2,
+    "TENDER_FINALISED": 2,
+    "COMPLETED": 3,
+    "HANDED_OVER": 3,
+}
+STATUS_DISPLAY_OTHER_RANK = 4
+STATUS_PRIORITY_SORT_KEY = "status_priority"
+
 STATUS_LABELS = {
     "NOT_STARTED": "Not started",
     "IN_TENDER": "In tender",
@@ -269,6 +281,26 @@ def bucket_key(status: str) -> str:
         if code in codes:
             return key
     return "other"
+
+
+def status_display_rank(status: str) -> int:
+    """Lower rank appears first in project grids and Excel downloads."""
+    return STATUS_DISPLAY_RANK.get((status or "").strip(), STATUS_DISPLAY_OTHER_RANK)
+
+
+def status_rank_annotation(field_name: str = "status"):
+    """Django Case/When for ordering querysets by status_display_rank."""
+    from django.db.models import Case, IntegerField, Value, When
+
+    whens = [
+        When(**{field_name: code}, then=Value(rank))
+        for code, rank in STATUS_DISPLAY_RANK.items()
+    ]
+    return Case(
+        *whens,
+        default=Value(STATUS_DISPLAY_OTHER_RANK),
+        output_field=IntegerField(),
+    )
 
 
 def status_label(code: str) -> str:

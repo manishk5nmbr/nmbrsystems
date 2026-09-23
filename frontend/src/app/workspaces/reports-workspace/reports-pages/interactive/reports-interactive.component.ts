@@ -19,6 +19,8 @@ import {
   excelFilename,
   localIsoDate,
   compareMixedText,
+  statusDisplayRank,
+  STATUS_PRIORITY_SORT_KEY,
 } from '../../reports-services/reports-api.service';
 import { DistrictScopeService } from '../../reports-services/district-scope.service';
 import { ReportsColumnOrderService } from '../../reports-services/reports-column-order.service';
@@ -114,8 +116,14 @@ export class ReportsInteractiveComponent {
   protected readonly sheetBy = signal('district');
   protected readonly selectedKeys = signal<string[]>([]);
   protected readonly sheet = signal('');
-  protected readonly sort = signal('');
+  protected readonly sort = signal(STATUS_PRIORITY_SORT_KEY);
   protected readonly dir = signal<'asc' | 'desc'>('asc');
+  protected readonly orderByOptions = signal<ReportColumn[]>([
+    {
+      key: STATUS_PRIORITY_SORT_KEY,
+      label: 'Status priority (ongoing → issues → tender → completed → others)',
+    },
+  ]);
   protected readonly columnFilters = signal<Record<string, string>>({});
   protected openFilter: string | null = null;
   protected filterSearch = '';
@@ -206,13 +214,35 @@ export class ReportsInteractiveComponent {
       }
       return true;
     });
-    if (sortKey && sortKey !== 'sl_no') {
+    if (!sortKey || sortKey === STATUS_PRIORITY_SORT_KEY || sortKey === 'sl_no') {
+      list = [...list].sort((a, b) => {
+        const rank =
+          statusDisplayRank(String(a['status'] || '')) -
+          statusDisplayRank(String(b['status'] || ''));
+        if (rank) {
+          return rank;
+        }
+        const byDistrict = compareMixedText(this.cell(a, 'district'), this.cell(b, 'district'));
+        if (byDistrict) {
+          return byDistrict;
+        }
+        return compareMixedText(this.cell(a, 'project_name'), this.cell(b, 'project_name'));
+      });
+    } else {
       list = [...list].sort((a, b) => {
         const cmp = compareMixedText(this.cell(a, sortKey), this.cell(b, sortKey));
         return dir === 'desc' ? -cmp : cmp;
       });
     }
     return list.map((row, index) => ({ ...row, sl_no: index + 1 }));
+  });
+  protected readonly orderByLabel = computed(() => {
+    const key = this.sort();
+    return (
+      this.orderByOptions().find((item) => item.key === key)?.label ||
+      this.dataColumns().find((item) => item.key === key)?.label ||
+      'Status priority'
+    );
   });
   protected readonly filterCount = computed(() => Object.keys(this.columnFilters()).length);
   protected readonly selectedCount = computed(() => this.selectedKeys().length);
@@ -317,6 +347,18 @@ export class ReportsInteractiveComponent {
     );
     this.filterOps.set(meta.filter_ops?.number || [['eq', '='], ['gte', '≥'], ['lte', '≤']]);
     this.maxSheets.set(meta.max_sheets || 300);
+    const orderOptions = meta.order_by?.length
+      ? meta.order_by
+      : [
+          {
+            key: STATUS_PRIORITY_SORT_KEY,
+            label: 'Status priority (ongoing → issues → tender → completed → others)',
+          },
+          ...meta.columns,
+        ];
+    this.orderByOptions.set(orderOptions);
+    this.sort.set(meta.defaults.order_by || STATUS_PRIORITY_SORT_KEY);
+    this.dir.set(meta.defaults.order_dir === 'desc' ? 'desc' : 'asc');
     this.metaLoading.set(false);
     this.tryApplyPendingPreset();
   }
@@ -715,6 +757,7 @@ export class ReportsInteractiveComponent {
   }
 
   private queryPayload(sheet = this.sheet()) {
+    const sortKey = this.sort();
     return {
       as_on_date: this.asOnDate,
       sheet_by: this.sheetBy(),
@@ -722,8 +765,8 @@ export class ReportsInteractiveComponent {
       sheet: sheet || undefined,
       filters: this.columnFilters(),
       setup_filters: this.buildSetupFilters(),
-      sort: this.sort() || undefined,
-      dir: this.sort() ? this.dir() : undefined,
+      sort: sortKey || STATUS_PRIORITY_SORT_KEY,
+      dir: sortKey && sortKey !== STATUS_PRIORITY_SORT_KEY ? this.dir() : 'asc',
     };
   }
 
@@ -732,7 +775,6 @@ export class ReportsInteractiveComponent {
     this.loading.set(true);
     this.sheet.set('');
     this.columnFilters.set({});
-    this.sort.set('');
     this.openFilter = null;
     this.expanded.set('');
     this.api.interactivePreview(this.queryPayload('')).subscribe({
@@ -763,7 +805,6 @@ export class ReportsInteractiveComponent {
   protected selectSheet(code: string): void {
     this.sheet.set(code);
     this.columnFilters.set({});
-    this.sort.set('');
     this.openFilter = null;
   }
 
@@ -874,6 +915,25 @@ export class ReportsInteractiveComponent {
     this.openFilter = null;
   }
 
+  protected setOrderBy(key: string): void {
+    const next = (key || STATUS_PRIORITY_SORT_KEY).trim() || STATUS_PRIORITY_SORT_KEY;
+    this.sort.set(next);
+    if (next === STATUS_PRIORITY_SORT_KEY) {
+      this.dir.set('asc');
+    }
+  }
+
+  protected setOrderDir(dir: string): void {
+    if (this.sort() === STATUS_PRIORITY_SORT_KEY) {
+      return;
+    }
+    this.dir.set(dir === 'desc' ? 'desc' : 'asc');
+  }
+
+  protected isStatusPrioritySort(): boolean {
+    return this.sort() === STATUS_PRIORITY_SORT_KEY;
+  }
+
   protected applyColumnFilter(key: string, value: string | null): void {
     this.columnFilters.update((filters) => {
       const next = { ...filters };
@@ -914,7 +974,8 @@ export class ReportsInteractiveComponent {
 
   protected clearAll(): void {
     this.columnFilters.set({});
-    this.sort.set('');
+    this.sort.set(STATUS_PRIORITY_SORT_KEY);
+    this.dir.set('asc');
   }
 
   protected download(currentSheetOnly = false): void {

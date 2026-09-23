@@ -35,7 +35,7 @@ import {
   IssueCategoryOption,
   TenderAgencyOption,
 } from '../../reports-services/reports-api.service';
-import { dateInputValue } from '../../reports-services/reports-date';
+import { dateInputValue, displayReportDate, isReportDateValue } from '../../reports-services/reports-date';
 import {
   GROUPS,
   LifecycleField,
@@ -65,6 +65,9 @@ import { MASTER_MODULE_KEY, draftFromProject, payloadFromDraft } from './project
   ],
   templateUrl: './project-stages.component.html',
   styleUrl: './project-stages.component.scss',
+  host: {
+    lang: 'en-IN',
+  },
 })
 export class ProjectStagesComponent implements OnInit {
   private readonly api = inject(ReportsApiService);
@@ -214,6 +217,9 @@ export class ProjectStagesComponent implements OnInit {
     }
     if (value == null || value === '') {
       return '—';
+    }
+    if (isReportDateValue(value)) {
+      return displayReportDate(String(value));
     }
     return String(value);
   }
@@ -529,8 +535,12 @@ export class ProjectStagesComponent implements OnInit {
       .subscribe({
         next: (res) => {
           this.saving.set(false);
-          this.saved.set(this.editing() ? 'Record saved.' : 'Record created.');
-          this.load(projectId, module.key, res.item?.id);
+          const created = !this.editing();
+          this.saved.set(created ? 'Record created.' : 'Record saved.');
+          // Multi-row modules must return to a blank add form after create; otherwise the
+          // next Save updates the same row and looks like it replaced the previous record.
+          const keepRowId = created && !module.singleRecord ? undefined : res.item?.id;
+          this.load(projectId, module.key, keepRowId);
         },
         error: (err) => {
           this.saving.set(false);

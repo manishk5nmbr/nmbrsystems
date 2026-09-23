@@ -136,6 +136,8 @@ def _column_catalog():
 
 
 def interactive_meta():
+    from .abstract import STATUS_PRIORITY_SORT_KEY
+
     columns = _column_catalog()
     allowed = {col["key"] for col in columns}
     sheet_by = [
@@ -150,7 +152,16 @@ def interactive_meta():
         "defaults": {
             "sheet_by": "district",
             "columns": [col["key"] for col in columns if col["key"] in default_keys],
+            "order_by": STATUS_PRIORITY_SORT_KEY,
+            "order_dir": "asc",
         },
+        "order_by": [
+            {
+                "key": STATUS_PRIORITY_SORT_KEY,
+                "label": "Status priority (ongoing → issues → tender → completed → others)",
+            },
+            *[{"key": col["key"], "label": col["label"]} for col in columns],
+        ],
         "filter_ops": {"number": NUMBER_OPS, "date": NUMBER_OPS},
         "max_sheets": MAX_SHEETS,
     }
@@ -351,6 +362,8 @@ def should_split_by_district(sheet_by, filters):
 
 
 def _group_rows(rows, sheet_by, qualify_child=False):
+    from .abstract import status_display_rank
+
     grouped = []
     by_code = {}
     for row in rows:
@@ -376,6 +389,15 @@ def _group_rows(rows, sheet_by, qualify_child=False):
             bucket["completed"] += 1
         else:
             bucket["progress"] += 1
+    for bucket in grouped:
+        bucket["rows"].sort(
+            key=lambda row: (
+                status_display_rank(row.get("status") or ""),
+                str(row.get("district") or "").lower(),
+                str(row.get("project_name") or "").lower(),
+                row.get("id") or 0,
+            )
+        )
     return grouped
 
 

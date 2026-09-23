@@ -29,7 +29,7 @@ import {
   ReportsApiService,
   TenderAgencyOption,
 } from '../../reports-services/reports-api.service';
-import { dateInputValue } from '../../reports-services/reports-date';
+import { dateInputValue, displayReportDate, isReportDateValue } from '../../reports-services/reports-date';
 import { FileLimitsService } from '../../reports-services/file-limits.service';
 import { ProtectedFileService } from '../../../../shared/components/protected-file/protected-file.service';
 import { ProtectedSrcPipe } from '../../../../shared/components/protected-file/protected-src.pipe';
@@ -1074,6 +1074,7 @@ export function displayColumns(
   templateUrl: './project-lifecycle.component.html',
   styleUrl: './project-lifecycle.component.scss',
   host: {
+    lang: 'en-IN',
     '[class.lifecycle--list]': 'showList()',
     '[class.lifecycle--dialogs]': '!showList()',
   },
@@ -1276,6 +1277,9 @@ export class ProjectLifecycle {
     }
     if (value == null || value === '') {
       return '—';
+    }
+    if (isReportDateValue(value)) {
+      return displayReportDate(String(value));
     }
     return String(value);
   }

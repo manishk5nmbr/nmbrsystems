@@ -933,11 +933,11 @@ def _lifecycle_display(value) -> str:
     if value is None:
         return ""
     if isinstance(value, datetime):
-        return value.date().isoformat()
+        return serialize_date(value.date()) or ""
     if hasattr(value, "strftime") and not hasattr(value, "hour"):
-        return value.isoformat()
+        return serialize_date(value) or ""
     if hasattr(value, "isoformat"):
-        return value.isoformat()
+        return serialize_date(value) or ""
     return str(value)
 
 

@@ -558,7 +558,13 @@ export interface ReportPreview {
 export interface InteractiveMeta {
   sheet_by: ReportColumn[];
   columns: ReportColumn[];
-  defaults: { sheet_by: string; columns: string[] };
+  defaults: {
+    sheet_by: string;
+    columns: string[];
+    order_by?: string;
+    order_dir?: 'asc' | 'desc';
+  };
+  order_by?: ReportColumn[];
   filter_ops?: { number: [string, string][]; date: [string, string][] };
   max_sheets?: number;
 }
@@ -2192,4 +2198,28 @@ export function compareMixedText(left: string, right: string): number {
     return a < b ? -1 : 1;
   }
   return left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+}
+
+/** Default grid order: ongoing → land issues → tender → completed → others. */
+const STATUS_DISPLAY_RANK: Record<string, number> = {
+  IN_PROGRESS: 0,
+  'In progress': 0,
+  LAND_ISSUE: 1,
+  'Land Issue': 1,
+  'Land issue': 1,
+  IN_TENDER: 2,
+  'In tender': 2,
+  TENDER_FINALISED: 2,
+  'Tender finalised': 2,
+  COMPLETED: 3,
+  Completed: 3,
+  HANDED_OVER: 3,
+  'Handed over': 3,
+};
+
+export const STATUS_PRIORITY_SORT_KEY = 'status_priority';
+
+export function statusDisplayRank(status: string | null | undefined): number {
+  const key = String(status || '').trim();
+  return STATUS_DISPLAY_RANK[key] ?? 4;
 }
