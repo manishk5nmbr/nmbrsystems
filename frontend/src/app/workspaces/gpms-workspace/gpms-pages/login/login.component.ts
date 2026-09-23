@@ -1,43 +1,56 @@
-import { Component } from '@angular/core';
+import { Component , signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { SoftwareVersionComponent } from '../../../../shared/software-version.component';
+// import { SoftwareVersionComponent } from '../../../../shared/software-version.component';
 import { AuthService } from '../../gpms-services/authService.service';
+
 
 @Component({
   selector: 'app-login',
-  imports: [FormsModule, RouterLink, SoftwareVersionComponent],
+  imports: [FormsModule, RouterLink],
   templateUrl: './login.component.html',
   styleUrls: ['./login.component.scss'],
 })
-
 export class LoginComponent {
   email = '';
   password = '';
-  showPassword = false;
-  loading = false;
-  errorMessage = '';
-  readonly isLocal =
-    location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
-  constructor(private authService: AuthService, private router: Router) {}
+  showPassword = signal(false);
+  loading = signal(false);
+  errorMessage = signal('');
+
+  readonly isLocal =
+    location.hostname === 'localhost' ||
+    location.hostname === '127.0.0.1';
+
+  constructor(
+    private authService: AuthService,
+    private router: Router
+  ) {}
 
   togglePasswordVisibility() {
-    this.showPassword = !this.showPassword;
+    this.showPassword.update(value => !value);
   }
 
   login() {
-    this.errorMessage = '';
-    this.loading = true;
+    this.errorMessage.set('');
+    this.loading.set(true);
 
     this.authService.login(this.email, this.password).subscribe({
       next: (response) => {
-        this.router.navigateByUrl(response.user.must_reset_password ? '/account' : '/');
+        this.loading.set(false);
+
+        this.router.navigateByUrl(
+          response.user.must_reset_password ? '/account' : '/'
+        );
       },
 
-      error: () => {
-        this.loading = false;
-        this.errorMessage = 'Invalid email or password';
+      error: (error) => {
+        this.loading.set(false);
+
+        this.errorMessage.set(
+          error?.error?.message || 'Invalid email or password'
+        );
       },
     });
   }
