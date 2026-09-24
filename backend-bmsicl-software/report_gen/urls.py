@@ -144,6 +144,11 @@ urlpatterns = [
         name="project_lifecycle_bundle",
     ),
     path(
+        "projects/<int:project_id>/lifecycle/<slug:kind>/reuse-options/",
+        views.project_lifecycle_reuse_options,
+        name="project_lifecycle_reuse_options",
+    ),
+    path(
         "projects/<int:project_id>/lifecycle/<slug:kind>/",
         views.project_lifecycle_collection,
         name="project_lifecycle_collection",

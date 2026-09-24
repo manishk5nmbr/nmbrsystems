@@ -4,6 +4,8 @@ import re
 
 from django.db.models import Q
 
+from core_app.view_helpers import serialize_date
+
 from .models import Agency, AgencyStatus, SoftwareSetting
 
 TENDER_AGENCY_STATUSES_KEY = "tender_agency_statuses"
@@ -78,6 +80,8 @@ def serialize_tender_agency_option(agency):
         "name": agency.name,
         "current_status": status,
         "current_status_label": label,
+        "registration_number": agency.registration_number,
+        "registration_valid_to": serialize_date(agency.registration_valid_to),
     }
 
 

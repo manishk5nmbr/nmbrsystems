@@ -2,7 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
---- JUST WRITE CODE, I WILL TEXT.
+Notes for AI:
+- JUST WRITE CODE, I WILL TEST.
+- Don't run migrations, I will run. Only generate the migration files.
+
 
 ## Repository overview
 

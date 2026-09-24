@@ -9,7 +9,8 @@ from utility.models import BaseModel
 
 from .audit import RecordAudit, RecordAuditAction
 from .schema_models import (AdministrativeApproval, AdministrativeRevision,
-                            BoqDetail, EventImage, FinancialProgress,
+                            BoqDetail, EventImage, ExtensionOfTime,
+                            FinancialProgress,
                             FinancialProjection, PhysicalProgress,
                             PhysicalProgressPhoto, PreliminaryProjectDetail,
                             ProjectAgreement, ProjectBill, ProjectBillPayment,

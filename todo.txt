@@ -1,0 +1,24 @@
+Project Agreements - Security Deposit 	"We need to have only two Mode of Deposit - Online and BG
+Also add BG Maturity Date"
+
+----
+Project Agreements - Agency & Agreement	"Add a Bid Check dropdown with two options: SBD and Others.
+Add a Remarks field to record comments/details regarding the bid check."
+
+----
+New Section	"Add a new “Extension of Time” section under Progress.
+Fields:
+1. Extension of Time Granted: Yes/No
+2. Reason for Extension: Remarks
+3. Extension Period: (in No. of Days)
+4. Expected Date of Completion"
+
+----
+ Project Milestone	This section is to be moved under Approvals & Revisions
+
+-----
+Project Key Events	"Add a new Event Type: “Utilization Certificate”.
+For this event type, allow PDF attachment in addition to the existing Photo attachment."
+
+-------
+Column Order	For hiding a column we should mention it as Hide and Unhide, not On and Off.

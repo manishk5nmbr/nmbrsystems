@@ -9,6 +9,7 @@ from core_app.view_helpers import (parse_bool, parse_date_value, parse_decimal,
 
 from .models import (AdministrativeApproval, AdministrativeRevision, Agency,
                      BoqDetail, ConsultantMaster, ConsultantType, Contract, EventType,
+                     ExtensionOfTime,
                      FactType, FinancialProgress, FinancialProjection,
                      IssueCategory, PhysicalProgress,
                      PreliminaryProjectDetail, ProjectBill, ProjectBillPayment,
@@ -31,6 +32,17 @@ RUPEE_AMOUNT_FIELDS = {
     "project-agreements": {"agreement_amount", "security_deposit_amount"},
 }
 
+# Restricted "choice" fields: key -> (allowed values, label used in errors).
+CHOICE_OPTIONS = {
+    "responsible_department": (
+        ProjectIssue.RESPONSIBLE_DEPARTMENTS,
+        "responsible department",
+    ),
+    "mode_of_deposit": (ProjectAgreement.DEPOSIT_MODES, "mode of deposit"),
+    "bid_check": (ProjectAgreement.BID_CHECK_OPTIONS, "bid check"),
+    "extension_granted": (("Yes", "No"), "extension granted value"),
+}
+
 LIFECYCLE_MODULES = {
     "project-key-facts": {
         "model": ProjectKeyFact,
@@ -48,7 +60,7 @@ LIFECYCLE_MODULES = {
             "issue_type": "issue_category",
             "issue_details": "text",
             "reported_on": "date",
-            "responsible_department": "text",
+            "responsible_department": "choice",
             "resolution_status": "choice",
             "resolution_remarks": "text",
             "resolved_on": "date",
@@ -61,6 +73,7 @@ LIFECYCLE_MODULES = {
             "event_type": "event_type",
             "event_completed": "bool",
             "event_date": "date",
+            "attachment": "file",
         },
     },
     "technical-approvals": {
@@ -126,6 +139,7 @@ LIFECYCLE_MODULES = {
             "amount": "decimal",
             "report_date": "date",
             "attachment": "file",
+            "drawing_attachment": "file",
         },
     },
     "administrative-revisions": {
@@ -148,10 +162,14 @@ LIFECYCLE_MODULES = {
             "nit_group": "text",
             "nit_publish_date": "date",
             "nit_remarks": "text",
+            "nit_iprd_attachment": "file",
+            "nit_newspaper_attachment": "file",
+            "nit_cgm_attachment": "file",
             "technical_evaluation_completed": "date",
             "tender_evaluation_remarks": "text",
             "financial_bid_completed": "date",
             "financial_bid_remarks": "text",
+            "evaluation_attachment": "file",
             "loa_issued": "choice",
             "loa_issue_date": "date",
             "loa_attachment": "file",
@@ -165,11 +183,14 @@ LIFECYCLE_MODULES = {
             "agreement_date": "date",
             "agreement_amount": "decimal",
             "agreement_attachment": "file",
+            "bid_check": "choice",
+            "bid_check_remarks": "text",
             "security_deposit_amount": "decimal",
-            "mode_of_deposit": "text",
+            "mode_of_deposit": "choice",
             "security_deposit_doc_no": "text",
             "security_deposit_attachment": "file",
             "security_deposit_returned_on": "date",
+            "bg_maturity_date": "date",
             "work_order_no": "text",
             "work_order_date": "date",
             "work_order_attachment": "file",
@@ -177,6 +198,16 @@ LIFECYCLE_MODULES = {
             "duration_months": "int",
             "completion_date": "date",
             "actual_completion_date": "date",
+        },
+    },
+    "extension-of-time": {
+        "model": ExtensionOfTime,
+        "label": "Extension of Time",
+        "fields": {
+            "extension_granted": "choice",
+            "reason": "text",
+            "extension_days": "int",
+            "expected_completion_date": "date",
         },
     },
     "financial-projections": {
@@ -196,6 +227,7 @@ LIFECYCLE_MODULES = {
             "revised_amount": "decimal",
             "letter_no": "text",
             "letter_date": "date",
+            "request_attachment": "file",
             "attachment": "file",
         },
     },
@@ -322,6 +354,21 @@ def _validate_lifecycle_row(row, kind: str, body: dict):
             raise ValueError("Choose a consultant")
     if kind == "project-events" and not getattr(row, "event_type_id", None):
         raise ValueError("Choose an event type")
+    if kind == "extension-of-time":
+        if not row.extension_granted:
+            raise ValueError("Choose whether extension of time was granted")
+        if row.extension_days is not None and row.extension_days < 0:
+            raise ValueError("Extension period cannot be negative")
+    if kind == "project-events" and row.attachment:
+        name = (
+            EventType.objects.filter(pk=row.event_type_id)
+            .values_list("name", flat=True)
+            .first()
+        )
+        if (name or "").strip().lower() not in ProjectEvent.PDF_EVENT_TYPES:
+            raise ValueError(
+                "A PDF attachment is only allowed for Utilization Certificate events"
+            )
     if kind == "project-key-facts":
         if not getattr(row, "fact_type_id", None):
             raise ValueError("Choose a fact type")
@@ -543,6 +590,12 @@ def serialize_lifecycle_row(request, kind, row, user=None):
             payload["agency_id"] = getattr(row, "agency_id", None)
             payload["agency_name"] = agency.name if agency else ""
             payload["agency_status"] = agency.current_status if agency else ""
+            payload["agency_registration_number"] = (
+                agency.registration_number if agency else ""
+            )
+            payload["agency_registration_valid_to"] = (
+                serialize_date(agency.registration_valid_to) if agency else ""
+            ) or ""
         elif field_type == "consultant_type":
             ctype = getattr(row, "consultant_type", None)
             payload["consultant_type_id"] = getattr(row, "consultant_type_id", None)
@@ -640,11 +693,92 @@ def _google_maps_url(lat, lng) -> str:
     return f"https://www.google.com/maps?q={lat},{lng}"
 
 
-def apply_lifecycle_payload(row, kind, body, files=None):
+# Modules whose files can be copied from an existing record ("Use existing data").
+REUSABLE_FILE_KEYS = {
+    "project-dpr": ("attachment", "drawing_attachment"),
+    "boq-details": ("attachment",),
+}
+
+
+def reuse_queryset(kind, request):
+    """Records of `kind` with at least one reusable file, inside the user's district scope."""
+    from django.db.models import Q
+
+    from authentication.access import apply_project_scope
+
+    keys = REUSABLE_FILE_KEYS.get(kind)
+    if not keys:
+        return None
+    has_file = Q()
+    for key in keys:
+        has_file |= ~Q(**{key: ""})
+    rows = LIFECYCLE_MODULES[kind]["model"].objects.filter(has_file)
+    return apply_project_scope(rows, request, field="project__district_id")
+
+
+def serialize_reuse_option(request, kind, row, project_id):
+    project = row.project
+    payload = {
+        "id": row.id,
+        "project_id": row.project_id,
+        "project_name": project.project_name if project else "",
+        "district": project.district.name_en if project and project.district else "",
+        "same_project": row.project_id == project_id,
+        "report_date": serialize_date(getattr(row, "report_date", None)),
+        "amount": str(row.amount) if row.amount is not None else None,
+        "files": {},
+    }
+    for key in REUSABLE_FILE_KEYS[kind]:
+        field = getattr(row, key)
+        payload["files"][key] = _display_file_name(row, key, field) if field else ""
+    return payload
+
+
+def _reuse_sources(row, kind, body, reuse_scope):
+    """Map file key -> source record for `<key>_from` ids in the body."""
+    sources = {}
+    for key in REUSABLE_FILE_KEYS.get(kind, ()):
+        raw = body.get(f"{key}_from")
+        if raw in (None, ""):
+            continue
+        try:
+            source_id = parse_int(raw)
+        except (TypeError, ValueError):
+            raise ValueError("Choose a valid record to reuse")
+        if source_id == row.pk:
+            continue
+        source = None
+        if reuse_scope is not None:
+            source = reuse_scope.filter(pk=source_id).first()
+        if not source or not getattr(source, key):
+            raise ValueError("The selected file is no longer available")
+        sources[key] = source
+    return sources
+
+
+def _copy_file_from(row, key, source):
+    """Store an independent copy so deleting either record keeps the other's file."""
+    from django.core.files.base import ContentFile
+
+    src = getattr(source, key)
+    name = _display_file_name(source, key, src)
+    src.open("rb")
+    try:
+        content = src.read()
+    finally:
+        src.close()
+    getattr(row, key).save(name, ContentFile(content), save=False)
+    attr = f"{key}_name"
+    if hasattr(row, attr):
+        setattr(row, attr, name[:255])
+
+
+def apply_lifecycle_payload(row, kind, body, files=None, reuse_scope=None):
     from .software_settings import upload_error
 
     spec = LIFECYCLE_MODULES[kind]
     files = files or {}
+    reuse_sources = _reuse_sources(row, kind, body, reuse_scope)
     if kind == "project-consultants":
         raw_consultant_id = body.get(
             "consultant_id", getattr(row, "consultant_id", None)
@@ -674,6 +808,8 @@ def apply_lifecycle_payload(row, kind, body, files=None):
                     raise ValueError(error)
                 getattr(row, key).save(upload.name, upload, save=False)
                 _set_file_original_name(row, key, upload)
+            elif key in reuse_sources:
+                _copy_file_from(row, key, reuse_sources[key])
             elif str(body.get(f"{key}_clear") or "").lower() in {"1", "true", "yes"}:
                 field = getattr(row, key)
                 if field:
@@ -858,6 +994,13 @@ def apply_lifecycle_payload(row, kind, body, files=None):
             if value not in ProjectIssue.ResolutionStatus.values:
                 raise ValueError("Choose a valid resolution status")
             row.resolution_status = value
+        elif field_type == "choice" and key in CHOICE_OPTIONS:
+            value = ("" if raw is None else str(raw)).strip()
+            options, label = CHOICE_OPTIONS[key]
+            # Legacy values already on the record may be kept; new ones must be listed.
+            if value and value not in options and value != getattr(row, key):
+                raise ValueError(f"Choose a valid {label}")
+            setattr(row, key, value)
         elif field_type == "bool":
             setattr(row, key, parse_bool(raw, False))
         else:

@@ -34,6 +34,14 @@ import { FileLimitsService } from '../../reports-services/file-limits.service';
 import { ProtectedFileService } from '../../../../shared/components/protected-file/protected-file.service';
 import { ProtectedSrcPipe } from '../../../../shared/components/protected-file/protected-src.pipe';
 import { AsyncPipe } from '@angular/common';
+import {
+  applyLifecycleReuse,
+  clearLifecycleReuse,
+  LIFECYCLE_REUSE,
+  LifecycleReusePick,
+  LifecycleReusePicker,
+  reusedFileKeys,
+} from './lifecycle-reuse-picker.component';
 
 export type FieldType =
   | 'text'
@@ -138,8 +146,16 @@ export const GROUPS: LifecycleGroupDef[] = [
           {
             key: 'responsible_department',
             label: 'Responsible department',
-            type: 'text',
+            type: 'select',
             group: 'issue',
+            options: [
+              { value: '', label: 'Select department' },
+              { value: 'Forest Department', label: 'Forest Department' },
+              { value: 'Fire Department', label: 'Fire Department' },
+              { value: 'Environment Department', label: 'Environment Department' },
+              { value: 'Pollution Department', label: 'Pollution Department' },
+              { value: 'Other', label: 'Other' },
+            ],
           },
           {
             key: 'issue_details',
@@ -241,12 +257,20 @@ export const GROUPS: LifecycleGroupDef[] = [
           { key: 'report_date', label: 'DPR date' },
           { key: 'amount', label: 'DPR amount (₹)' },
           { key: 'attachment', label: 'Attachment' },
+          { key: 'drawing_attachment', label: 'Drawing' },
         ],
         groups: [{ key: 'dpr', title: 'DPR' }],
         fields: [
           { key: 'report_date', label: 'DPR date', type: 'date', group: 'dpr' },
           { key: 'amount', label: 'DPR amount (₹)', type: 'decimal', group: 'dpr' },
           { key: 'attachment', label: 'DPR attachment', type: 'file', group: 'dpr', wide: true },
+          {
+            key: 'drawing_attachment',
+            label: 'Drawing attachment',
+            type: 'file',
+            group: 'dpr',
+            wide: true,
+          },
         ],
       },
       {
@@ -353,14 +377,77 @@ export const GROUPS: LifecycleGroupDef[] = [
           { key: 'letter_no', label: 'Letter no.' },
           { key: 'letter_date', label: 'Date' },
           { key: 'revised_amount', label: 'Revised amount' },
-          { key: 'attachment', label: 'Attachment' },
+          { key: 'request_attachment', label: 'Requested (BMSICL)' },
+          { key: 'attachment', label: 'Provided (department)' },
         ],
         groups: [{ key: 'letter', title: 'Revised sanction' }],
         fields: [
           { key: 'letter_no', label: 'Revised letter no.', type: 'text', group: 'letter' },
           { key: 'letter_date', label: 'Letter date', type: 'date', group: 'letter' },
           { key: 'revised_amount', label: 'Revised TS amount', type: 'decimal', group: 'letter' },
-          { key: 'attachment', label: 'Attachment', type: 'file', group: 'letter', wide: true },
+          {
+            key: 'request_attachment',
+            label: 'Letter requested from BMSICL',
+            type: 'file',
+            group: 'letter',
+            wide: true,
+          },
+          {
+            key: 'attachment',
+            label: 'Letter provided by department',
+            type: 'file',
+            group: 'letter',
+            wide: true,
+          },
+        ],
+      },
+      {
+        key: 'project-milestones',
+        title: 'Project Milestones',
+        rowGrid: true,
+        columns: [
+          { key: 'as_on_date', label: 'As on' },
+          { key: 'physical_pct', label: 'Physical %' },
+          { key: 'financial_pct', label: 'Financial %' },
+        ],
+        gridColumns: [
+          { key: 'as_on_date', label: 'As on' },
+          { key: 'work_details', label: 'Work to be completed' },
+          { key: 'physical_pct', label: 'Physical %' },
+          { key: 'financial_pct', label: 'Financial %' },
+          { key: 'expenditure_amount', label: 'Expenditure' },
+        ],
+        groups: [
+          { key: 'work', title: 'Work' },
+          { key: 'progress', title: 'Achievement' },
+        ],
+        fields: [
+          { key: 'as_on_date', label: 'As on date', type: 'date', group: 'work' },
+          {
+            key: 'work_details',
+            label: 'Work to be completed',
+            type: 'textarea',
+            group: 'work',
+            wide: true,
+          },
+          {
+            key: 'physical_pct',
+            label: 'Physical achievement %',
+            type: 'decimal',
+            group: 'progress',
+          },
+          {
+            key: 'financial_pct',
+            label: 'Financial achievement %',
+            type: 'decimal',
+            group: 'progress',
+          },
+          {
+            key: 'expenditure_amount',
+            label: 'Expenditure amount',
+            type: 'decimal',
+            group: 'progress',
+          },
         ],
       },
     ],
@@ -390,6 +477,27 @@ export const GROUPS: LifecycleGroupDef[] = [
           { key: 'nit_publish_date', label: 'Publish date', type: 'date', group: 'nit' },
           { key: 'nit_remarks', label: 'NIT remarks', type: 'textarea', group: 'nit', wide: true },
           {
+            key: 'nit_iprd_attachment',
+            label: 'NIT on IPRD letter',
+            type: 'file',
+            group: 'nit',
+            wide: true,
+          },
+          {
+            key: 'nit_newspaper_attachment',
+            label: 'NIT on newspaper',
+            type: 'file',
+            group: 'nit',
+            wide: true,
+          },
+          {
+            key: 'nit_cgm_attachment',
+            label: 'NIT signed by CGM',
+            type: 'file',
+            group: 'nit',
+            wide: true,
+          },
+          {
             key: 'technical_evaluation_completed',
             label: 'Technical evaluation completed',
             type: 'date',
@@ -412,6 +520,13 @@ export const GROUPS: LifecycleGroupDef[] = [
             key: 'financial_bid_remarks',
             label: 'Financial bid remarks',
             type: 'textarea',
+            group: 'eval',
+            wide: true,
+          },
+          {
+            key: 'evaluation_attachment',
+            label: 'Tender evaluation report / document',
+            type: 'file',
             group: 'eval',
             wide: true,
           },
@@ -461,6 +576,20 @@ export const GROUPS: LifecycleGroupDef[] = [
             group: 'agreement',
             wide: true,
           },
+          {
+            key: 'agency_registration_number',
+            label: 'Agency registration no.',
+            type: 'text',
+            group: 'agreement',
+            readonly: true,
+          },
+          {
+            key: 'agency_registration_valid_to',
+            label: 'Registration maturity date',
+            type: 'text',
+            group: 'agreement',
+            readonly: true,
+          },
           { key: 'agreement_date', label: 'Agreement date', type: 'date', group: 'agreement' },
           {
             key: 'agreement_amount',
@@ -472,6 +601,24 @@ export const GROUPS: LifecycleGroupDef[] = [
             key: 'agreement_attachment',
             label: 'Agreement copy',
             type: 'file',
+            group: 'agreement',
+            wide: true,
+          },
+          {
+            key: 'bid_check',
+            label: 'Bid check',
+            type: 'select',
+            group: 'agreement',
+            options: [
+              { value: '', label: 'Select' },
+              { value: 'SBD', label: 'SBD' },
+              { value: 'Others', label: 'Others' },
+            ],
+          },
+          {
+            key: 'bid_check_remarks',
+            label: 'Bid check remarks',
+            type: 'textarea',
             group: 'agreement',
             wide: true,
           },
@@ -507,10 +654,15 @@ export const GROUPS: LifecycleGroupDef[] = [
             group: 'security',
             options: [
               { value: '', label: 'Select' },
-              { value: 'DD', label: 'DD' },
+              { value: 'Online', label: 'Online' },
               { value: 'BG', label: 'BG' },
-              { value: 'NSC', label: 'NSC' },
             ],
+          },
+          {
+            key: 'bg_maturity_date',
+            label: 'BG maturity date',
+            type: 'date',
+            group: 'security',
           },
           {
             key: 'security_deposit_doc_no',
@@ -570,55 +722,6 @@ export const GROUPS: LifecycleGroupDef[] = [
     key: 'progress',
     title: 'Progress',
     modules: [
-      {
-        key: 'project-milestones',
-        title: 'Project Milestones',
-        rowGrid: true,
-        columns: [
-          { key: 'as_on_date', label: 'As on' },
-          { key: 'physical_pct', label: 'Physical %' },
-          { key: 'financial_pct', label: 'Financial %' },
-        ],
-        gridColumns: [
-          { key: 'as_on_date', label: 'As on' },
-          { key: 'work_details', label: 'Work to be completed' },
-          { key: 'physical_pct', label: 'Physical %' },
-          { key: 'financial_pct', label: 'Financial %' },
-          { key: 'expenditure_amount', label: 'Expenditure' },
-        ],
-        groups: [
-          { key: 'work', title: 'Work' },
-          { key: 'progress', title: 'Achievement' },
-        ],
-        fields: [
-          { key: 'as_on_date', label: 'As on date', type: 'date', group: 'work' },
-          {
-            key: 'work_details',
-            label: 'Work to be completed',
-            type: 'textarea',
-            group: 'work',
-            wide: true,
-          },
-          {
-            key: 'physical_pct',
-            label: 'Physical achievement %',
-            type: 'decimal',
-            group: 'progress',
-          },
-          {
-            key: 'financial_pct',
-            label: 'Financial achievement %',
-            type: 'decimal',
-            group: 'progress',
-          },
-          {
-            key: 'expenditure_amount',
-            label: 'Expenditure amount',
-            type: 'decimal',
-            group: 'progress',
-          },
-        ],
-      },
       {
         key: 'physical-progress',
         title: 'Physical Progress',
@@ -708,6 +811,45 @@ export const GROUPS: LifecycleGroupDef[] = [
         ],
       },
       {
+        key: 'extension-of-time',
+        title: 'Extension of Time',
+        rowGrid: true,
+        columns: [
+          { key: 'extension_granted', label: 'Granted' },
+          { key: 'extension_days', label: 'Extension (days)' },
+          { key: 'expected_completion_date', label: 'Expected completion' },
+          { key: 'reason', label: 'Reason' },
+        ],
+        groups: [{ key: 'eot', title: 'Extension of time' }],
+        fields: [
+          {
+            key: 'extension_granted',
+            label: 'Extension of time granted',
+            type: 'select',
+            group: 'eot',
+            options: [
+              { value: '', label: 'Select' },
+              { value: 'Yes', label: 'Yes' },
+              { value: 'No', label: 'No' },
+            ],
+          },
+          { key: 'extension_days', label: 'Extension period (days)', type: 'int', group: 'eot' },
+          {
+            key: 'expected_completion_date',
+            label: 'Expected date of completion',
+            type: 'date',
+            group: 'eot',
+          },
+          {
+            key: 'reason',
+            label: 'Reason for extension',
+            type: 'textarea',
+            group: 'eot',
+            wide: true,
+          },
+        ],
+      },
+      {
         key: 'financial-projections',
         title: 'Expenditure Projection',
         rowGrid: true,
@@ -750,6 +892,7 @@ export const GROUPS: LifecycleGroupDef[] = [
           { key: 'event_completed', label: 'Completed' },
           { key: 'event_date', label: 'Event date' },
           { key: 'images', label: 'Images' },
+          { key: 'attachment', label: 'PDF' },
         ],
         groups: [{ key: 'event', title: 'Event' }],
         fields: [
@@ -770,6 +913,13 @@ export const GROUPS: LifecycleGroupDef[] = [
             label: 'Event images',
             type: 'file',
             capture: 'image',
+            group: 'event',
+            wide: true,
+          },
+          {
+            key: 'attachment',
+            label: 'Utilization certificate (PDF)',
+            type: 'file',
             group: 'event',
             wide: true,
           },
@@ -909,6 +1059,43 @@ export function projectionDifference(assumed: string | number | null | undefined
 }
 
 /** Client-side required-field checks before save. Returns an error message or ''. */
+/** Event types (lower-case name) that take a PDF attachment; mirrors ProjectEvent.PDF_EVENT_TYPES. */
+const PDF_EVENT_TYPES = ['utilization certificate'];
+
+export function eventTakesPdf(
+  eventTypeId: string | undefined,
+  eventTypes: { id: number; name: string }[],
+): boolean {
+  const type = eventTypes.find((item) => item.id === Number(eventTypeId || 0));
+  return PDF_EVENT_TYPES.includes((type?.name || '').trim().toLowerCase());
+}
+
+/** Fields shown only in some cases (e.g. the event PDF only for Utilization Certificate). */
+export function isFieldVisible(
+  moduleKey: string,
+  fieldKey: string,
+  draft: Record<string, string>,
+  eventTypes: { id: number; name: string }[],
+): boolean {
+  if (moduleKey === 'project-events' && fieldKey === 'attachment') {
+    return eventTakesPdf(draft['event_type_id'], eventTypes);
+  }
+  return true;
+}
+
+/** Mirror the chosen agency's registration details into the (read-only) agreement fields. */
+export function withAgencyRegistration(
+  draft: Record<string, string>,
+  agencies: TenderAgencyOption[],
+): Record<string, string> {
+  const agency = agencies.find((item) => item.id === Number(draft['agency_id'] || 0));
+  return {
+    ...draft,
+    agency_registration_number: agency?.registration_number || '',
+    agency_registration_valid_to: agency?.registration_valid_to || '',
+  };
+}
+
 export function validateLifecycleDraft(
   moduleKey: string,
   draft: Record<string, string>,
@@ -1070,6 +1257,7 @@ export function displayColumns(
     UploadHint,
     ProtectedSrcPipe,
     AsyncPipe,
+    LifecycleReusePicker,
   ],
   templateUrl: './project-lifecycle.component.html',
   styleUrl: './project-lifecycle.component.scss',
@@ -1136,7 +1324,12 @@ export class ProjectLifecycle {
   }
 
   protected fieldsIn(module: LifecycleModuleDef, group: string): LifecycleField[] {
-    return module.fields.filter((field) => field.group === group);
+    // Conditional fields only occur in multi-row modules, which edit `draft()`.
+    return module.fields.filter(
+      (field) =>
+        field.group === group &&
+        isFieldVisible(module.key, field.key, this.draft(), this.eventTypes()),
+    );
   }
 
   protected singleState(module: LifecycleModuleDef): SingleEditorState {
@@ -1160,11 +1353,12 @@ export class ProjectLifecycle {
       if (!current) {
         return all;
       }
+      const draft = { ...current.draft, [key]: value };
       return {
         ...all,
         [module.key]: {
           ...current,
-          draft: { ...current.draft, [key]: value },
+          draft: key === 'agency_id' ? withAgencyRegistration(draft, this.agencies()) : draft,
         },
       };
     });
@@ -1187,6 +1381,7 @@ export class ProjectLifecycle {
         ...all,
         [module.key]: {
           ...current,
+          draft: file ? clearLifecycleReuse(current.draft, key) : current.draft,
           files: { ...current.files, [key]: file },
           cleared: file ? { ...current.cleared, [key]: false } : current.cleared,
         },
@@ -1204,9 +1399,44 @@ export class ProjectLifecycle {
         ...all,
         [module.key]: {
           ...current,
+          draft: clearLifecycleReuse(current.draft, key),
           files: { ...current.files, [key]: null },
           cleared: { ...current.cleared, [key]: true },
         },
+      };
+    });
+  }
+
+  protected canReuse(module: LifecycleModuleDef): boolean {
+    return module.key in LIFECYCLE_REUSE;
+  }
+
+  protected applySingleReuse(module: LifecycleModuleDef, pick: LifecycleReusePick): void {
+    this.singleEditors.update((all) => {
+      const current = all[module.key];
+      if (!current) {
+        return all;
+      }
+      const files = { ...current.files };
+      const cleared = { ...current.cleared };
+      for (const key of reusedFileKeys(module.key, pick.option)) {
+        files[key] = null;
+        cleared[key] = false;
+      }
+      const draft = applyLifecycleReuse(module.key, current.draft, pick);
+      return { ...all, [module.key]: { ...current, draft, files, cleared } };
+    });
+  }
+
+  protected undoSingleReuse(module: LifecycleModuleDef, key: string): void {
+    this.singleEditors.update((all) => {
+      const current = all[module.key];
+      if (!current) {
+        return all;
+      }
+      return {
+        ...all,
+        [module.key]: { ...current, draft: clearLifecycleReuse(current.draft, key) },
       };
     });
   }
@@ -1417,7 +1647,10 @@ export class ProjectLifecycle {
 
   protected setDraft(key: string, value: string): void {
     this.draft.update((current) => {
-      const next = { ...current, [key]: value };
+      let next = { ...current, [key]: value };
+      if (key === 'agency_id') {
+        next = withAgencyRegistration(next, this.agencies());
+      }
       if (key === 'consultant_type_id') {
         const selected = (this.bundle()?.consultants || []).find(
           (consultant) => consultant.id === Number(next['consultant_id'] || 0),
@@ -1443,6 +1676,10 @@ export class ProjectLifecycle {
       }
       return next;
     });
+    if (key === 'event_type_id' && !eventTakesPdf(value, this.eventTypes())) {
+      // The PDF slot only exists for Utilization Certificate events.
+      this.clearFile('attachment');
+    }
   }
 
   protected setFile(key: string, file: File | null): void {
@@ -1797,6 +2034,8 @@ export class ProjectLifecycle {
         name,
         current_status: String(row['agency_status'] || ''),
         current_status_label: String(row['agency_status'] || ''),
+        registration_number: String(row['agency_registration_number'] || ''),
+        registration_valid_to: String(row['agency_registration_valid_to'] || ''),
       },
     ]);
   }

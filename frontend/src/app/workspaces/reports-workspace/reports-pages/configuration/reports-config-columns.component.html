@@ -1,6 +1,6 @@
 <app-page-header
   title="Column order"
-  subtitle="Drag to reorder. Toggle Show or Hide. Hidden columns stay out of the report and Excel download."
+  subtitle="Drag to reorder. Use Hide / Unhide for each column. Hidden columns stay out of the report and Excel download."
 />
 
 @if (loading()) {
@@ -35,7 +35,7 @@
           <div>
             <h2 class="panel__title">{{ selected()!.name }}</h2>
             <p class="panel__lead">
-              Drag a label up or down. Use Show / Hide for each column. Serial number stays
+              Drag a label up or down. Use Hide / Unhide for each column. Serial number stays
               first and always visible. Save to apply the next time the report is opened.
             </p>
           </div>
@@ -75,10 +75,10 @@
                   [attr.aria-pressed]="col.visible !== false"
                   (click)="toggleVisible(i, $event)"
                 >
-                  {{ col.visible === false ? 'Hide' : 'Show' }}
+                  {{ col.visible === false ? 'Unhide' : 'Hide' }}
                 </button>
               } @else {
-                <span class="visibility-toggle visibility-toggle--locked">Show</span>
+                <span class="visibility-toggle visibility-toggle--locked">Always shown</span>
               }
             </li>
           }

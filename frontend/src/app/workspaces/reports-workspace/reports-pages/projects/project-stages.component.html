@@ -132,6 +132,14 @@
               @for (group of module.groups; track group.key) {
                 <fieldset>
                   <legend>{{ group.title }}</legend>
+                  @if (canReuse(module) && project()?.id; as pid) {
+                    <app-lifecycle-reuse-picker
+                      [kind]="module.key"
+                      [projectId]="pid"
+                      [disabled]="saving() || formLocked()"
+                      (picked)="onReuse(module, $event)"
+                    />
+                  }
                   <div class="grid">
                     @for (field of fieldsIn(module, group.key); track field.key) {
                       <label [class.wide]="field.wide">
@@ -279,7 +287,14 @@
                             />
                             <app-upload-hint [text]="fileLimits.documentHint()" />
                           }
-                          @if (field.capture !== 'image' && files()[field.key]) {
+                          @if (field.capture !== 'image' && draft()[field.key + '_from']) {
+                            <small>
+                              Reusing {{ draft()[field.key + '_from_label'] }}
+                              <button type="button" class="link" (click)="undoReuse(field.key)">
+                                Undo
+                              </button>
+                            </small>
+                          } @else if (field.capture !== 'image' && files()[field.key]) {
                             <small>Selected {{ files()[field.key]?.name }}</small>
                           } @else if (
                             field.capture !== 'image' &&

@@ -37,6 +37,14 @@ import {
 } from '../../reports-services/reports-api.service';
 import { dateInputValue, displayReportDate, isReportDateValue } from '../../reports-services/reports-date';
 import {
+  applyLifecycleReuse,
+  clearLifecycleReuse,
+  LIFECYCLE_REUSE,
+  LifecycleReusePick,
+  LifecycleReusePicker,
+  reusedFileKeys,
+} from './lifecycle-reuse-picker.component';
+import {
   GROUPS,
   LifecycleField,
   LifecycleModuleDef,
@@ -44,7 +52,10 @@ import {
   displayColumns,
   isFileColumn,
   projectionDifference,
+  eventTakesPdf,
+  isFieldVisible,
   validateLifecycleDraft,
+  withAgencyRegistration,
 } from './project-lifecycle.component';
 import { ProjectMetadataFields } from './project-metadata-fields.component';
 import { MASTER_MODULE_KEY, draftFromProject, payloadFromDraft } from './project-master-identity';
@@ -62,6 +73,7 @@ import { MASTER_MODULE_KEY, draftFromProject, payloadFromDraft } from './project
     UploadHint,
     ProtectedSrcPipe,
     AsyncPipe,
+    LifecycleReusePicker,
   ],
   templateUrl: './project-stages.component.html',
   styleUrl: './project-stages.component.scss',
@@ -197,7 +209,11 @@ export class ProjectStagesComponent implements OnInit {
   }
 
   protected fieldsIn(module: LifecycleModuleDef, group: string): LifecycleField[] {
-    return module.fields.filter((field) => field.group === group);
+    return module.fields.filter(
+      (field) =>
+        field.group === group &&
+        isFieldVisible(module.key, field.key, this.draft(), this.eventTypes()),
+    );
   }
 
   protected cell(row: LifecycleRecord, key: string): string {
@@ -317,7 +333,10 @@ export class ProjectStagesComponent implements OnInit {
 
   protected setDraft(key: string, value: string): void {
     this.draft.update((current) => {
-      const next = { ...current, [key]: value };
+      let next = { ...current, [key]: value };
+      if (key === 'agency_id') {
+        next = withAgencyRegistration(next, this.agencies());
+      }
       if (key === 'consultant_type_id') {
         const selected = (this.bundle()?.consultants || []).find(
           (consultant) => consultant.id === Number(next['consultant_id'] || 0),
@@ -343,6 +362,10 @@ export class ProjectStagesComponent implements OnInit {
       }
       return next;
     });
+    if (key === 'event_type_id' && !eventTakesPdf(value, this.eventTypes())) {
+      // The PDF slot only exists for Utilization Certificate events.
+      this.clearFile('attachment');
+    }
   }
 
   protected setFile(key: string, file: File | null): void {
@@ -356,7 +379,24 @@ export class ProjectStagesComponent implements OnInit {
     this.files.update((current) => ({ ...current, [key]: file }));
     if (file) {
       this.cleared.update((current) => ({ ...current, [key]: false }));
+      this.draft.update((current) => clearLifecycleReuse(current, key));
     }
+  }
+
+  protected canReuse(module: LifecycleModuleDef): boolean {
+    return module.key in LIFECYCLE_REUSE;
+  }
+
+  protected onReuse(module: LifecycleModuleDef, pick: LifecycleReusePick): void {
+    this.draft.update((current) => applyLifecycleReuse(module.key, current, pick));
+    for (const key of reusedFileKeys(module.key, pick.option)) {
+      this.files.update((current) => ({ ...current, [key]: null }));
+      this.cleared.update((current) => ({ ...current, [key]: false }));
+    }
+  }
+
+  protected undoReuse(key: string): void {
+    this.draft.update((current) => clearLifecycleReuse(current, key));
   }
 
   protected onPhotoSelected(key: string, result: PhotoCaptureResult): void {
@@ -444,6 +484,7 @@ export class ProjectStagesComponent implements OnInit {
   protected clearFile(key: string): void {
     this.files.update((current) => ({ ...current, [key]: null }));
     this.cleared.update((current) => ({ ...current, [key]: true }));
+    this.draft.update((current) => clearLifecycleReuse(current, key));
   }
 
   protected save(): void {
@@ -708,6 +749,8 @@ export class ProjectStagesComponent implements OnInit {
         name,
         current_status: String(row['agency_status'] || ''),
         current_status_label: String(row['agency_status'] || ''),
+        registration_number: String(row['agency_registration_number'] || ''),
+        registration_valid_to: String(row['agency_registration_valid_to'] || ''),
       },
     ]);
   }

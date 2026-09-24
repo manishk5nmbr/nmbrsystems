@@ -7,7 +7,8 @@ from .models import (ActivityEvent, AdministrativeApproval,
                      AdministrativeRevision, Agency, AgencyStatusEvent,
                      AgencyType, Block, BoqDetail, Constituency,
                      ConsultantMaster, ConsultantType, Contract, Country,
-                     District, EventImage, EventType, FactType, FacilityType,
+                     District, EventImage, EventType, ExtensionOfTime,
+                     FactType, FacilityType,
                      FinancialForecast, IssueCategory,
                      FinancialProgress, FinancialProjection, FinancialReport,
                      ImportBatch,
@@ -483,6 +484,17 @@ class TechnicalRevisionAdmin(ProjectLinkedAdmin):
 @admin.register(SupplementaryDetail)
 class SupplementaryDetailAdmin(ProjectLinkedAdmin):
     list_display = ["id", "project", "letter_no", "letter_date"]
+
+
+@admin.register(ExtensionOfTime)
+class ExtensionOfTimeAdmin(ProjectLinkedAdmin):
+    list_display = [
+        "id",
+        "project",
+        "extension_granted",
+        "extension_days",
+        "expected_completion_date",
+    ]
 
 
 @admin.register(ProjectMilestone)

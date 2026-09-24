@@ -1908,6 +1908,13 @@ export class ReportsApiService {
     return this.http.post<{ item: LifecycleRecord }>(path, body, { withCredentials: true });
   }
 
+  lifecycleReuseOptions(projectId: number, kind: string, query = '') {
+    return this.http.get<{ items: LifecycleReuseOption[] }>(
+      `${this.apiUrl}/projects/${projectId}/lifecycle/${kind}/reuse-options/`,
+      { params: query ? { q: query } : {}, withCredentials: true },
+    );
+  }
+
   uploadPhysicalProgressPhoto(
     projectId: number,
     rowId: number,
@@ -1967,6 +1974,17 @@ export class ReportsApiService {
   }
 }
 
+export interface LifecycleReuseOption {
+  id: number;
+  project_id: number;
+  project_name: string;
+  district: string;
+  same_project: boolean;
+  report_date: string | null;
+  amount: string | null;
+  files: Record<string, string>;
+}
+
 export interface LifecycleRecord {
   id: number;
   project_id: number;
@@ -1991,6 +2009,8 @@ export interface TenderAgencyOption {
   name: string;
   current_status: string;
   current_status_label: string;
+  registration_number?: string;
+  registration_valid_to?: string | null;
 }
 
 export interface ConsultantTypeOption {

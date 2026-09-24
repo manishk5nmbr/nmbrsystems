@@ -72,7 +72,11 @@ project_consultant_upload = MediaUploadTo(
 project_event_image_upload = MediaUploadTo(
     "projects/proj_{project_id}/events/images/{name}"
 )
+project_event_attachment_upload = MediaUploadTo(
+    "projects/proj_{project_id}/events/attachments/{name}"
+)
 dpr_upload = MediaUploadTo("projects/proj_{project_id}/dpr/{name}")
+dpr_drawing_upload = MediaUploadTo("projects/proj_{project_id}/dpr/drawings/{name}")
 boq_upload = MediaUploadTo("projects/proj_{project_id}/boq/{name}")
 administrative_approval_upload = MediaUploadTo(
     "projects/proj_{project_id}/administrative_approval/{name}"
@@ -86,10 +90,17 @@ technical_approval_upload = MediaUploadTo(
 technical_revision_upload = MediaUploadTo(
     "projects/proj_{project_id}/technical_revision/{name}"
 )
+technical_revision_request_upload = MediaUploadTo(
+    "projects/proj_{project_id}/technical_revision/request/{name}"
+)
 technical_sanction_upload = MediaUploadTo(
     "projects/proj_{project_id}/technical_sanction/{name}"
 )
 tender_upload = MediaUploadTo("projects/proj_{project_id}/tender/{name}")
+tender_evaluation_upload = MediaUploadTo(
+    "projects/proj_{project_id}/tender/evaluation/{name}"
+)
+tender_nit_upload = MediaUploadTo("projects/proj_{project_id}/tender/nit/{name}")
 supplementary_agreement_upload = MediaUploadTo(
     "projects/proj_{project_id}/supplementary_agreement/{name}"
 )

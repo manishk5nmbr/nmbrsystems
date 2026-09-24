@@ -2256,10 +2256,219 @@ class LifecycleApiTests(TestCase):
             "project-milestones",
             "physical-progress",
             "financial-progress",
+            "extension-of-time",
             "project-bills",
             "project-bill-payments",
         ):
             self.assertIn(kind, payload["modules"])
+
+    def test_agreement_deposit_mode_and_bid_check_choices(self):
+        from datetime import date
+
+        from report_gen.models import ProjectAgreement
+
+        self.client.force_login(self.editor)
+        url = f"/api/app/report-gen/projects/{self.project.id}/lifecycle/project-agreements/"
+        base = {
+            "agreement_date": "01/04/2026",
+            "agreement_amount": "1000000",
+            "start_date": "02/04/2026",
+            "duration_months": "12",
+        }
+        created = self.client.post(
+            url,
+            data={
+                **base,
+                "mode_of_deposit": "BG",
+                "bg_maturity_date": "31/03/2027",
+                "bid_check": "SBD",
+                "bid_check_remarks": "Standard bidding document",
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        item = created.json()["item"]
+        self.assertEqual(item["bg_maturity_date"], "31/03/2027")
+        self.assertEqual(item["bid_check"], "SBD")
+        rejected = self.client.post(url, data={**base, "mode_of_deposit": "NSC"})
+        self.assertEqual(rejected.status_code, 400, rejected.content)
+        rejected = self.client.post(url, data={**base, "bid_check": "Tender"})
+        self.assertEqual(rejected.status_code, 400, rejected.content)
+
+        # A legacy mode stored before the change can be kept when editing.
+        legacy = ProjectAgreement.objects.create(
+            project=self.project,
+            mode_of_deposit="DD",
+            agreement_date=date(2026, 4, 1),
+            agreement_amount=1000000,
+            start_date=date(2026, 4, 2),
+            duration_months=12,
+        )
+        kept = self.client.post(
+            f"{url}{legacy.id}/", data={**base, "mode_of_deposit": "DD"}
+        )
+        self.assertEqual(kept.status_code, 200, kept.content)
+
+    def test_extension_of_time_crud(self):
+        self.client.force_login(self.editor)
+        url = f"/api/app/report-gen/projects/{self.project.id}/lifecycle/extension-of-time/"
+        missing = self.client.post(url, data={"extension_days": "30"})
+        self.assertEqual(missing.status_code, 400, missing.content)
+        created = self.client.post(
+            url,
+            data={
+                "extension_granted": "Yes",
+                "reason": "Monsoon delay",
+                "extension_days": "45",
+                "expected_completion_date": "15/12/2026",
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        item = created.json()["item"]
+        self.assertEqual(item["extension_granted"], "Yes")
+        self.assertEqual(item["extension_days"], 45)
+        self.assertEqual(item["expected_completion_date"], "15/12/2026")
+
+    def test_event_pdf_only_for_utilization_certificate(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        uc, _ = EventType.objects.get_or_create(name="Utilization Certificate")
+        other = EventType.objects.create(name="Foundation Laid")
+        self.client.force_login(self.editor)
+        url = f"/api/app/report-gen/projects/{self.project.id}/lifecycle/project-events/"
+
+        def pdf():
+            return SimpleUploadedFile(
+                "UC.pdf", b"%PDF-1.4\n%uc", content_type="application/pdf"
+            )
+
+        blocked = self.client.post(
+            url, data={"event_type_id": other.id, "attachment": pdf()}
+        )
+        self.assertEqual(blocked.status_code, 400, blocked.content)
+        created = self.client.post(url, data={"event_type_id": uc.id, "attachment": pdf()})
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual(created.json()["item"]["attachment"], "UC.pdf")
+
+    def test_project_dpr_drawing_and_reuse_from_other_project(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from report_gen.models import ProjectDpr
+
+        source_project = Project.objects.create(
+            project_name="Standard Design HWC",
+            natural_key="nk-standard-design-hwc",
+            district=self.district,
+        )
+        outside = Project.objects.create(
+            project_name="Outside District HWC",
+            natural_key="nk-outside-hwc",
+            district=District.objects.create(name_en="Outside District"),
+        )
+        self.client.force_login(self.editor)
+        created = self.client.post(
+            f"/api/app/report-gen/projects/{source_project.id}/lifecycle/project-dpr/",
+            data={
+                "report_date": "17/09/2026",
+                "amount": "1000000",
+                "attachment": SimpleUploadedFile(
+                    "DPR.pdf", b"%PDF-1.4\n%dpr", content_type="application/pdf"
+                ),
+                "drawing_attachment": SimpleUploadedFile(
+                    "Drawing.pdf", b"%PDF-1.4\n%drawing", content_type="application/pdf"
+                ),
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        source_item = created.json()["item"]
+        self.assertEqual(source_item["drawing_attachment"], "Drawing.pdf")
+        outside_row = ProjectDpr.objects.create(
+            project=outside,
+            attachment=SimpleUploadedFile("Outside.pdf", b"%PDF-1.4\n%x"),
+        )
+
+        options = self.client.get(
+            f"/api/app/report-gen/projects/{self.project.id}"
+            "/lifecycle/project-dpr/reuse-options/"
+        )
+        self.assertEqual(options.status_code, 200, options.content)
+        ids = [item["id"] for item in options.json()["items"]]
+        self.assertIn(source_item["id"], ids)
+        self.assertNotIn(outside_row.id, ids)
+
+        reused = self.client.post(
+            f"/api/app/report-gen/projects/{self.project.id}/lifecycle/project-dpr/",
+            data={
+                "report_date": "18/09/2026",
+                "amount": "2000000",
+                "attachment_from": source_item["id"],
+                "drawing_attachment_from": source_item["id"],
+            },
+        )
+        self.assertEqual(reused.status_code, 201, reused.content)
+        item = reused.json()["item"]
+        self.assertEqual(item["attachment"], "DPR.pdf")
+        self.assertEqual(item["drawing_attachment"], "Drawing.pdf")
+        row = ProjectDpr.objects.get(pk=item["id"])
+        source_row = ProjectDpr.objects.get(pk=source_item["id"])
+        self.assertNotEqual(row.drawing_attachment.name, source_row.drawing_attachment.name)
+        self.assertTrue(
+            row.drawing_attachment.name.startswith(
+                f"projects/proj_{self.project.id}/dpr/drawings/"
+            )
+        )
+        row.drawing_attachment.open("rb")
+        self.assertEqual(row.drawing_attachment.read(), b"%PDF-1.4\n%drawing")
+        row.drawing_attachment.close()
+
+        blocked = self.client.post(
+            f"/api/app/report-gen/projects/{self.project.id}/lifecycle/project-dpr/",
+            data={
+                "report_date": "18/09/2026",
+                "amount": "2000000",
+                "attachment_from": outside_row.id,
+            },
+        )
+        self.assertEqual(blocked.status_code, 400, blocked.content)
+
+    def test_boq_reuse_from_other_project(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from report_gen.models import BoqDetail
+
+        source_project = Project.objects.create(
+            project_name="BOQ Source HWC",
+            natural_key="nk-boq-source-hwc",
+            district=self.district,
+        )
+        source = BoqDetail.objects.create(
+            project=source_project,
+            amount=500000,
+            attachment=SimpleUploadedFile("BOQ.pdf", b"%PDF-1.4\n%boq"),
+            attachment_name="BOQ.pdf",
+        )
+        self.client.force_login(self.editor)
+        options = self.client.get(
+            f"/api/app/report-gen/projects/{self.project.id}"
+            "/lifecycle/boq-details/reuse-options/"
+        )
+        self.assertEqual(options.status_code, 200, options.content)
+        match = [item for item in options.json()["items"] if item["id"] == source.id]
+        self.assertEqual(match[0]["files"], {"attachment": "BOQ.pdf"})
+
+        reused = self.client.post(
+            f"/api/app/report-gen/projects/{self.project.id}/lifecycle/boq-details/",
+            data={"amount": "600000", "attachment_from": source.id},
+        )
+        self.assertEqual(reused.status_code, 201, reused.content)
+        row = BoqDetail.objects.get(pk=reused.json()["item"]["id"])
+        self.assertEqual(row.attachment_name, "BOQ.pdf")
+        self.assertNotEqual(row.attachment.name, source.attachment.name)
+
+        not_reusable = self.client.get(
+            f"/api/app/report-gen/projects/{self.project.id}"
+            "/lifecycle/project-issues/reuse-options/"
+        )
+        self.assertEqual(not_reusable.status_code, 404)
 
     def test_project_consultant_mapping_crud_and_date_format(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -2435,7 +2644,7 @@ class LifecycleApiTests(TestCase):
                 "issue_type_id": category.id,
                 "issue_details": "Electric line crosses the site",
                 "reported_on": "17/09/2026",
-                "responsible_department": "Energy Department",
+                "responsible_department": "Fire Department",
                 "resolution_status": "OPEN",
             },
         )

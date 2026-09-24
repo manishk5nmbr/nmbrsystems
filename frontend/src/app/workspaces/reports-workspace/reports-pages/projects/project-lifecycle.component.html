@@ -42,6 +42,14 @@
                     @for (section of module.groups; track section.key) {
                       <fieldset>
                         <legend>{{ section.title }}</legend>
+                        @if (canReuse(module) && projectId(); as pid) {
+                          <app-lifecycle-reuse-picker
+                            [kind]="module.key"
+                            [projectId]="pid"
+                            [disabled]="saving() || !canSaveSingle(module)"
+                            (picked)="applySingleReuse(module, $event)"
+                          />
+                        }
                         <div class="grid">
                           @for (field of fieldsIn(module, section.key); track field.key) {
                             <label [class.wide]="field.wide">
@@ -77,7 +85,18 @@
                                   [disabled]="saving() || !canSaveSingle(module)"
                                 />
                                 <app-upload-hint [text]="fileLimits.documentHint()" />
-                                @if (singleState(module).files[field.key]) {
+                                @if (singleState(module).draft[field.key + '_from']) {
+                                  <small>
+                                    Reusing {{ singleState(module).draft[field.key + '_from_label'] }}
+                                    <button
+                                      type="button"
+                                      class="link"
+                                      (click)="undoSingleReuse(module, field.key)"
+                                    >
+                                      Undo
+                                    </button>
+                                  </small>
+                                } @else if (singleState(module).files[field.key]) {
                                   <small>Selected {{ singleState(module).files[field.key]?.name }}</small>
                                 } @else if (
                                   !singleState(module).cleared[field.key] &&
@@ -125,6 +144,8 @@
                                   [ngModel]="singleState(module).draft[field.key]"
                                   (ngModelChange)="setSingleDraft(module, field.key, $event)"
                                   [disabled]="saving() || !canSaveSingle(module)"
+                                  [attr.readonly]="field.readonly ? true : null"
+                                  [attr.placeholder]="field.readonly ? 'From agency master' : null"
                                 />
                               }
                             </label>

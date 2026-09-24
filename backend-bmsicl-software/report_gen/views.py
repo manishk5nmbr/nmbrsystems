@@ -6748,6 +6748,38 @@ def _lifecycle_project(request, project_id):
     return project, None
 
 
+@login_required
+@csrf_exempt
+@require_GET
+def project_lifecycle_reuse_options(request, project_id, kind):
+    from .lifecycle import (REUSABLE_FILE_KEYS, reuse_queryset,
+                            serialize_reuse_option)
+
+    if kind not in REUSABLE_FILE_KEYS:
+        return JsonResponse({"error": "This record type cannot be reused"}, status=404)
+    project, error = _lifecycle_project(request, project_id)
+    if error:
+        return error
+    rows = reuse_queryset(kind, request).select_related("project__district")
+    query = (request.GET.get("q") or "").strip()
+    if query:
+        match = Q(project__project_name__icontains=query)
+        for key in REUSABLE_FILE_KEYS[kind]:
+            match |= Q(**{f"{key}_name__icontains": query})
+        rows = rows.filter(match)
+    rows = rows.order_by("-updated_on", "-id")
+    same = list(rows.filter(project=project))
+    others = list(rows.exclude(project=project)[:50])
+    return JsonResponse(
+        {
+            "items": [
+                serialize_reuse_option(request, kind, row, project.id)
+                for row in same + others
+            ]
+        }
+    )
+
+
 def _serialize_lifecycle_bundle(request, project):
     from authentication.access import can_add, can_delete, can_edit
 
@@ -6872,7 +6904,7 @@ def project_lifecycle_collection(request, project_id, kind):
     from .activity import record_activity
     from .lifecycle import (DuplicateConsultantAssignment,
                             apply_lifecycle_payload, lifecycle_spec,
-                            serialize_lifecycle_row,
+                            reuse_queryset, serialize_lifecycle_row,
                             sync_project_from_lifecycle)
 
     spec = lifecycle_spec(kind)
@@ -6904,7 +6936,9 @@ def project_lifecycle_collection(request, project_id, kind):
     body = parse_request_body(request) or {}
     row = spec["model"](project=project, created_by=request.user)
     try:
-        apply_lifecycle_payload(row, kind, body, request.FILES)
+        apply_lifecycle_payload(
+            row, kind, body, request.FILES, reuse_scope=reuse_queryset(kind, request)
+        )
         with transaction.atomic():
             row.save()
             sync_project_from_lifecycle(project, kind, row)
@@ -6953,7 +6987,7 @@ def project_lifecycle_item(request, project_id, kind, row_id):
     from .activity import record_activity
     from .lifecycle import (DuplicateConsultantAssignment,
                             apply_lifecycle_payload, lifecycle_spec,
-                            serialize_lifecycle_row,
+                            reuse_queryset, serialize_lifecycle_row,
                             sync_project_from_lifecycle)
 
     spec = lifecycle_spec(kind)
@@ -6978,7 +7012,9 @@ def project_lifecycle_item(request, project_id, kind, row_id):
         return JsonResponse({"error": denied}, status=403)
     body = parse_request_body(request) or {}
     try:
-        apply_lifecycle_payload(row, kind, body, request.FILES)
+        apply_lifecycle_payload(
+            row, kind, body, request.FILES, reuse_scope=reuse_queryset(kind, request)
+        )
         with transaction.atomic():
             row.save()
             sync_project_from_lifecycle(project, kind, row)

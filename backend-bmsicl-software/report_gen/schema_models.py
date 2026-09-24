@@ -9,14 +9,18 @@ from django.db import models
 
 from utility.file_storage import (administrative_approval_upload,
                                   administrative_revision_upload, bills_upload,
-                                  boq_upload, dpr_upload,
+                                  boq_upload, dpr_drawing_upload, dpr_upload,
                                   physical_progress_upload, planning_upload,
                                   project_consultant_upload,
+                                  project_event_attachment_upload,
                                   project_event_image_upload,
                                   supplementary_agreement_upload,
                                   technical_approval_upload,
+                                  technical_revision_request_upload,
                                   technical_revision_upload,
-                                  technical_sanction_upload, tender_upload)
+                                  technical_sanction_upload,
+                                  tender_evaluation_upload, tender_nit_upload,
+                                  tender_upload)
 
 
 def schema_attachment_upload(instance, filename):
@@ -144,6 +148,8 @@ class ProjectDpr(ProjectLinkedModel):
     report_date = models.DateField(null=True, blank=True)
     attachment = models.FileField(upload_to=dpr_upload, blank=True)
     attachment_name = models.CharField(max_length=255, blank=True)
+    drawing_attachment = models.FileField(upload_to=dpr_drawing_upload, blank=True)
+    drawing_attachment_name = models.CharField(max_length=255, blank=True)
 
     class Meta:
         db_table = "rg_project_dpr"
@@ -182,6 +188,9 @@ class ProjectConsultant(ProjectLinkedModel):
 
 
 class ProjectEvent(ProjectLinkedModel):
+    # Event types (case-insensitive name) that also take a PDF attachment.
+    PDF_EVENT_TYPES = ("utilization certificate",)
+
     event_type = models.ForeignKey(
         "report_gen.EventType",
         on_delete=models.PROTECT,
@@ -190,6 +199,8 @@ class ProjectEvent(ProjectLinkedModel):
     )
     event_completed = models.BooleanField(default=False)
     event_date = models.DateField(null=True, blank=True)
+    attachment = models.FileField(upload_to=project_event_attachment_upload, blank=True)
+    attachment_name = models.CharField(max_length=255, blank=True)
 
     class Meta:
         db_table = "rg_project_events"
@@ -238,6 +249,14 @@ class ProjectIssue(ProjectLinkedModel):
         IN_PROGRESS = "IN_PROGRESS", "In Progress"
         RESOLVED = "RESOLVED", "Resolved"
         CLOSED = "CLOSED", "Closed"
+
+    RESPONSIBLE_DEPARTMENTS = (
+        "Forest Department",
+        "Fire Department",
+        "Environment Department",
+        "Pollution Department",
+        "Other",
+    )
 
     issue_type = models.ForeignKey(
         "report_gen.IssueCategory",
@@ -298,10 +317,20 @@ class TenderDetail(ProjectLinkedModel):
     nit_group = models.CharField(max_length=120, blank=True)
     nit_publish_date = models.DateField(null=True, blank=True)
     nit_remarks = models.TextField(blank=True)
+    nit_iprd_attachment = models.FileField(upload_to=tender_nit_upload, blank=True)
+    nit_iprd_attachment_name = models.CharField(max_length=255, blank=True)
+    nit_newspaper_attachment = models.FileField(upload_to=tender_nit_upload, blank=True)
+    nit_newspaper_attachment_name = models.CharField(max_length=255, blank=True)
+    nit_cgm_attachment = models.FileField(upload_to=tender_nit_upload, blank=True)
+    nit_cgm_attachment_name = models.CharField(max_length=255, blank=True)
     technical_evaluation_completed = models.DateField(null=True, blank=True)
     tender_evaluation_remarks = models.TextField(blank=True)
     financial_bid_completed = models.DateField(null=True, blank=True)
     financial_bid_remarks = models.TextField(blank=True)
+    evaluation_attachment = models.FileField(
+        upload_to=tender_evaluation_upload, blank=True
+    )
+    evaluation_attachment_name = models.CharField(max_length=255, blank=True)
     loa_issued = models.CharField(
         max_length=80,
         blank=True,
@@ -346,6 +375,9 @@ class TenderDetail(ProjectLinkedModel):
 
 
 class ProjectAgreement(ProjectLinkedModel):
+    DEPOSIT_MODES = ("Online", "BG")
+    BID_CHECK_OPTIONS = ("SBD", "Others")
+
     source = models.CharField(max_length=20, default="manual")
     agency = models.ForeignKey(
         "report_gen.Agency",
@@ -361,6 +393,8 @@ class ProjectAgreement(ProjectLinkedModel):
     )
     agreement_attachment = models.FileField(upload_to=tender_upload, blank=True)
     agreement_attachment_name = models.CharField(max_length=255, blank=True)
+    bid_check = models.CharField(max_length=20, blank=True)
+    bid_check_remarks = models.TextField(blank=True)
     start_date = models.DateField(null=True, blank=True)
     duration_months = models.PositiveIntegerField(null=True, blank=True)
     completion_date = models.DateField(null=True, blank=True)
@@ -373,6 +407,7 @@ class ProjectAgreement(ProjectLinkedModel):
     security_deposit_attachment = models.FileField(upload_to=tender_upload, blank=True)
     security_deposit_attachment_name = models.CharField(max_length=255, blank=True)
     security_deposit_returned_on = models.DateField(null=True, blank=True)
+    bg_maturity_date = models.DateField(null=True, blank=True)
     work_order_no = models.CharField(max_length=120, blank=True)
     work_order_date = models.DateField(null=True, blank=True)
     work_order_attachment = models.FileField(upload_to=tender_upload, blank=True)
@@ -389,6 +424,12 @@ class TechnicalRevision(ProjectLinkedModel):
     )
     letter_no = models.CharField(max_length=120, blank=True)
     letter_date = models.DateField(null=True, blank=True)
+    # Letter requested from BMSICL.
+    request_attachment = models.FileField(
+        upload_to=technical_revision_request_upload, blank=True
+    )
+    request_attachment_name = models.CharField(max_length=255, blank=True)
+    # Letter provided by the department.
     attachment = models.FileField(upload_to=technical_revision_upload, blank=True)
     attachment_name = models.CharField(max_length=255, blank=True)
 
@@ -408,6 +449,17 @@ class SupplementaryDetail(ProjectLinkedModel):
     class Meta:
         db_table = "rg_supplementary_details"
         ordering = ["-letter_date", "-id"]
+
+
+class ExtensionOfTime(ProjectLinkedModel):
+    extension_granted = models.CharField(max_length=3, blank=True)  # "Yes" / "No"
+    reason = models.TextField(blank=True)
+    extension_days = models.PositiveIntegerField(null=True, blank=True)
+    expected_completion_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        db_table = "rg_extensions_of_time"
+        ordering = ["-expected_completion_date", "-id"]
 
 
 class FinancialProjection(ProjectLinkedModel):
