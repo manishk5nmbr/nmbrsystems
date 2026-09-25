@@ -32,7 +32,7 @@ SHEET_BY_OPTIONS = [
     ("agency", "Name of Agency"),
     ("status_label", "Status"),
     ("current_status", "Current Status"),
-    ("facility_type", "Facility type"),
+    ("facility_type", "Facility Type"),
     ("major_project_class", "Major project class"),
     ("loa_issued_note", "LoA Issued"),
 ]
@@ -51,7 +51,7 @@ DEFAULT_COLUMNS = [
     "current_status",
     "expected_completion",
 ]
-EXTRAS_AFTER = {}
+EXTRAS_AFTER = {"location": [("facility_type", "Facility Type")]}
 
 FILTER_TEXT = [
     ("district", "District Name", "details"),
@@ -61,6 +61,7 @@ FILTER_TEXT = [
     ("panchayat", "Panchayat", "details"),
     ("ward_no", "Ward", "details"),
     ("fund", "Source of Fund", "details"),
+    ("facility_type", "Facility Type", "details"),
     ("agency", "Name of Agency", "details"),
     ("agency_notes", "Agency Notes", "details"),
     ("current_status", "Current Status", "other"),
@@ -83,6 +84,10 @@ FILTER_NUMBER = [
     ("bill_amount_hq", "Bill Amount Submitted in (HQ)", "amount"),
     ("expenditure", "Financial expenditure incurred (in Cr.)", "amount"),
     ("fund_requirement", "Up to Date Fund required in current month (In Cr)", "amount"),
+    ("fund_requirement_2026_09", "Fund requirement for September'26 (In Cr)", "amount"),
+    ("fund_requirement_2026_10", "Fund requirement for October'26 (In Cr)", "amount"),
+    ("fund_requirement_2026_11", "Fund requirement for November'26 (In Cr)", "amount"),
+    ("fund_requirement_2026_12", "Fund requirement for December'26 (In Cr)", "amount"),
 ]
 FILTER_DATE = [
     ("nit_publish_date", "NIT Publish Date", "dates"),
@@ -96,6 +101,13 @@ FILTER_DATE = [
     ("actual_completion_date", "Actual Date of Completion", "dates"),
     ("bill_submitted_date", "Date of Bill Submitted", "dates"),
 ]
+# Free-text columns that are too unique for a value checklist; filtered by rule only.
+FILTER_MATCH = [
+    ("project_name", "Name of Project", "search"),
+    ("location", "Location", "search"),
+    ("aa_amount_comments", "A.A Comments", "search"),
+    ("agreement_amount_comments", "Agreement Amount Comments", "search"),
+]
 NUMBER_OPS = [
     ("eq", "="),
     ("neq", "≠"),
@@ -104,6 +116,30 @@ NUMBER_OPS = [
     ("lt", "<"),
     ("lte", "≤"),
 ]
+RANGE_OPS = [
+    ("between", "between"),
+    ("not_between", "not between"),
+    ("blank", "is blank"),
+    ("not_blank", "has a value"),
+]
+FILTER_OPS = NUMBER_OPS + RANGE_OPS
+TEXT_MATCH_OPS = [
+    ("contains", "contains"),
+    ("not_contains", "does not contain"),
+    ("starts_with", "starts with"),
+    ("ends_with", "ends with"),
+    ("equals", "equals"),
+    ("blank", "is blank"),
+    ("not_blank", "has a value"),
+]
+VALUELESS_OPS = {"blank", "not_blank"}
+TWO_VALUE_OPS = {"between", "not_between"}
+# A field may carry several conditions (e.g. amount > 50 AND < 100) joined by AND / OR.
+MAX_CONDITIONS = 5
+CONDITION_JOINS = {"and", "or"}
+KEYWORD_MODES = {"all", "any"}
+KEYWORD_MAX_LENGTH = 500
+KEYWORD_TOKEN = re.compile(r'(-?)"([^"]+)"|(-?)(\S+)')
 
 
 def raw_interactive_columns():
@@ -162,7 +198,11 @@ def interactive_meta():
             },
             *[{"key": col["key"], "label": col["label"]} for col in columns],
         ],
-        "filter_ops": {"number": NUMBER_OPS, "date": NUMBER_OPS},
+        "filter_ops": {
+            "number": FILTER_OPS,
+            "date": FILTER_OPS,
+            "text": TEXT_MATCH_OPS,
+        },
         "max_sheets": MAX_SHEETS,
     }
 
@@ -271,22 +311,242 @@ def _normalize_setup_filters(raw):
     number = {}
     allowed_number = {key for key, _label, _group in FILTER_NUMBER}
     for key, rule in (data.get("number") or {}).items():
-        if key not in allowed_number or not isinstance(rule, dict):
+        if key not in allowed_number:
             continue
-        op = str(rule.get("op") or "").strip()
-        value = str(rule.get("value") or "").strip()
-        if op in {item[0] for item in NUMBER_OPS} and value:
-            number[key] = {"op": op, "value": value}
+        normalized = _normalize_range_rule(rule)
+        if normalized:
+            number[key] = normalized
     dates = {}
     allowed_dates = {key for key, _label, _group in FILTER_DATE}
     for key, rule in (data.get("date") or {}).items():
-        if key not in allowed_dates or not isinstance(rule, dict):
+        if key not in allowed_dates:
             continue
-        op = str(rule.get("op") or "").strip()
-        value = str(rule.get("value") or "").strip()
-        if op in {item[0] for item in NUMBER_OPS} and value:
-            dates[key] = {"op": op, "value": value}
-    return {"text": text, "number": number, "date": dates}
+        normalized = _normalize_range_rule(rule)
+        if normalized:
+            dates[key] = normalized
+    text_match = {}
+    allowed_match = {key for key, _label, _group in FILTER_TEXT + FILTER_MATCH}
+    for key, rule in (data.get("text_match") or {}).items():
+        if key not in allowed_match:
+            continue
+        normalized = _normalize_condition_group(rule, _normalize_text_condition)
+        if normalized:
+            text_match[key] = normalized
+    result = {"text": text, "number": number, "date": dates}
+    if text_match:
+        result["text_match"] = text_match
+    keyword = _normalize_keyword(data.get("keyword"))
+    if keyword:
+        result["keyword"] = keyword
+    return result
+
+
+def _normalize_range_rule(rule):
+    return _normalize_condition_group(rule, _normalize_range_condition)
+
+
+def _normalize_condition_group(rule, normalize_one):
+    """Normalize a field rule that may hold several conditions.
+
+    Accepts the legacy single-condition shape ``{op, value[, value_to]}`` or
+    ``{join, conditions: [...]}``. One surviving condition is stored flat; two or
+    more keep the first condition's fields on top (so older readers still see a
+    valid ``op``/``value``) plus ``join`` and ``conditions``.
+    """
+    if not isinstance(rule, dict):
+        return None
+    raw_conditions = rule.get("conditions")
+    if not isinstance(raw_conditions, list) or not raw_conditions:
+        raw_conditions = [rule]
+    conditions = []
+    for item in raw_conditions[:MAX_CONDITIONS]:
+        normalized = normalize_one(item)
+        if normalized:
+            conditions.append(normalized)
+    if not conditions:
+        return None
+    if len(conditions) == 1:
+        return conditions[0]
+    join = str(rule.get("join") or "and").strip().lower()
+    if join not in CONDITION_JOINS:
+        join = "and"
+    return {**conditions[0], "join": join, "conditions": conditions}
+
+
+def _rule_conditions(rule):
+    conditions = rule.get("conditions") if isinstance(rule, dict) else None
+    if isinstance(conditions, list) and conditions:
+        join = rule.get("join") if rule.get("join") in CONDITION_JOINS else "and"
+        return conditions, join
+    return ([rule] if isinstance(rule, dict) else []), "and"
+
+
+def _normalize_range_condition(rule):
+    if not isinstance(rule, dict):
+        return None
+    op = str(rule.get("op") or "").strip()
+    if op not in {item[0] for item in FILTER_OPS}:
+        return None
+    if op in VALUELESS_OPS:
+        return {"op": op, "value": ""}
+    value = str(rule.get("value") or "").strip()
+    if op in TWO_VALUE_OPS:
+        # Either end may be left open: "between 5 and (blank)" means ≥ 5.
+        value_to = str(rule.get("value_to") or "").strip()
+        if not value and not value_to:
+            return None
+        return {"op": op, "value": value, "value_to": value_to}
+    if not value:
+        return None
+    return {"op": op, "value": value}
+
+
+def _normalize_text_condition(rule):
+    if not isinstance(rule, dict):
+        return None
+    op = str(rule.get("op") or "").strip()
+    if op not in {item[0] for item in TEXT_MATCH_OPS}:
+        return None
+    if op in VALUELESS_OPS:
+        return {"op": op, "value": ""}
+    value = str(rule.get("value") or "").strip()
+    if not value:
+        return None
+    return {"op": op, "value": value[:KEYWORD_MAX_LENGTH]}
+
+
+def _normalize_keyword(raw):
+    if isinstance(raw, str):
+        raw = {"value": raw}
+    if not isinstance(raw, dict):
+        return None
+    value = str(raw.get("value") or "").strip()[:KEYWORD_MAX_LENGTH]
+    if not value:
+        return None
+    field = str(raw.get("field") or "").strip()
+    if field and field not in _column_lookup():
+        field = ""
+    mode = str(raw.get("mode") or "all").strip()
+    if mode not in KEYWORD_MODES:
+        mode = "all"
+    return {"value": value, "field": field, "mode": mode}
+
+
+def _keyword_terms(text):
+    include = []
+    exclude = []
+    for match in KEYWORD_TOKEN.finditer(text or ""):
+        negate = match.group(1) or match.group(3)
+        term = (match.group(2) or match.group(4) or "").strip().casefold()
+        if not term or term == "-":
+            continue
+        (exclude if negate else include).append(term)
+    return include, exclude
+
+
+def _keyword_matcher(keyword):
+    """Build a row predicate for the global keyword search.
+
+    Words are AND-ed (or OR-ed when mode is "any"), "quoted phrases" match
+    exactly, and a leading "-" excludes rows containing that word/phrase.
+    """
+    if not keyword:
+        return None
+    include, exclude = _keyword_terms(keyword.get("value"))
+    if not include and not exclude:
+        return None
+    field = keyword.get("field") or ""
+    keys = [field] if field else [col["key"] for col in _column_catalog()]
+    match_any = keyword.get("mode") == "any"
+
+    def matches(row):
+        hay = "\n".join(_cell(row, key) for key in keys).casefold()
+        if any(term in hay for term in exclude):
+            return False
+        if not include:
+            return True
+        if match_any:
+            return any(term in hay for term in include)
+        return all(term in hay for term in include)
+
+    return matches
+
+
+def _text_match(op, cell, needle):
+    if op == "blank":
+        return cell == ""
+    if op == "not_blank":
+        return cell != ""
+    hay = cell.casefold()
+    needle = needle.casefold()
+    if op == "contains":
+        return needle in hay
+    if op == "not_contains":
+        return needle not in hay
+    if op == "starts_with":
+        return hay.startswith(needle)
+    if op == "ends_with":
+        return hay.endswith(needle)
+    if op == "equals":
+        return hay == needle
+    return True
+
+
+def _joined(join, results):
+    return any(results) if join == "or" else all(results)
+
+
+def _compile_range_condition(rule, parse):
+    op = rule.get("op")
+    if op in VALUELESS_OPS:
+        return op, None, None
+    low = parse(rule.get("value") or "")
+    if op in TWO_VALUE_OPS:
+        high = parse(rule.get("value_to") or "")
+        if low is None and high is None:
+            return None
+        if low is not None and high is not None and low > high:
+            low, high = high, low
+        return op, low, high
+    if low is None:
+        return None
+    return op, low, None
+
+
+def _compile_range_rules(rules, parse):
+    """Return ``[(key, join, [(op, low, high), ...]), ...]``."""
+    compiled = []
+    for key, rule in rules.items():
+        conditions, join = _rule_conditions(rule)
+        parts = []
+        for condition in conditions:
+            part = _compile_range_condition(condition, parse)
+            if part:
+                parts.append(part)
+        if parts:
+            compiled.append((key, join, parts))
+    return compiled
+
+
+def _range_matches(op, raw, parsed, low, high):
+    if op == "blank":
+        return raw == ""
+    if op == "not_blank":
+        return raw != ""
+    if parsed is None:
+        return False
+    if op in TWO_VALUE_OPS:
+        inside = (low is None or parsed >= low) and (high is None or parsed <= high)
+        return inside if op == "between" else not inside
+    return _compare(op, parsed, low)
+
+
+def _range_group_matches(row, key, join, parts, parse):
+    raw = _cell(row, key)
+    parsed = parse(raw)
+    return _joined(
+        join, (_range_matches(op, raw, parsed, low, high) for op, low, high in parts)
+    )
 
 
 def _compare(op, left, right):
@@ -309,44 +569,49 @@ def _apply_setup_filters(rows, filters):
     text = filters.get("text") or {}
     numbers = filters.get("number") or {}
     dates = filters.get("date") or {}
-    if not text and not numbers and not dates:
+    text_match = filters.get("text_match") or {}
+    keyword = _keyword_matcher(filters.get("keyword"))
+    if not text and not numbers and not dates and not text_match and not keyword:
         return rows
     text_sets = {key: set(values) for key, values in text.items()}
-    number_rules = []
-    for key, rule in numbers.items():
-        amount, _raw = parse_number(rule["value"])
-        if amount is None:
-            continue
-        number_rules.append((key, rule["op"], amount))
-    date_rules = []
-    for key, rule in dates.items():
-        parsed = parse_date(rule["value"])
-        if parsed is None:
-            continue
-        date_rules.append((key, rule["op"], parsed))
+
+    def number_parse(value):
+        return parse_number(value)[0]
+
+    number_rules = _compile_range_rules(numbers, number_parse)
+    date_rules = _compile_range_rules(dates, parse_date)
+    match_rules = []
+    for key, rule in text_match.items():
+        conditions, join = _rule_conditions(rule)
+        parts = [
+            (item.get("op"), item.get("value") or "")
+            for item in conditions
+            if isinstance(item, dict)
+        ]
+        if parts:
+            match_rules.append((key, join, parts))
     matched = []
     for row in rows:
-        keep = True
-        for key, allowed in text_sets.items():
-            if _cell(row, key) not in allowed:
-                keep = False
-                break
-        if not keep:
+        if any(_cell(row, key) not in allowed for key, allowed in text_sets.items()):
             continue
-        for key, op, target in number_rules:
-            amount, _raw = parse_number(_cell(row, key))
-            if amount is None or not _compare(op, amount, target):
-                keep = False
-                break
-        if not keep:
+        if not all(
+            _joined(join, (_text_match(op, _cell(row, key), needle) for op, needle in parts))
+            for key, join, parts in match_rules
+        ):
             continue
-        for key, op, target in date_rules:
-            parsed = parse_date(_cell(row, key))
-            if parsed is None or not _compare(op, parsed, target):
-                keep = False
-                break
-        if keep:
-            matched.append(row)
+        if not all(
+            _range_group_matches(row, key, join, parts, number_parse)
+            for key, join, parts in number_rules
+        ):
+            continue
+        if not all(
+            _range_group_matches(row, key, join, parts, parse_date)
+            for key, join, parts in date_rules
+        ):
+            continue
+        if keyword and not keyword(row):
+            continue
+        matched.append(row)
     return matched
 
 
@@ -442,6 +707,13 @@ def _text_facet_values(rows, key):
     return values
 
 
+def _facet_conditions(rule):
+    if not rule:
+        return {"join": "and", "conditions": []}
+    conditions, join = _rule_conditions(rule)
+    return {"join": join, "conditions": conditions}
+
+
 def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None, request=None):
     sheet_by = _resolve_sheet_by(sheet_by)
     filters = _normalize_setup_filters(setup_filters)
@@ -451,15 +723,23 @@ def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None, reque
     sheet_count = _sheet_count(rows, sheet_by, qualify_child=qualify)
     text_specs = {key: (label, group) for key, label, group in FILTER_TEXT}
     text_filters = filters.get("text") or {}
-    base_rows = _apply_setup_filters(
-        all_rows,
-        {
-            "text": {},
-            "number": filters.get("number") or {},
-            "date": filters.get("date") or {},
-        },
-    )
+    text_match = filters.get("text_match") or {}
+    # Everything except the checklist selections narrows the facet value lists.
+    base_rows = _apply_setup_filters(all_rows, {**filters, "text": {}})
     facets = []
+    for key, label, group in FILTER_MATCH:
+        rule = text_match.get(key) or {}
+        facets.append(
+            {
+                "key": key,
+                "label": label,
+                "group": group,
+                "type": "match",
+                "op": rule.get("op") or "contains",
+                "value": rule.get("value") or "",
+                **_facet_conditions(rule),
+            }
+        )
     for key, label, group in FILTER_TEXT:
         other_text = {
             item: values for item, values in text_filters.items() if item != key
@@ -477,6 +757,7 @@ def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None, reque
                 "type": "text",
                 "values": _text_facet_values(facet_rows, key),
                 "selected": text_filters.get(key) or [],
+                "match": text_match.get(key) or {"op": "contains", "value": ""},
             }
         )
     for key, label, group in FILTER_NUMBER:
@@ -489,6 +770,8 @@ def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None, reque
                 "type": "number",
                 "op": rule.get("op") or "gte",
                 "value": rule.get("value") or "",
+                "value_to": rule.get("value_to") or "",
+                **_facet_conditions(rule),
             }
         )
     for key, label, group in FILTER_DATE:
@@ -501,6 +784,8 @@ def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None, reque
                 "type": "date",
                 "op": rule.get("op") or "gte",
                 "value": rule.get("value") or "",
+                "value_to": rule.get("value_to") or "",
+                **_facet_conditions(rule),
             }
         )
     return {
@@ -514,7 +799,10 @@ def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None, reque
         ),
         "split_by_district": should_split_by_district(sheet_by, filters),
         "facets": facets,
-        "ops": NUMBER_OPS,
+        "ops": FILTER_OPS,
+        "text_ops": TEXT_MATCH_OPS,
+        "keyword": filters.get("keyword")
+        or {"value": "", "field": "", "mode": "all"},
         "text_groups": sorted({spec[1] for spec in text_specs.values()}),
     }
 
@@ -796,15 +1084,21 @@ def _sheet_by_label(key):
 
 def _filter_count(filters):
     data = filters if isinstance(filters, dict) else {}
+    keyword = data.get("keyword")
+    has_keyword = bool(
+        (keyword.get("value") if isinstance(keyword, dict) else keyword) or ""
+    )
     return (
         len(data.get("text") or {})
         + len(data.get("number") or {})
         + len(data.get("date") or {})
+        + len(data.get("text_match") or {})
+        + (1 if has_keyword else 0)
     )
 
 
 def _facet_label(key):
-    for catalog in (FILTER_TEXT, FILTER_NUMBER, FILTER_DATE):
+    for catalog in (FILTER_TEXT, FILTER_MATCH, FILTER_NUMBER, FILTER_DATE):
         for item_key, label, _group in catalog:
             if item_key == key:
                 return label
@@ -812,7 +1106,31 @@ def _facet_label(key):
 
 
 def _op_label(op):
-    return next((label for key, label in NUMBER_OPS if key == op), op or "")
+    return next(
+        (label for key, label in FILTER_OPS + TEXT_MATCH_OPS if key == op), op or ""
+    )
+
+
+def _condition_summary(rule):
+    op = str(rule.get("op") or "").strip()
+    value = str(rule.get("value") or "").strip()
+    if op in VALUELESS_OPS:
+        return _op_label(op)
+    if op in TWO_VALUE_OPS:
+        value_to = str(rule.get("value_to") or "").strip()
+        if value and value_to:
+            return f"{_op_label(op)} {value} and {value_to}"
+        if op == "between":
+            return f"≥ {value}" if value else f"≤ {value_to}"
+        return f"< {value}" if value else f"> {value_to}"
+    if op in {item[0] for item in TEXT_MATCH_OPS}:
+        return f'{_op_label(op)} "{value}"'
+    return f"{_op_label(op)} {value}".strip()
+
+
+def _rule_summary(rule):
+    conditions, join = _rule_conditions(rule)
+    return f" {join.upper()} ".join(_condition_summary(item) for item in conditions)
 
 
 def _preset_column_items(columns):
@@ -835,23 +1153,37 @@ def _preset_filter_items(filters):
                 "summary": ", ".join(labels) if labels else "None",
             }
         )
-    for kind in ("number", "date"):
+    for kind in ("text_match", "number", "date"):
         for key, rule in (data.get(kind) or {}).items():
             if not isinstance(rule, dict):
                 continue
             op = str(rule.get("op") or "").strip()
-            value = str(rule.get("value") or "").strip()
             items.append(
                 {
                     "key": key,
                     "label": _facet_label(key),
-                    "type": kind,
+                    "type": "match" if kind == "text_match" else kind,
                     "op": op,
                     "op_label": _op_label(op),
-                    "value": value,
-                    "summary": f"{_op_label(op)} {value}".strip(),
+                    "value": str(rule.get("value") or "").strip(),
+                    "value_to": str(rule.get("value_to") or "").strip(),
+                    "summary": _rule_summary(rule),
                 }
             )
+    keyword = data.get("keyword")
+    if isinstance(keyword, dict) and keyword.get("value"):
+        field = keyword.get("field") or ""
+        scope = _column_lookup().get(field) or field if field else "all columns"
+        mode = "any word" if keyword.get("mode") == "any" else "all words"
+        items.append(
+            {
+                "key": "keyword",
+                "label": "Keyword search",
+                "type": "keyword",
+                "value": keyword["value"],
+                "summary": f'"{keyword["value"]}" in {scope} ({mode})',
+            }
+        )
     return items
 
 
@@ -895,6 +1227,8 @@ def serialize_preset(row):
             "text": filters.get("text") or {},
             "number": filters.get("number") or {},
             "date": filters.get("date") or {},
+            "text_match": filters.get("text_match") or {},
+            "keyword": filters.get("keyword") or None,
         },
         "filter_count": _filter_count(filters),
         "column_items": _preset_column_items(columns),

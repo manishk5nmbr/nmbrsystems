@@ -4,8 +4,6 @@ export const REPORT_EXTRACTS: { code: string; label: string }[] = [];
 
 export const REPORTS_DATA_TABS = [
   { label: 'Projects', route: '/reports/register' },
-  { label: 'Progress', route: '/reports/progress' },
-  { label: 'Financial', route: '/reports/financial' },
 ] as const;
 
 export const REPORTS_NAV_ITEMS: NavItem[] = [
@@ -18,8 +16,6 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
     module: 'projects',
     children: [
       { label: 'Projects', route: '/reports/register', icon: 'list', module: 'projects' },
-      { label: 'Progress', route: '/reports/progress', icon: 'chart', module: 'progress' },
-      { label: 'Financial', route: '/reports/financial', icon: 'receipt', module: 'financial' },
     ],
   },
   { label: 'Data Management', route: '/reports/ingest', icon: 'folder', group: 'Register', module: 'ingest' },

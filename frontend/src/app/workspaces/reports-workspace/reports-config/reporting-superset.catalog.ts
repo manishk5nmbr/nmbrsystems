@@ -66,22 +66,6 @@ export const SUPERSET_SCREENS: SupersetScreen[] = [
     note: 'District and status tiles should count the same project universe the register uses. Saved Interactive reports are listed under Report Templates.',
   },
   {
-    key: 'progress',
-    name: 'Progress',
-    route: '/reports/progress',
-    reads: 'own_table',
-    grain: 'One row per monthly progression',
-    note: 'Joining every progression into the superset would duplicate projects. Keep rg_project_progressions.',
-  },
-  {
-    key: 'financial',
-    name: 'Financial',
-    route: '/reports/financial',
-    reads: 'own_table',
-    grain: 'One row per bill or forecast',
-    note: 'Bills come from rg_project_bills; monthly fund forecasts still use rg_financial_forecasts.',
-  },
-  {
     key: 'lifecycle',
     name: 'Project edit · Records',
     route: '/reports/register',
@@ -101,8 +85,6 @@ export const SUPERSET_SCREENS: SupersetScreen[] = [
 
 const PROJECT = ['projects', 'interactive'] as const;
 const PROJECT_AND_ABS = ['projects', 'interactive', 'abstract', 'dashboard'] as const;
-const HISTORY = ['progress'] as const;
-const FINANCE = ['financial'] as const;
 const LIFE = ['lifecycle'] as const;
 
 export const SUPERSET_COLUMNS: SupersetColumn[] = [
@@ -198,7 +180,7 @@ export const SUPERSET_COLUMNS: SupersetColumn[] = [
     key: 'ward_no',
     label: 'Ward No.',
     grain: 'one_to_one',
-    source: 'rg_project_master.ward_no',
+    source: 'rg_projects.ward_no',
     screens: [...PROJECT],
     status: 'live',
   },
@@ -416,7 +398,7 @@ export const SUPERSET_COLUMNS: SupersetColumn[] = [
     key: 'count_in_rollups',
     label: 'Count in rollups',
     grain: 'one_to_one',
-    source: 'rg_project_master.count_in_rollups',
+    source: 'rg_projects.count_in_rollups',
     screens: ['abstract', 'dashboard'],
     status: 'live',
   },
@@ -646,24 +628,6 @@ export const SUPERSET_COLUMNS: SupersetColumn[] = [
     status: 'proposed',
   },
   {
-    key: 'latest_forecast_month',
-    label: 'Latest fund-required month',
-    grain: 'latest_child',
-    source: 'rg_financial_forecasts.fund_required_month',
-    latestRule: 'Latest forecast by fund_required_month.',
-    screens: [...PROJECT],
-    status: 'proposed',
-  },
-  {
-    key: 'latest_forecast_amount',
-    label: 'Latest fund requirement',
-    grain: 'latest_child',
-    source: 'rg_financial_forecasts.fund_requirement_rupees',
-    latestRule: 'Same latest forecast.',
-    screens: [...PROJECT],
-    status: 'proposed',
-  },
-  {
     key: 'latest_ra_bill_number',
     label: 'Latest RA bill no.',
     grain: 'latest_child',
@@ -680,38 +644,6 @@ export const SUPERSET_COLUMNS: SupersetColumn[] = [
     latestRule: 'Latest payment by payment_date, then id.',
     screens: [...PROJECT],
     status: 'proposed',
-  },
-  {
-    key: 'progression_history',
-    label: 'All monthly progressions',
-    grain: 'own_table',
-    source: 'rg_project_progressions (every report_date)',
-    screens: [...HISTORY, 'lifecycle'],
-    status: 'live',
-  },
-  {
-    key: 'progression_photos',
-    label: 'Progression photos / files',
-    grain: 'own_table',
-    source: 'rg_progression_photos, rg_progression_files',
-    screens: [...HISTORY],
-    status: 'live',
-  },
-  {
-    key: 'financial_report_history',
-    label: 'All financial reports',
-    grain: 'own_table',
-    source: 'rg_financial_reports',
-    screens: [...FINANCE, 'lifecycle'],
-    status: 'live',
-  },
-  {
-    key: 'financial_forecast_history',
-    label: 'All financial forecasts',
-    grain: 'own_table',
-    source: 'rg_financial_forecasts',
-    screens: [...FINANCE, 'lifecycle'],
-    status: 'live',
   },
   {
     key: 'lifecycle_history',

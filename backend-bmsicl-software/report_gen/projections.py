@@ -1,7 +1,6 @@
 from calendar import monthrange
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
-import re
 
 from django.db import transaction
 from django.utils import timezone
@@ -9,8 +8,6 @@ from django.utils import timezone
 from .models import (
     FinancialProjection,
     ProjectAgreement,
-    Contract,
-    Project,
     ProjectMilestone,
     SupplementaryDetail,
 )
@@ -174,51 +171,25 @@ def recalculate_project_projections(project_id: int) -> int:
     )
 
 
-def _parse_contract_date(raw) -> date | None:
-    from core_app.view_helpers import parse_date_value
+def sync_import_agreement(project_id: int, values: dict) -> ProjectAgreement:
+    """Upsert the agreement row an Excel import owns, then rebuild projections.
 
-    if not raw:
-        return None
-    try:
-        return parse_date_value(raw)
-    except ValueError:
-        return None
-
-
-def sync_import_agreement(project_id: int) -> ProjectAgreement | None:
-    project = Project.objects.filter(pk=project_id).first()
-    contract = (
-        Contract.objects.filter(project_id=project_id, is_active=True)
-        .order_by("-id")
-        .first()
-    )
-    if not project or not contract:
-        return None
-
-    agreement_date = _parse_contract_date(contract.agreement_date_raw)
-    start_date = contract.start_date or _parse_contract_date(
-        getattr(contract, "start_date_raw", None)
-    )
-    duration_match = re.search(r"\d+", project.duration_tentative_raw or "")
-    duration = int(duration_match.group()) if duration_match else None
-    amount = contract.agreement_amount_rupees
+    values holds agency, agency_notes, agreement_amount,
+    agreement_amount_comments, agreement_date, work_order_date, start_date,
+    completion_date and duration_months, already parsed.
+    """
     agreement = (
         ProjectAgreement.objects.filter(
-            project_id=project_id, source__in=["import", "tender_migration"]
+            project_id=project_id,
+            source__in=["import", "tender_migration", "contract_migration"],
         )
         .order_by("-id")
         .first()
     )
     if not agreement:
         agreement = ProjectAgreement(project_id=project_id, source="import")
-    agreement.agency_id = contract.agency_id
-    agreement.agreement_date = agreement_date
-    agreement.agreement_amount = amount
-    agreement.start_date = start_date
-    agreement.duration_months = duration
-    agreement.completion_date = (
-        contract.scheduled_completion_date or project.expected_completion_date
-    )
+    for field, value in values.items():
+        setattr(agreement, field, value)
     agreement.save()
     # Schedule is driven by start date + duration; recalculate whenever agreement syncs.
     recalculate_agreement_projection(agreement.id)

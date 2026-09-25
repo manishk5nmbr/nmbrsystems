@@ -6,10 +6,26 @@ from difflib import SequenceMatcher
 
 from django.db import transaction
 
-from .models import Contract, FacilityType, Project, ProjectStatus, Scheme
-from .parser import parse_number
+from .models import FacilityType, Project, ProjectStatus
 
-SKIP_COLUMNS = {"loa_issued_file", "loa_issued_file_url", "sl_no"}
+# Identity columns on rg_projects that the clean-up tool profiles and merges.
+CLEANUP_COLUMNS = [
+    ("district", "District Name"),
+    ("constituency", "Vidhan Sabha"),
+    ("subdivision", "Subdivision"),
+    ("block", "Block"),
+    ("panchayat", "Panchayat"),
+    ("ward_no", "Ward"),
+    ("location", "Location"),
+    ("gps_location", "GPS Location"),
+    ("latitude", "Latitude"),
+    ("longitude", "Longitude"),
+    ("project_group_name", "Project Group Name"),
+    ("project_name", "Name of Project"),
+    ("description", "Description"),
+    ("project_letter_num", "Project Letter No."),
+    ("fund", "Source of Fund"),
+]
 NO_MERGE = {"region"}
 EXTRA_COLUMNS = [
     ("region", "North / South"),
@@ -19,6 +35,7 @@ EXTRA_COLUMNS = [
     ("major_project_class", "Major project class"),
 ]
 PROJECT_TEXT = {
+    "ward_no": ("ward_no", None),
     "location": ("location_text", 500),
     "gps_location": ("gps_location", 255),
     "latitude": ("latitude", 40),
@@ -27,34 +44,8 @@ PROJECT_TEXT = {
     "project_name": ("project_name", 500),
     "description": ("description", None),
     "project_letter_num": ("project_letter_num", 80),
-    "aa_amount": ("aa_amount_raw", None),
-    "aa_amount_comments": ("aa_amount_comments", None),
-    "revised_aa_amount": ("revised_aa_amount_raw", None),
-    "revised_aa_comments": ("revised_aa_comments", None),
-    "nit_publish_date": ("nit_publish_date_raw", 255),
-    "nit_publish_comment": ("nit_publish_comment", None),
-    "tec_completed": ("tec_completed_raw", 255),
-    "tec_completed_comment": ("tec_completed_comment", None),
-    "financial_complete": ("financial_complete_raw", 255),
-    "financial_complete_comment": ("financial_complete_comment", None),
-    "loa_issued": ("loa_issued_raw", 255),
-    "loa_issued_note": ("loa_issued_note", 255),
-    "duration_tentative": ("duration_tentative_raw", 80),
-    "duration_actual": ("duration_actual_raw", 80),
-    "expected_completion": ("expected_completion_raw", 255),
     "major_project_class": ("major_project_class", 32),
 }
-CONTRACT_TEXT = {
-    "agency_notes": "agency_notes",
-    "agreement_amount": "agreement_amount_raw",
-    "agreement_amount_comments": "agreement_amount_comments",
-    "revised_amount": "revised_amount_raw",
-    "agreement_date": "agreement_date_raw",
-    "work_order_date": "work_order_date_raw",
-    "start_date": "start_date_raw",
-    "completion_date": "scheduled_completion_raw",
-}
-PROGRESS_FIELDS = {"physical_pct", "financial_pct", "current_status", "remarks"}
 MASTER_HINT = {
     "district",
     "constituency",
@@ -62,18 +53,15 @@ MASTER_HINT = {
     "block",
     "panchayat",
     "fund",
-    "agency",
     "facility_type",
 }
 
 
 def cleanup_columns():
-    from .views import PROJECT_EXPORT_COLUMNS
-
     seen = set()
     columns = []
-    for key, label in [*PROJECT_EXPORT_COLUMNS, *EXTRA_COLUMNS]:
-        if key in SKIP_COLUMNS or key in seen:
+    for key, label in [*CLEANUP_COLUMNS, *EXTRA_COLUMNS]:
+        if key in seen:
             continue
         seen.add(key)
         columns.append(
@@ -98,67 +86,22 @@ def _norm(value):
 
 
 def _column_value(project, key):
-    from .views import _fmt_pct, _fund_label, _iso_date, _status_label
+    from .views import _fund_label, _status_label
 
     district = project.district
-    if key == "district":
-        return district.name_en if district else ""
-    if key == "constituency":
-        return project.constituency.name_en if project.constituency else ""
-    if key == "subdivision":
-        return project.subdivision.name_en if project.subdivision else ""
-    if key == "block":
-        return project.block.name_en if project.block else ""
-    if key == "panchayat":
-        return project.panchayat.name_en if project.panchayat else ""
-    if key == "location":
-        return _norm(project.location_text)
-    if key == "gps_location":
-        return _norm(project.gps_location)
-    if key == "latitude":
-        return _norm(project.latitude)
-    if key == "longitude":
-        return _norm(project.longitude)
+    if key in {"district", "constituency", "subdivision", "block", "panchayat"}:
+        item = getattr(project, key)
+        return item.name_en if item else ""
     if key == "fund":
         return _fund_label(project)
     if key == "region":
         return _norm(district.region if district else "")
     if key == "scheme":
         return project.scheme.code if project.scheme else ""
-    if key == "agency":
-        return _norm(getattr(project, "agency_name", None))
-    if key == "agency_notes":
-        return _norm(getattr(project, "agency_notes", None))
-    if key == "physical_pct":
-        return _fmt_pct(getattr(project, "latest_physical", None))
-    if key == "financial_pct":
-        return _fmt_pct(getattr(project, "latest_financial", None))
-    if key == "current_status":
-        return _norm(getattr(project, "latest_status_text", None))
-    if key == "remarks":
-        return _norm(getattr(project, "latest_remarks", None))
     if key == "status_label":
         return _status_label(project.status)
     if key == "facility_type":
         return project.facility_type.name_en if project.facility_type else ""
-    if key == "major_project_class":
-        return _norm(project.major_project_class)
-    if key == "aa_amount_revision_date":
-        return _iso_date(project.aa_amount_revision_date)
-    if key == "agreement_amount":
-        return _norm(getattr(project, "agreement_raw", None))
-    if key == "agreement_amount_comments":
-        return _norm(getattr(project, "agreement_amount_comments", None))
-    if key == "revised_amount":
-        return _norm(getattr(project, "revised_raw", None))
-    if key == "agreement_date":
-        return _norm(getattr(project, "agreement_date_raw", None))
-    if key == "work_order_date":
-        return _norm(getattr(project, "work_order_date_raw", None))
-    if key == "start_date":
-        return _norm(getattr(project, "start_raw", None))
-    if key == "completion_date":
-        return _norm(getattr(project, "completion_raw", None))
     if key in PROJECT_TEXT:
         field, _limit = PROJECT_TEXT[key]
         raw = getattr(project, field, None)
@@ -169,18 +112,14 @@ def _column_value(project, key):
 
 
 def _annotated_projects():
-    from .views import _annotate_latest
-
-    return _annotate_latest(
-        Project.objects.select_related(
-            "district",
-            "subdivision",
-            "block",
-            "panchayat",
-            "scheme",
-            "facility_type",
-            "constituency",
-        )
+    return Project.objects.select_related(
+        "district",
+        "subdivision",
+        "block",
+        "panchayat",
+        "scheme",
+        "facility_type",
+        "constituency",
     )
 
 
@@ -360,13 +299,11 @@ def _clip(value, limit):
 def merge_column(column_key, from_value, to_value, user=None):
     from .activity import record_activity
     from .models import ActivitySource
-    from .services import (CR_TO_RUPEES, get_or_create_block,
-                           get_or_create_constituency, get_or_create_district,
-                           get_or_create_panchayat, get_or_create_scheme,
-                           get_or_create_subdivision, resolve_agency,
+    from .services import (get_or_create_block, get_or_create_constituency,
+                           get_or_create_district, get_or_create_panchayat,
+                           get_or_create_scheme, get_or_create_subdivision,
                            retain_geo_names)
     from .views import FUND_LABELS
-    from .views import parse_number as parse_amt
 
     spec = _lookup().get(column_key)
     if not spec:
@@ -453,21 +390,6 @@ def merge_column(column_key, from_value, to_value, user=None):
         elif column_key == "scheme":
             scheme = get_or_create_scheme(target) if target else None
             qs.update(scheme=scheme)
-        elif column_key == "agency":
-            agency = resolve_agency(target) if target else None
-            Contract.objects.filter(project_id__in=ids, is_active=True).update(
-                agency=agency
-            )
-            has_contract = set(
-                Contract.objects.filter(project_id__in=ids, is_active=True).values_list(
-                    "project_id", flat=True
-                )
-            )
-            missing = set(ids) - has_contract
-            if missing and agency is not None:
-                Contract.objects.bulk_create(
-                    [Contract(project_id=pid, agency=agency) for pid in missing]
-                )
         elif column_key == "facility_type":
             facility = (
                 FacilityType.objects.filter(name_en__iexact=target).first()
@@ -485,11 +407,6 @@ def merge_column(column_key, from_value, to_value, user=None):
             qs.update(facility_type=facility)
         elif column_key == "status_label":
             qs.update(status=_status_code(target))
-        elif column_key == "aa_amount_revision_date":
-            from .views import _parse_date
-
-            parsed = _parse_date(target) if target else None
-            qs.update(aa_amount_revision_date=parsed)
         elif column_key == "project_letter_num":
             if target and len(ids) > 1:
                 raise ValueError(
@@ -510,56 +427,6 @@ def merge_column(column_key, from_value, to_value, user=None):
         elif column_key in PROJECT_TEXT:
             field, limit = PROJECT_TEXT[column_key]
             qs.update(**{field: _clip(target, limit)})
-            if column_key == "aa_amount":
-                amount, _raw = parse_amt(target)
-                qs.update(
-                    aa_amount_rupees=(
-                        (amount * CR_TO_RUPEES) if amount is not None else None
-                    )
-                )
-            if column_key == "revised_aa_amount":
-                amount, _raw = parse_amt(target)
-                qs.update(
-                    revised_aa_amount_rupees=(
-                        (amount * CR_TO_RUPEES) if amount is not None else None
-                    )
-                )
-        elif column_key in CONTRACT_TEXT:
-            field = CONTRACT_TEXT[column_key]
-            Contract.objects.filter(project_id__in=ids, is_active=True).update(
-                **{field: target}
-            )
-            if column_key == "revised_amount":
-                amount, _raw = parse_amt(target)
-                Contract.objects.filter(project_id__in=ids, is_active=True).update(
-                    revised_amount_rupees=(
-                        (amount * CR_TO_RUPEES) if amount is not None else None
-                    )
-                )
-        elif column_key in PROGRESS_FIELDS:
-            for project in qs:
-                from .views import _active_progression, _active_snapshot
-
-                snap = _active_snapshot(project)
-                prog = _active_progression(project)
-                if column_key in {"physical_pct", "financial_pct"}:
-                    from .parser import parse_pct
-
-                    amount, _scale = parse_pct(target)
-                    if column_key == "physical_pct":
-                        snap.physical_pct = amount
-                        prog.physical_pct = amount
-                    else:
-                        snap.financial_pct = amount
-                        prog.financial_pct = amount
-                elif column_key == "current_status":
-                    snap.current_status_text = target
-                    prog.status_text = target
-                else:
-                    snap.remarks_text = target
-                    prog.comments = target
-                snap.save()
-                prog.save()
         else:
             raise ValueError("This column cannot be merged here.")
         record_activity(

@@ -605,6 +605,20 @@ export const GROUPS: LifecycleGroupDef[] = [
             wide: true,
           },
           {
+            key: 'agreement_amount_comments',
+            label: 'Agreement amount comments',
+            type: 'textarea',
+            group: 'agreement',
+            wide: true,
+          },
+          {
+            key: 'agency_notes',
+            label: 'Agency notes',
+            type: 'textarea',
+            group: 'agreement',
+            wide: true,
+          },
+          {
             key: 'bid_check',
             label: 'Bid check',
             type: 'select',
@@ -971,6 +985,7 @@ export const GROUPS: LifecycleGroupDef[] = [
             type: 'decimal',
             group: 'amounts',
           },
+          { key: 'remarks', label: 'Remarks', type: 'textarea', group: 'identity', wide: true },
         ],
       },
       {

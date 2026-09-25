@@ -1,4 +1,4 @@
-"""Project-master register: one row per rg_project_master, latest lifecycle child."""
+"""Project-master register: one row per rg_projects row, latest lifecycle child."""
 
 from datetime import date
 from decimal import Decimal
@@ -14,10 +14,10 @@ from django.views.decorators.http import require_GET
 from authentication.access import apply_project_scope
 from core_app.view_helpers import parse_date_value, parse_int
 
-from .models import (AdministrativeApproval, AdministrativeRevision, Contract,
-                     FinancialForecast, FinancialProgress, FinancialProjection,
-                     PhysicalProgress, ProjectAgreement, ProjectBill, ProjectDpr,
-                     ProjectIssue, ProjectMaster, ProjectMilestone, ProjectStatus,
+from .models import (AdministrativeApproval, AdministrativeRevision,
+                     FinancialProgress, FinancialProjection,
+                     PhysicalProgress, Project, ProjectAgreement, ProjectBill,
+                     ProjectDpr, ProjectIssue, ProjectMilestone, ProjectStatus,
                      SupplementaryDetail, TechnicalRevision, TenderDetail)
 
 CR_TO_RUPEES = Decimal("10000000")
@@ -93,36 +93,34 @@ def _annotate_latest_subset(qs, as_on_date=None):
     fin = ("-report_date", "-id")
     milestone = ("-as_on_date", "-id")
     bill = ("-submitted_date", "-ra_bill_date", "-id")
-    contract = ("-is_active", "id")
-    forecast = ("-fund_required_month", "-id")
     issue = ("-reported_on", "-id")
     annotations = {
         "aa_amount": _latest(AdministrativeApproval, "amount", *aa),
-        "aa_amount_comments": _latest(AdministrativeApproval, "remarks", *aa),
+        "lc_aa_amount_comments": _latest(AdministrativeApproval, "remarks", *aa),
         "revised_aa_amount": _latest(AdministrativeRevision, "revised_amount", *rev),
-        "aa_amount_revision_date": _latest(AdministrativeRevision, "letter_date", *rev),
-        "revised_aa_comments": _latest(AdministrativeRevision, "remarks", *rev),
+        "lc_aa_amount_revision_date": _latest(AdministrativeRevision, "letter_date", *rev),
+        "lc_revised_aa_comments": _latest(AdministrativeRevision, "remarks", *rev),
         "dpr_amount": _latest(ProjectDpr, "amount", *dpr),
         "nit_publish_date": _latest(TenderDetail, "nit_publish_date", *tender),
-        "nit_publish_comment": _latest(TenderDetail, "nit_remarks", *tender),
+        "lc_nit_publish_comment": _latest(TenderDetail, "nit_remarks", *tender),
         "tec_completed": _latest(TenderDetail, "technical_evaluation_completed", *tender),
-        "tec_completed_comment": _latest(
+        "lc_tec_completed_comment": _latest(
             TenderDetail, "tender_evaluation_remarks", *tender
         ),
         "financial_complete": _latest(TenderDetail, "financial_bid_completed", *tender),
-        "financial_complete_comment": _latest(
+        "lc_financial_complete_comment": _latest(
             TenderDetail, "financial_bid_remarks", *tender
         ),
         "loa_issued": _latest(TenderDetail, "loa_issue_date", *tender),
-        "loa_issued_file": _latest(TenderDetail, "loa_attachment", *tender),
-        "loa_issued_file_name": _latest(TenderDetail, "loa_attachment_name", *tender),
+        "lc_loa_issued_file": _latest(TenderDetail, "loa_attachment", *tender),
+        "lc_loa_issued_file_name": _latest(TenderDetail, "loa_attachment_name", *tender),
         "loa_tender_id": _latest(TenderDetail, "id", *tender),
-        "loa_issued_note": _latest(TenderDetail, "loa_issued", *tender),
+        "lc_loa_issued_note": _latest(TenderDetail, "loa_issued", *tender),
         "agency_name": _latest(ProjectAgreement, "agency__name", *agreement),
-        "agency_notes": _latest(Contract, "agency_notes", *contract),
+        "agency_notes": _latest(ProjectAgreement, "agency_notes", *agreement),
         "agreement_amount": _latest(ProjectAgreement, "agreement_amount", *agreement),
         "agreement_amount_comments": _latest(
-            Contract, "agreement_amount_comments", *contract
+            ProjectAgreement, "agreement_amount_comments", *agreement
         ),
         "agreement_date": _latest(ProjectAgreement, "agreement_date", *agreement),
         "work_order_date": _latest(ProjectAgreement, "work_order_date", *agreement),
@@ -207,9 +205,6 @@ def _annotate_latest_subset(qs, as_on_date=None):
             *issue,
             issue_type__name__iexact="Land Issue",
         ),
-        "forecast_expenditure": _latest(
-            FinancialForecast, "expenditure_rupees", *forecast
-        ),
     }
     today = timezone.localdate()
     current_month = date(today.year, today.month, 1)
@@ -245,18 +240,18 @@ SORT_FIELDS = {
     "major_project_class": "major_project_class",
     "region": "district__region",
     "aa_amount": "aa_amount",
-    "aa_amount_comments": "aa_amount_comments",
+    "aa_amount_comments": "lc_aa_amount_comments",
     "revised_aa_amount": "revised_aa_amount",
-    "aa_amount_revision_date": "aa_amount_revision_date",
-    "revised_aa_comments": "revised_aa_comments",
+    "aa_amount_revision_date": "lc_aa_amount_revision_date",
+    "revised_aa_comments": "lc_revised_aa_comments",
     "nit_publish_date": "nit_publish_date",
-    "nit_publish_comment": "nit_publish_comment",
+    "nit_publish_comment": "lc_nit_publish_comment",
     "tec_completed": "tec_completed",
-    "tec_completed_comment": "tec_completed_comment",
+    "tec_completed_comment": "lc_tec_completed_comment",
     "financial_complete": "financial_complete",
-    "financial_complete_comment": "financial_complete_comment",
+    "financial_complete_comment": "lc_financial_complete_comment",
     "loa_issued": "loa_issued",
-    "loa_issued_note": "loa_issued_note",
+    "loa_issued_note": "lc_loa_issued_note",
     "agency": "agency_name",
     "agency_notes": "agency_notes",
     "agreement_amount": "agreement_amount",
@@ -323,19 +318,17 @@ def _serialize_master(row, sl_no=None, request=None):
     district = row.district
     scheme = row.scheme
     loa_name = (
-        getattr(row, "loa_issued_file_name", None)
-        or Path(getattr(row, "loa_issued_file", None) or "").name
+        getattr(row, "lc_loa_issued_file_name", None)
+        or Path(getattr(row, "lc_loa_issued_file", None) or "").name
     )
     loa_url = ""
     if loa_name and row.pk:
         from django.urls import reverse
 
         loa_url = reverse("report_gen:project_loa_file", args=[row.pk])
-    loa_note = getattr(row, "loa_issued_note", None) or ""
+    loa_note = getattr(row, "lc_loa_issued_note", None) or ""
     loa_date = _iso_date(getattr(row, "loa_issued", None))
     expenditure = getattr(row, "latest_expenditure", None)
-    if expenditure is None:
-        expenditure = getattr(row, "forecast_expenditure", None)
     payload = {
         "id": row.pk,
         "sl_no": sl_no,
@@ -362,18 +355,18 @@ def _serialize_master(row, sl_no=None, request=None):
         "facility_type": row.facility_type.name_en if row.facility_type else "",
         "major_project_class": row.major_project_class or "",
         "aa_amount": _amount(getattr(row, "aa_amount", None)),
-        "aa_amount_comments": getattr(row, "aa_amount_comments", None) or "",
+        "aa_amount_comments": getattr(row, "lc_aa_amount_comments", None) or "",
         "revised_aa_amount": _amount(getattr(row, "revised_aa_amount", None)),
         "aa_amount_revision_date": _iso_date(
-            getattr(row, "aa_amount_revision_date", None)
+            getattr(row, "lc_aa_amount_revision_date", None)
         ),
-        "revised_aa_comments": getattr(row, "revised_aa_comments", None) or "",
+        "revised_aa_comments": getattr(row, "lc_revised_aa_comments", None) or "",
         "nit_publish_date": _iso_date(getattr(row, "nit_publish_date", None)),
-        "nit_publish_comment": getattr(row, "nit_publish_comment", None) or "",
+        "nit_publish_comment": getattr(row, "lc_nit_publish_comment", None) or "",
         "tec_completed": _iso_date(getattr(row, "tec_completed", None)),
-        "tec_completed_comment": getattr(row, "tec_completed_comment", None) or "",
+        "tec_completed_comment": getattr(row, "lc_tec_completed_comment", None) or "",
         "financial_complete": _iso_date(getattr(row, "financial_complete", None)),
-        "financial_complete_comment": getattr(row, "financial_complete_comment", None)
+        "financial_complete_comment": getattr(row, "lc_financial_complete_comment", None)
         or "",
         "loa_issued": loa_note or loa_date,
         "loa_issued_file": loa_name,
@@ -477,7 +470,7 @@ def _search_master(qs, request):
 
 
 def master_base_qs():
-    return ProjectMaster.objects.select_related(
+    return Project.objects.select_related(
         "district",
         "subdivision",
         "block",

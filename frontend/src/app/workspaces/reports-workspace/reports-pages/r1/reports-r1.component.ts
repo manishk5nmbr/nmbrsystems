@@ -1,14 +1,11 @@
 import { Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
-import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
 import {
   ReportPreviewRow,
-  ReportProject,
   ReportSheet,
   ReportsApiService,
   excelFilename,
@@ -16,17 +13,6 @@ import {
   compareMixedText,
 } from '../../reports-services/reports-api.service';
 import { DistrictScopeService } from '../../reports-services/district-scope.service';
-import {
-  EXCEL_COLUMNS,
-  isDateField as fieldIsDate,
-  isFileField as fieldIsFile,
-  toDateInputValue,
-} from '../projects/reports-projects.component';
-import { ProjectActivityLog } from '../projects/project-activity-log.component';
-import { ProjectFinancialForecasts } from '../projects/project-financial-forecasts.component';
-import { ProjectFinancialReports } from '../projects/project-financial-reports.component';
-import { ProjectMetadataFields } from '../projects/project-metadata-fields.component';
-import { ProjectProgressions } from '../projects/project-progressions.component';
 
 const BLANK = '__blank__';
 const MULTI_SEP = '||';
@@ -54,23 +40,14 @@ const CENTER_KEYS = new Set([
 
 @Component({
   selector: 'app-reports-r1',
-  imports: [
-    FormsModule,
-    Btn,
-    Spinner,
-    ProjectActivityLog,
-    ProjectProgressions,
-    ProjectFinancialReports,
-    ProjectFinancialForecasts,
-    ProjectMetadataFields,
-  ],
+  imports: [FormsModule, Btn, Spinner],
   templateUrl: './reports-r1.component.html',
-  styleUrls: ['../projects/reports-projects.component.scss', './reports-r1.component.scss'],
+  styleUrls: ['../projects/reports-register.scss', './reports-r1.component.scss'],
 })
 export class ReportsR1Component {
   private readonly api = inject(ReportsApiService);
   private readonly route = inject(ActivatedRoute);
-  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   private readonly scope = inject(DistrictScopeService);
   private readonly reloadOnScope = effect(() => {
     this.scope.revision();
@@ -80,8 +57,6 @@ export class ReportsR1Component {
       }
     });
   });
-
-  protected readonly isAdmin = this.auth.isAdmin();
 
   protected asOnDate = localIsoDate();
   protected readonly code = signal('R1');
@@ -173,19 +148,6 @@ export class ReportsR1Component {
   protected readonly filterCount = computed(() => Object.keys(this.columnFilters()).length);
 
   protected readonly expanded = signal('');
-  protected readonly openProgressionId = signal<number | null>(null);
-  protected readonly editFields = EXCEL_COLUMNS.filter((col) => col.editable);
-  protected readonly editOpen = signal(false);
-  protected editTab: 'metadata' | 'progress' | 'financial' | 'activity' = 'metadata';
-  protected readonly editLoading = signal(false);
-  protected readonly editSaving = signal(false);
-  protected readonly editError = signal('');
-  protected readonly editProject = signal<ReportProject | null>(null);
-  protected editDraft: Record<string, string> = {};
-  protected editLoaFile: File | null = null;
-  protected editLoaRemove = false;
-  protected deleteConfirmOpen = false;
-  protected deleteConfirmText = '';
 
   constructor() {
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
@@ -202,7 +164,6 @@ export class ReportsR1Component {
     this.sort.set('');
     this.openFilter = null;
     this.expanded.set('');
-    this.openProgressionId.set(null);
     this.api.preview(code, this.asOnDate).subscribe({
       next: (res) => {
         this.title.set(res.name);
@@ -228,10 +189,6 @@ export class ReportsR1Component {
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
-    if (this.editOpen()) {
-      this.closeEdit();
-      return;
-    }
     this.openFilter = null;
   }
 
@@ -253,175 +210,9 @@ export class ReportsR1Component {
     event.stopPropagation();
     event.preventDefault();
     this.openFilter = null;
-    this.editOpen.set(true);
-    this.editTab = 'metadata';
-    this.editLoading.set(true);
-    this.editSaving.set(false);
-    this.editError.set('');
-    this.editProject.set(null);
-    this.editDraft = {};
-    this.editLoaFile = null;
-    this.editLoaRemove = false;
-    this.api.projects({ id: row.id, limit: 1 }).subscribe({
-      next: (res) => {
-        const project = res.projects[0] ?? null;
-        if (!project) {
-          this.editError.set('This project was not found in Project metadata.');
-          this.editLoading.set(false);
-          return;
-        }
-        this.editProject.set(project);
-        this.editDraft = {};
-        for (const col of this.editFields) {
-          if (fieldIsFile(col.key)) {
-            continue;
-          }
-          const value = String(
-            (project as unknown as Record<string, string | number | undefined>)[col.key] ?? '',
-          );
-          this.editDraft[col.key] = fieldIsDate(col.key) ? toDateInputValue(value) : value;
-        }
-        this.editLoading.set(false);
-      },
-      error: () => {
-        this.editError.set('Could not load this project from Project metadata.');
-        this.editLoading.set(false);
-      },
-    });
-  }
-
-  protected closeEdit(): void {
-    if (this.editSaving()) {
-      return;
+    if (row.id) {
+      this.router.navigate(['/reports/register', row.id, 'stages']);
     }
-    this.editOpen.set(false);
-    this.editTab = 'metadata';
-    this.editProject.set(null);
-    this.editDraft = {};
-    this.editError.set('');
-    this.editLoaFile = null;
-    this.editLoaRemove = false;
-    this.deleteConfirmOpen = false;
-    this.deleteConfirmText = '';
-  }
-
-  protected saveEdit(): void {
-    const project = this.editProject();
-    if (!this.isAdmin || !project) {
-      return;
-    }
-    if ((this.editDraft['revised_aa_amount'] || '').trim() && !(this.editDraft['revised_aa_comments'] || '').trim()) {
-      this.editError.set('Revised A.A. comments are required when a revised amount is entered');
-      return;
-    }
-    const changes = this.editFields.filter((col) => {
-      if (fieldIsFile(col.key)) {
-        return false;
-      }
-      const current = String(
-        (project as unknown as Record<string, string | number | undefined>)[col.key] ?? '',
-      );
-      const next = this.editDraft[col.key] ?? '';
-      if (fieldIsDate(col.key)) {
-        return next !== toDateInputValue(current);
-      }
-      return next !== current;
-    });
-    const ops = changes.map((col) =>
-      this.api.updateProject(
-        project.id,
-        String(col.key),
-        this.editDraft[col.key] ?? '',
-        project.sl_no,
-      ),
-    );
-    if (this.editLoaRemove && !this.editLoaFile) {
-      ops.push(this.api.deleteLoaFile(project.id));
-    }
-    if (this.editLoaFile) {
-      ops.push(this.api.uploadLoaFile(project.id, this.editLoaFile));
-    }
-    if (!ops.length) {
-      this.closeEdit();
-      return;
-    }
-    this.editSaving.set(true);
-    this.editError.set('');
-    forkJoin(ops).subscribe({
-      next: () => {
-        this.editSaving.set(false);
-        this.editOpen.set(false);
-        this.editProject.set(null);
-        this.editLoaFile = null;
-        this.editLoaRemove = false;
-        this.reloadPreview();
-      },
-      error: (err) => {
-        this.editSaving.set(false);
-        this.editError.set(err?.error?.error || 'Could not save changes.');
-      },
-    });
-  }
-
-  protected openDelete(): void {
-    if (!this.isAdmin || this.editSaving() || !this.editProject()) {
-      return;
-    }
-    this.deleteConfirmText = '';
-    this.editError.set('');
-    this.deleteConfirmOpen = true;
-  }
-
-  protected cancelDelete(): void {
-    if (this.editSaving()) {
-      return;
-    }
-    this.deleteConfirmOpen = false;
-    this.deleteConfirmText = '';
-  }
-
-  protected deleteProject(): void {
-    const project = this.editProject();
-    if (!this.isAdmin || !project || this.editSaving()) {
-      return;
-    }
-    if (this.deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
-      this.editError.set('Type DELETE to confirm removing this project.');
-      return;
-    }
-    this.editSaving.set(true);
-    this.editError.set('');
-    this.api.deleteProject(project.id).subscribe({
-      next: () => {
-        this.editSaving.set(false);
-        this.deleteConfirmOpen = false;
-        this.deleteConfirmText = '';
-        this.editOpen.set(false);
-        this.editProject.set(null);
-        this.editDraft = {};
-        this.editLoaFile = null;
-        this.editLoaRemove = false;
-        this.reloadPreview();
-      },
-      error: (err) => {
-        this.editSaving.set(false);
-        this.editError.set(err?.error?.error || 'Could not remove this project.');
-      },
-    });
-  }
-
-  protected loaFileUrl(row: ReportProject | null | undefined): string {
-    return row?.loa_issued_file_url || '';
-  }
-
-  protected onEditLoaPicked(file: File | null): void {
-    this.editLoaFile = file;
-    this.editLoaRemove = false;
-  }
-
-  protected clearEditLoaFile(): void {
-    this.editLoaFile = null;
-    this.editLoaRemove = true;
   }
 
   protected reloadPreview(): void {
@@ -461,17 +252,6 @@ export class ReportsR1Component {
   protected toggleExpand(row: ReportPreviewRow, key: string): void {
     const id = this.cellKey(row, key);
     this.expanded.set(this.expanded() === id ? '' : id);
-  }
-
-  protected isProgressionOpen(row: ReportPreviewRow): boolean {
-    return this.openProgressionId() === row.id;
-  }
-
-  protected toggleProgression(row: ReportPreviewRow, event: Event): void {
-    event.stopPropagation();
-    event.preventDefault();
-    this.openFilter = null;
-    this.openProgressionId.update((id) => (id === row.id ? null : (row.id ?? null)));
   }
 
   protected cell(row: ReportPreviewRow, key: string): string {

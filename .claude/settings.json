@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git ls-tree *)",
+      "Bash(git grep *)",
+      "Bash(git rev-list *)",
+      "Bash(git diff-tree *)",
+      "Bash(git merge-base *)",
+      "Bash(python3 -m py_compile *)",
+      "Bash(systemctl cat *)",
+      "Bash(systemctl status *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/auto_approve_readonly.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

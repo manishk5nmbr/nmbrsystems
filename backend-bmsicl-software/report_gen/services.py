@@ -18,16 +18,15 @@ from .activity import record_activity
 from .classify import classify_facility
 from .models import (DEFAULT_AGENCY_TYPES, DEFAULT_CONSULTANT_TYPES,
                      DEFAULT_COUNTRY_CODE, ActivityEvent, ActivitySource,
-                     Agency, AgencyStatus, AgencyStatusEvent, AgencyType,
-                     AmountUnit, Block, Constituency, ConsultantMaster,
-                     ConsultantType, Contract, Country, District, FacilityType,
-                     FinancialForecast, FinancialReport, ImportBatch,
-                     ImportBatchStatus, ImportIssue, IssueCategory, IssueSeverity,
-                     AdministrativeApproval, AdministrativeRevision,
-                     FinancialProgress, Panchayat, PhysicalProgress,
-                     ProgressSnapshot, Project, ProjectBill, ProjectIssue,
-                     ProjectProgression, Scheme, SupplementaryDetail,
-                     TechnicalRevision, TenderDetail, Subdivision)
+                     AdministrativeApproval, AdministrativeRevision, Agency,
+                     AgencyStatus, AgencyStatusEvent, AgencyType, Block,
+                     Constituency, ConsultantMaster, ConsultantType, Country,
+                     District, FacilityType, FinancialProgress, ImportBatch,
+                     ImportBatchStatus, ImportIssue, IssueCategory,
+                     IssueSeverity, Panchayat, PhysicalProgress, Project,
+                     ProjectBill, ProjectBillPayment, ProjectIssue,
+                     ProjectMilestone, Scheme, Subdivision, SupplementaryDetail,
+                     TechnicalRevision, TenderDetail)
 from .official_geo import district_key, suggest_block, suggest_constituency
 from .parser import (ParsedMonthlyFundRequirement, ParsedRow, parse_date,
                      parse_district_wise, parse_month, parse_number, slug)
@@ -54,90 +53,14 @@ PROJECT_UPDATE_FIELDS = [
     "longitude",
     "project_name",
     "major_project_class",
-    "aa_amount_rupees",
-    "aa_unit_as_entered",
-    "aa_amount_raw",
     "project_letter_num",
-    "revised_aa_amount_rupees",
-    "revised_aa_amount_raw",
     "project_group_name",
     "description",
-    "aa_amount_revision_date",
-    "aa_amount_comments",
-    "revised_aa_comments",
-    "nit_publish_date_raw",
-    "nit_publish_comment",
-    "tec_completed_raw",
-    "tec_completed_comment",
-    "financial_complete_raw",
-    "financial_complete_comment",
-    "loa_issued_raw",
-    "loa_issued_note",
-    "duration_tentative_raw",
-    "duration_actual_raw",
     "status",
-    "expected_completion_raw",
     "source_file",
     "source_sheet",
     "source_row",
     "natural_key",
-    "updated_date",
-]
-CONTRACT_UPDATE_FIELDS = [
-    "agency",
-    "agency_notes",
-    "agreement_amount_raw",
-    "agreement_amount_rupees",
-    "agreement_amount_comments",
-    "revised_amount_rupees",
-    "revised_amount_raw",
-    "agreement_date_raw",
-    "work_order_date_raw",
-    "is_package",
-    "start_date_raw",
-    "start_date",
-    "scheduled_completion_raw",
-    "scheduled_completion_date",
-    "updated_date",
-]
-SNAPSHOT_UPDATE_FIELDS = [
-    "physical_pct",
-    "financial_pct",
-    "pct_scale_inferred",
-    "current_status_text",
-    "remarks_text",
-    "status",
-    "source_file",
-    "source_sheet",
-    "source_row",
-    "updated_date",
-]
-PROGRESSION_UPDATE_FIELDS = [
-    "physical_pct",
-    "financial_pct",
-    "status",
-    "status_text",
-    "comments",
-    "amount_spent_rupees",
-    "updated_date",
-]
-FINANCE_REPORT_UPDATE_FIELDS = [
-    "bill_submitted_date",
-    "bill_date",
-    "bill_reimbursed_date",
-    "bill_amount_hq_rupees",
-    "bill_amount_hq_raw",
-    "remarks",
-    "updated_date",
-]
-FINANCE_FORECAST_UPDATE_FIELDS = [
-    "fund_required_month",
-    "fund_requirement_rupees",
-    "fund_requirement_raw",
-    "expenditure_as_of_month",
-    "expenditure_rupees",
-    "expenditure_raw",
-    "remarks",
     "updated_date",
 ]
 BATCH_PROGRESS_FIELDS = [
@@ -1569,22 +1492,27 @@ def _update_or_create_latest(model, project: Project, defaults: dict, **lookup):
     return row
 
 
+def _cr_to_rupees(value: Decimal | None) -> Decimal | None:
+    return value * CR_TO_RUPEES if value is not None else None
+
+
 def _sync_import_lifecycle(
-    project: Project, row: ParsedRow, batch: ImportBatch
-) -> None:
+    project: Project, row: ParsedRow, batch: ImportBatch, cache: _LookupCache
+) -> bool:
+    """Write one parsed register row into the lifecycle tables.
+
+    Returns True when a progress row was written for batch.as_on_date.
+    """
     actor = batch.imported_by
-    if row.aa_value is not None or row.aa_raw:
+    audit = {"created_by": actor, "updated_by": actor}
+    if row.aa_value is not None or row.aa_raw or row.aa_amount_comments:
         _update_or_create_latest(
             AdministrativeApproval,
             project,
             {
-                "amount": (
-                    row.aa_value * CR_TO_RUPEES
-                    if row.aa_value is not None
-                    else None
-                ),
-                "created_by": actor,
-                "updated_by": actor,
+                "amount": _cr_to_rupees(row.aa_value),
+                "remarks": row.aa_amount_comments or "",
+                **audit,
             },
         )
     if row.revised_aa_value is not None or row.revised_aa_raw:
@@ -1592,30 +1520,17 @@ def _sync_import_lifecycle(
             AdministrativeRevision,
             project,
             {
-                "revised_amount": (
-                    row.revised_aa_value * CR_TO_RUPEES
-                    if row.revised_aa_value is not None
-                    else None
-                ),
+                "revised_amount": _cr_to_rupees(row.revised_aa_value),
                 "letter_date": parse_date(row.revised_aa_date_raw),
                 "remarks": row.revised_aa_comments,
-                "created_by": actor,
-                "updated_by": actor,
+                **audit,
             },
         )
     if row.revised_amount_value is not None or row.revised_amount_raw:
         _update_or_create_latest(
             TechnicalRevision,
             project,
-            {
-                "revised_amount": (
-                    row.revised_amount_value * CR_TO_RUPEES
-                    if row.revised_amount_value is not None
-                    else None
-                ),
-                "created_by": actor,
-                "updated_by": actor,
-            },
+            {"revised_amount": _cr_to_rupees(row.revised_amount_value), **audit},
         )
 
     tender_values = (
@@ -1623,25 +1538,31 @@ def _sync_import_lifecycle(
         row.tec_completed_raw,
         row.financial_complete_raw,
         row.loa_issued_raw,
+        row.nit_publish_comment,
+        row.tec_completed_comment,
+        row.financial_complete_comment,
+        row.loa_issued_note,
     )
     if any(tender_values):
-        loa_text = (row.loa_issued_raw or "").strip().lower()
+        loa_text = (row.loa_issued_note or row.loa_issued_raw or "").strip().lower()
         loa_date = parse_date(row.loa_issued_raw)
         _update_or_create_latest(
             TenderDetail,
             project,
             {
                 "nit_publish_date": parse_date(row.nit_publish_raw),
+                "nit_remarks": row.nit_publish_comment or "",
                 "technical_evaluation_completed": parse_date(row.tec_completed_raw),
+                "tender_evaluation_remarks": row.tec_completed_comment or "",
                 "financial_bid_completed": parse_date(row.financial_complete_raw),
+                "financial_bid_remarks": row.financial_complete_comment or "",
                 "loa_issued": (
                     "Yes"
                     if loa_date or loa_text in {"yes", "y"}
                     else ("No" if loa_text in {"no", "n"} else "")
                 ),
                 "loa_issue_date": loa_date,
-                "created_by": actor,
-                "updated_by": actor,
+                **audit,
             },
         )
 
@@ -1650,13 +1571,10 @@ def _sync_import_lifecycle(
         _update_or_create_latest(
             SupplementaryDetail,
             project,
-            {
-                "expected_completion": expected_completion,
-                "created_by": actor,
-                "updated_by": actor,
-            },
+            {"expected_completion": expected_completion, **audit},
         )
 
+    progressed = False
     if row.physical_pct is not None or row.status_text or row.remarks:
         _update_or_create_latest(
             PhysicalProgress,
@@ -1665,40 +1583,66 @@ def _sync_import_lifecycle(
                 "physical_pct": row.physical_pct,
                 "remarks": row.status_text,
                 "update_remarks": row.remarks,
-                "created_by": actor,
-                "updated_by": actor,
+                **audit,
             },
             report_date=batch.as_on_date,
         )
+        progressed = True
     if row.financial_pct is not None:
         _update_or_create_latest(
             FinancialProgress,
             project,
-            {
-                "financial_pct": row.financial_pct,
-                "remarks": row.remarks,
-                "created_by": actor,
-                "updated_by": actor,
-            },
+            {"financial_pct": row.financial_pct, "remarks": row.remarks, **audit},
             report_date=batch.as_on_date,
+        )
+        progressed = True
+    spent = _cr_to_rupees(row.expenditure_value)
+    if spent is not None and spent >= 0:
+        spent_on = parse_month(row.expenditure_as_of_month_raw) or batch.as_on_date
+        _update_or_create_latest(
+            ProjectMilestone,
+            project,
+            {
+                "expenditure_amount": spent,
+                "physical_pct": row.physical_pct,
+                "financial_pct": row.financial_pct,
+                "work_details": row.status_text or "",
+                **audit,
+            },
+            as_on_date=spent_on,
         )
 
     bill_date = parse_date(row.bill_submitted_date_raw)
-    if row.bill_amount_hq_value is not None or row.bill_amount_hq_raw or bill_date:
-        _update_or_create_latest(
+    has_bill = (
+        row.bill_amount_hq_value is not None
+        or row.bill_amount_hq_raw
+        or bill_date
+        or row.bill_date_raw
+        or row.bill_reimbursed_date_raw
+        or row.bill_remarks
+    )
+    if has_bill:
+        amount = _cr_to_rupees(row.bill_amount_hq_value)
+        bill = _update_or_create_latest(
             ProjectBill,
             project,
             {
-                "amount_submitted_hq": (
-                    row.bill_amount_hq_value * CR_TO_RUPEES
-                    if row.bill_amount_hq_value is not None
-                    else None
-                ),
-                "created_by": actor,
-                "updated_by": actor,
+                "amount_submitted_hq": amount,
+                "ra_bill_date": parse_date(row.bill_date_raw),
+                "remarks": row.bill_remarks or "",
+                **audit,
             },
             submitted_date=bill_date or batch.as_on_date,
         )
+        reimbursed = parse_date(row.bill_reimbursed_date_raw)
+        if reimbursed:
+            _update_or_create_latest(
+                ProjectBillPayment,
+                project,
+                {"amount_paid": amount, **audit},
+                bill=bill,
+                payment_date=reimbursed,
+            )
 
     if row.land_issue_details:
         category, _ = IssueCategory.objects.get_or_create(
@@ -1710,12 +1654,36 @@ def _sync_import_lifecycle(
             {
                 "issue_details": row.land_issue_details,
                 "resolution_status": ProjectIssue.ResolutionStatus.OPEN,
-                "created_by": actor,
-                "updated_by": actor,
+                **audit,
             },
             issue_type=category,
             reported_on=batch.as_on_date,
         )
+
+    agreement_values = {
+        "agency": cache.resolve_agency(row.agency_raw),
+        "agency_notes": row.agency_notes or "",
+        "agreement_amount": _cr_to_rupees(row.agreement_value),
+        "agreement_amount_comments": row.agreement_amount_comments or "",
+        "agreement_date": parse_date(row.agreement_date_raw),
+        "work_order_date": parse_date(row.work_order_date_raw),
+        "start_date": parse_date(row.start_raw),
+        "completion_date": parse_date(row.completion_raw) or expected_completion,
+        "duration_months": _duration_months(row),
+    }
+    if any(value not in (None, "") for value in agreement_values.values()):
+        from .projections import sync_import_agreement
+
+        sync_import_agreement(project.id, agreement_values)
+    return progressed
+
+
+def _duration_months(row: ParsedRow) -> int | None:
+    for raw in (row.duration_months_raw, row.duration_actual_raw):
+        match = re.search(r"\d+", raw or "")
+        if match and int(match.group()) > 0:
+            return int(match.group())
+    return None
 
 
 def _apply_rows(
@@ -1761,24 +1729,7 @@ def _apply_rows(
             "project_name": row.project_name[:500],
             "major_project_class": major
             or (facility.major_project_class if facility else ""),
-            "aa_amount_rupees": (
-                (row.aa_value * CR_TO_RUPEES) if row.aa_value is not None else None
-            ),
-            "aa_unit_as_entered": AmountUnit.CR,
-            "aa_amount_raw": row.aa_raw,
-            "revised_aa_amount_rupees": (
-                (row.revised_aa_value * CR_TO_RUPEES)
-                if row.revised_aa_value is not None
-                else None
-            ),
-            "revised_aa_amount_raw": row.revised_aa_raw,
-            "nit_publish_date_raw": (row.nit_publish_raw or "")[:255],
-            "tec_completed_raw": (row.tec_completed_raw or "")[:255],
-            "financial_complete_raw": (row.financial_complete_raw or "")[:255],
-            "loa_issued_raw": (row.loa_issued_raw or "")[:255],
-            "duration_tentative_raw": (row.duration_months_raw or "")[:80],
             "status": infer_status(row.status_text),
-            "expected_completion_raw": row.expected_completion_raw[:255],
             "source_file": batch.source_filename[:255],
             "source_sheet": row.source_sheet[:80],
             "source_row": row.source_row,
@@ -1787,23 +1738,6 @@ def _apply_rows(
             defaults["project_group_name"] = row.project_group_raw[:255]
         if row.description_raw:
             defaults["description"] = row.description_raw
-        revision_date = parse_date(row.revised_aa_date_raw)
-        if revision_date:
-            defaults["aa_amount_revision_date"] = revision_date
-        if row.revised_aa_comments:
-            defaults["revised_aa_comments"] = row.revised_aa_comments
-        if row.aa_amount_comments:
-            defaults["aa_amount_comments"] = row.aa_amount_comments
-        if row.nit_publish_comment:
-            defaults["nit_publish_comment"] = row.nit_publish_comment
-        if row.tec_completed_comment:
-            defaults["tec_completed_comment"] = row.tec_completed_comment
-        if row.financial_complete_comment:
-            defaults["financial_complete_comment"] = row.financial_complete_comment
-        if row.loa_issued_note:
-            defaults["loa_issued_note"] = row.loa_issued_note[:255]
-        if row.duration_actual_raw:
-            defaults["duration_actual_raw"] = row.duration_actual_raw[:80]
         prepared.append((row, natural_key, seq, defaults, district))
 
     cache.ensure_projects_loaded()
@@ -1851,336 +1785,16 @@ def _apply_rows(
     if to_update:
         Project.objects.bulk_update(to_update, PROJECT_UPDATE_FIELDS, batch_size=200)
 
-    project_ids = [project.id for project in seen.values() if project.id]
-    contracts_by_pid = {
-        contract.project_id: contract
-        for contract in Contract.objects.filter(
-            project_id__in=project_ids, is_active=True
-        )
-    }
-    snapshots_by_key = {
-        (snap.project_id, snap.as_on_date): snap
-        for snap in ProgressSnapshot.objects.filter(
-            project_id__in=project_ids, as_on_date=batch.as_on_date
-        )
-    }
-    progressions_by_key = {
-        (row.project_id, row.report_date): row
-        for row in ProjectProgression.objects.filter(
-            project_id__in=project_ids, report_date=batch.as_on_date
-        )
-    }
-    finance_reports_by_key = {
-        (row.project_id, row.bill_submitted_date): row
-        for row in FinancialReport.objects.filter(project_id__in=project_ids)
-    }
-    default_fund_month = batch.as_on_date.replace(day=1)
-    forecasts_by_key = {
-        (row.project_id, row.fund_required_month): row
-        for row in FinancialForecast.objects.filter(project_id__in=project_ids)
-    }
-    contracts_create: list[Contract] = []
-    contracts_update: list[Contract] = []
-    snaps_create: list[ProgressSnapshot] = []
-    snaps_update: list[ProgressSnapshot] = []
-    progressions_create: list[ProjectProgression] = []
-    progressions_update: list[ProjectProgression] = []
-    finance_reports_create: list[FinancialReport] = []
-    finance_reports_update: list[FinancialReport] = []
-    forecasts_create: list[FinancialForecast] = []
-    forecasts_update: list[FinancialForecast] = []
-    contract_seen: set[int] = set()
-    snap_seen: set[int] = set()
-    progression_seen: set[int] = set()
-    finance_report_seen: set[tuple[int, date]] = set()
-    forecast_seen: set[tuple[int, date]] = set()
-
+    progress_rows = 0
     for row, natural_key, seq, _defaults, _district in prepared:
         project = seen[(natural_key, seq)]
-        agency = cache.resolve_agency(row.agency_raw)
-        contract_fields = {
-            "agency": agency,
-            "agency_notes": row.agency_notes or "",
-            "agreement_amount_raw": row.agreement_raw,
-            "agreement_amount_rupees": (
-                row.agreement_value * CR_TO_RUPEES
-                if row.agreement_value is not None
-                else None
-            ),
-            "agreement_amount_comments": row.agreement_amount_comments or "",
-            "revised_amount_raw": row.revised_amount_raw,
-            "revised_amount_rupees": (
-                (row.revised_amount_value * CR_TO_RUPEES)
-                if row.revised_amount_value is not None
-                else None
-            ),
-            "agreement_date_raw": (row.agreement_date_raw or "")[:255],
-            "work_order_date_raw": (row.work_order_date_raw or "")[:255],
-            "is_package": "package" in (row.agreement_raw or "").lower(),
-            "start_date_raw": row.start_raw[:255],
-            "start_date": parse_date(row.start_raw),
-            "scheduled_completion_raw": row.completion_raw[:255],
-            "scheduled_completion_date": parse_date(row.completion_raw),
-        }
-        contract = contracts_by_pid.get(project.id)
-        if contract:
-            for field, value in contract_fields.items():
-                setattr(contract, field, value)
-            contract.updated_date = now
-            if project.id not in contract_seen:
-                contracts_update.append(contract)
-                contract_seen.add(project.id)
-        elif project.id not in contract_seen:
-            created_contract = Contract(project=project, **contract_fields)
-            contracts_create.append(created_contract)
-            contracts_by_pid[project.id] = created_contract
-            contract_seen.add(project.id)
-        else:
-            existing_new = contracts_by_pid[project.id]
-            for field, value in contract_fields.items():
-                setattr(existing_new, field, value)
-
-        snap_fields = {
-            "physical_pct": row.physical_pct,
-            "financial_pct": row.financial_pct,
-            "pct_scale_inferred": row.pct_scale,
-            "current_status_text": row.status_text,
-            "remarks_text": row.remarks,
-            "status": infer_status(row.status_text),
-            "source_file": batch.source_filename,
-            "source_sheet": row.source_sheet,
-            "source_row": row.source_row,
-        }
-        snap = snapshots_by_key.get((project.id, batch.as_on_date))
-        if snap:
-            for field, value in snap_fields.items():
-                setattr(snap, field, value)
-            snap.updated_date = now
-            if project.id not in snap_seen:
-                snaps_update.append(snap)
-                snap_seen.add(project.id)
-        elif project.id not in snap_seen:
-            created_snap = ProgressSnapshot(
-                project=project, as_on_date=batch.as_on_date, **snap_fields
-            )
-            snaps_create.append(created_snap)
-            snapshots_by_key[(project.id, batch.as_on_date)] = created_snap
-            snap_seen.add(project.id)
-        else:
-            existing_snap = snapshots_by_key[(project.id, batch.as_on_date)]
-            for field, value in snap_fields.items():
-                setattr(existing_snap, field, value)
-
-        prog_fields = {
-            "physical_pct": row.physical_pct,
-            "financial_pct": row.financial_pct,
-            "status": infer_status(row.status_text),
-            "status_text": row.status_text or "",
-            "comments": row.remarks or "",
-            "amount_spent_rupees": (
-                row.expenditure_value * CR_TO_RUPEES
-                if row.expenditure_value is not None
-                else None
-            ),
-        }
-        progression = progressions_by_key.get((project.id, batch.as_on_date))
-        if progression:
-            for field, value in prog_fields.items():
-                setattr(progression, field, value)
-            progression.updated_date = now
-            if project.id not in progression_seen:
-                progressions_update.append(progression)
-                progression_seen.add(project.id)
-        elif project.id not in progression_seen:
-            created_prog = ProjectProgression(
-                project=project, report_date=batch.as_on_date, **prog_fields
-            )
-            progressions_create.append(created_prog)
-            progressions_by_key[(project.id, batch.as_on_date)] = created_prog
-            progression_seen.add(project.id)
-        else:
-            existing_prog = progressions_by_key[(project.id, batch.as_on_date)]
-            for field, value in prog_fields.items():
-                setattr(existing_prog, field, value)
-
-        submitted_date = parse_date(row.bill_submitted_date_raw) or (
-            batch.as_on_date
-            if row.bill_date_raw
-            or row.bill_reimbursed_date_raw
-            or row.bill_amount_hq_raw
-            or row.bill_amount_hq_value is not None
-            or row.bill_remarks
-            else None
-        )
-        if submitted_date and project.id:
-            report_fields = {
-                "bill_submitted_date": submitted_date,
-                "bill_date": parse_date(row.bill_date_raw),
-                "bill_reimbursed_date": parse_date(row.bill_reimbursed_date_raw),
-                "bill_amount_hq_raw": row.bill_amount_hq_raw or "",
-                "bill_amount_hq_rupees": (
-                    (row.bill_amount_hq_value * CR_TO_RUPEES)
-                    if row.bill_amount_hq_value is not None
-                    else None
-                ),
-                "remarks": row.bill_remarks or "",
-            }
-            report_key = (project.id, submitted_date)
-            report = finance_reports_by_key.get(report_key)
-            if report:
-                for field, value in report_fields.items():
-                    setattr(report, field, value)
-                report.updated_date = now
-                if report_key not in finance_report_seen:
-                    finance_reports_update.append(report)
-                    finance_report_seen.add(report_key)
-            elif report_key not in finance_report_seen:
-                created_report = FinancialReport(
-                    project=project,
-                    created_by=batch.imported_by,
-                    **report_fields,
-                )
-                finance_reports_create.append(created_report)
-                finance_reports_by_key[report_key] = created_report
-                finance_report_seen.add(report_key)
-            else:
-                existing_report = finance_reports_by_key[report_key]
-                for field, value in report_fields.items():
-                    setattr(existing_report, field, value)
-
-        has_forecast = bool(
-            row.fund_requirement_raw
-            or row.fund_requirement_value is not None
-            or row.fund_required_month_raw
-            or row.expenditure_raw
-            or row.expenditure_value is not None
-            or row.expenditure_as_of_month_raw
-            or row.forecast_remarks
-        )
-        if project.id and has_forecast:
-            fund_month = parse_month(row.fund_required_month_raw) or default_fund_month
-            exp_month = parse_month(row.expenditure_as_of_month_raw) or fund_month
-            forecast_fields = {
-                "fund_required_month": fund_month,
-                "fund_requirement_raw": row.fund_requirement_raw or "",
-                "fund_requirement_rupees": (
-                    (row.fund_requirement_value * CR_TO_RUPEES)
-                    if row.fund_requirement_value is not None
-                    else None
-                ),
-                "expenditure_as_of_month": exp_month,
-                "expenditure_raw": row.expenditure_raw or "",
-                "expenditure_rupees": (
-                    (row.expenditure_value * CR_TO_RUPEES)
-                    if row.expenditure_value is not None
-                    else None
-                ),
-                "remarks": row.forecast_remarks or "",
-            }
-            forecast_key = (project.id, fund_month)
-            forecast = forecasts_by_key.get(forecast_key)
-            if forecast:
-                for field, value in forecast_fields.items():
-                    setattr(forecast, field, value)
-                forecast.updated_date = now
-                if forecast_key not in forecast_seen:
-                    forecasts_update.append(forecast)
-                    forecast_seen.add(forecast_key)
-            elif forecast_key not in forecast_seen:
-                created_forecast = FinancialForecast(
-                    project=project,
-                    created_by=batch.imported_by,
-                    **forecast_fields,
-                )
-                forecasts_create.append(created_forecast)
-                forecasts_by_key[forecast_key] = created_forecast
-                forecast_seen.add(forecast_key)
-            else:
-                existing_forecast = forecasts_by_key[forecast_key]
-                for field, value in forecast_fields.items():
-                    setattr(existing_forecast, field, value)
-
-        for monthly in row.monthly_fund_requirements:
-            forecast_key = (project.id, monthly.month)
-            forecast_fields = {
-                "fund_required_month": monthly.month,
-                "fund_requirement_raw": monthly.raw_value,
-                "fund_requirement_rupees": (
-                    monthly.value * CR_TO_RUPEES
-                    if monthly.value is not None
-                    else None
-                ),
-                "remarks": row.forecast_remarks or "",
-            }
-            forecast = forecasts_by_key.get(forecast_key)
-            if forecast:
-                for field, value in forecast_fields.items():
-                    setattr(forecast, field, value)
-                forecast.updated_date = now
-                if forecast_key not in forecast_seen:
-                    forecasts_update.append(forecast)
-                    forecast_seen.add(forecast_key)
-            elif forecast_key not in forecast_seen:
-                created_forecast = FinancialForecast(
-                    project=project,
-                    created_by=batch.imported_by,
-                    **forecast_fields,
-                )
-                forecasts_create.append(created_forecast)
-                forecasts_by_key[forecast_key] = created_forecast
-                forecast_seen.add(forecast_key)
-            else:
-                existing_forecast = forecasts_by_key[forecast_key]
-                for field, value in forecast_fields.items():
-                    setattr(existing_forecast, field, value)
-
-    if contracts_create:
-        Contract.objects.bulk_create(contracts_create, batch_size=200)
-    if contracts_update:
-        Contract.objects.bulk_update(
-            contracts_update, CONTRACT_UPDATE_FIELDS, batch_size=200
-        )
-    if snaps_create:
-        ProgressSnapshot.objects.bulk_create(snaps_create, batch_size=200)
-    if snaps_update:
-        ProgressSnapshot.objects.bulk_update(
-            snaps_update, SNAPSHOT_UPDATE_FIELDS, batch_size=200
-        )
-    if progressions_create:
-        ProjectProgression.objects.bulk_create(progressions_create, batch_size=200)
-    if progressions_update:
-        ProjectProgression.objects.bulk_update(
-            progressions_update, PROGRESSION_UPDATE_FIELDS, batch_size=200
-        )
-    if finance_reports_create:
-        FinancialReport.objects.bulk_create(finance_reports_create, batch_size=200)
-    if finance_reports_update:
-        FinancialReport.objects.bulk_update(
-            finance_reports_update, FINANCE_REPORT_UPDATE_FIELDS, batch_size=200
-        )
-    if forecasts_create:
-        FinancialForecast.objects.bulk_create(forecasts_create, batch_size=200)
-    if forecasts_update:
-        FinancialForecast.objects.bulk_update(
-            forecasts_update, FINANCE_FORECAST_UPDATE_FIELDS, batch_size=200
-        )
-
-    from .master_crud import sync_project_into_master
-    from .projections import sync_import_agreement
-
-    synced_projects = set()
-    for row, natural_key, seq, _defaults, _district in prepared:
-        project = seen[(natural_key, seq)]
-        _sync_import_lifecycle(project, row, batch)
-        if project.id not in synced_projects:
-            sync_import_agreement(project.id)
-            sync_project_into_master(project)
-            synced_projects.add(project.id)
+        if _sync_import_lifecycle(project, row, batch, cache):
+            progress_rows += 1
 
     return {
         "created": len(to_create),
         "updated": len(to_update),
-        "snapshots": len(snaps_create) + len(snaps_update),
+        "snapshots": progress_rows,
         "skipped": skipped,
     }
 

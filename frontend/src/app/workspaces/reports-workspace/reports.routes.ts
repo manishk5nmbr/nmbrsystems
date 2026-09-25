@@ -25,24 +25,8 @@ export const REPORTS_ROUTES: Routes = [
     canActivate: [reportsModuleGuard],
     data: { module: 'ingest' },
   },
-  {
-    path: 'districts',
-    loadComponent: () =>
-      import('./reports-pages/projects/reports-projects.component').then(
-        (m) => m.ReportsProjectsComponent,
-      ),
-    canActivate: [reportsModuleGuard],
-    data: { module: 'projects' },
-  },
-  {
-    path: 'districts/:projectId/stages',
-    loadComponent: () =>
-      import('./reports-pages/projects/project-stages.component').then(
-        (m) => m.ProjectStagesComponent,
-      ),
-    canActivate: [reportsModuleGuard],
-    data: { module: 'projects' },
-  },
+  { path: 'districts', redirectTo: 'register', pathMatch: 'full' },
+  { path: 'districts/:projectId/stages', redirectTo: 'register/:projectId/stages' },
   {
     path: 'register',
     loadComponent: () =>
@@ -61,24 +45,8 @@ export const REPORTS_ROUTES: Routes = [
     canActivate: [reportsModuleGuard],
     data: { module: 'projects' },
   },
-  {
-    path: 'progress',
-    loadComponent: () =>
-      import('./reports-pages/progress/reports-progress.component').then(
-        (m) => m.ReportsProgressComponent,
-      ),
-    canActivate: [reportsModuleGuard],
-    data: { module: 'progress' },
-  },
-  {
-    path: 'financial',
-    loadComponent: () =>
-      import('./reports-pages/financial/reports-financial.component').then(
-        (m) => m.ReportsFinancialComponent,
-      ),
-    canActivate: [reportsModuleGuard],
-    data: { module: 'financial' },
-  },
+  { path: 'progress', redirectTo: 'register', pathMatch: 'full' },
+  { path: 'financial', redirectTo: 'register', pathMatch: 'full' },
   { path: 'projects', redirectTo: 'register', pathMatch: 'full' },
   {
     path: 'interactive',

@@ -6,24 +6,19 @@ from .audit import RecordAudit, restore_audit
 from .models import (ActivityEvent, AdministrativeApproval,
                      AdministrativeRevision, Agency, AgencyStatusEvent,
                      AgencyType, Block, BoqDetail, Constituency,
-                     ConsultantMaster, ConsultantType, Contract, Country,
-                     District, EventImage, EventType, ExtensionOfTime,
-                     FactType, FacilityType,
-                     FinancialForecast, IssueCategory,
-                     FinancialProgress, FinancialProjection, FinancialReport,
-                     ImportBatch,
-                     ImportIssue, InteractivePreset, Panchayat,
-                     PresentationPreset,
-                     PhysicalProgress, PhysicalProgressPhoto,
-                     PreliminaryProjectDetail, ProgressionFile,
-                     ProgressionPhoto, ProgressSnapshot, Project, ProjectBill,
-                     ProjectAgreement, ProjectBillPayment, ProjectConsultant, ProjectDpr,
-                     ProjectEvent, ProjectKeyFact, ProjectMaster,
-                     ProjectIssue, ProjectMilestone, ProjectProgression,
-                     ReportColumnLayout, ReportRun, Scheme, SoftwareSetting,
-                     Subdivision, SupplementaryDetail, TechnicalApproval,
-                     TechnicalRevision, TechnicalSanction, TenderDetail,
-                     UnitMaster)
+                     ConsultantMaster, ConsultantType, Country, District,
+                     EventImage, EventType, ExtensionOfTime, FacilityType,
+                     FactType, FinancialProgress, FinancialProjection,
+                     ImportBatch, ImportIssue, InteractivePreset,
+                     IssueCategory, Panchayat, PhysicalProgress,
+                     PhysicalProgressPhoto, PreliminaryProjectDetail,
+                     PresentationPreset, Project, ProjectAgreement,
+                     ProjectBill, ProjectBillPayment, ProjectConsultant,
+                     ProjectDpr, ProjectEvent, ProjectIssue, ProjectKeyFact,
+                     ProjectMilestone, ReportColumnLayout, ReportRun, Scheme,
+                     SoftwareSetting, Subdivision, SupplementaryDetail,
+                     TechnicalApproval, TechnicalRevision, TechnicalSanction,
+                     TenderDetail, UnitMaster)
 
 
 @admin.register(District)
@@ -177,21 +172,14 @@ class AgencyStatusEventAdmin(TimestampAdmin):
 
 @admin.register(Project)
 class ProjectAdmin(TimestampAdmin):
-    list_display = ["id", "project_name", "district", "status", "source_sheet"]
-    search_fields = ["project_name", "natural_key", "location_text"]
-    list_filter = ["status", "district", "scheme"]
-
-
-@admin.register(ProjectMaster)
-class ProjectMasterAdmin(TimestampAdmin):
     list_display = [
-        "pk",
+        "id",
         "project_name",
         "district",
         "project_letter_num",
         "project_letter_date",
-        "major_project_class",
         "status",
+        "source_sheet",
     ]
     search_fields = [
         "project_name",
@@ -200,72 +188,6 @@ class ProjectMasterAdmin(TimestampAdmin):
         "project_letter_num",
     ]
     list_filter = ["status", "district", "scheme", "major_project_class"]
-
-
-@admin.register(Contract)
-class ContractAdmin(TimestampAdmin):
-    list_display = ["id", "project", "agency", "is_active"]
-    list_filter = ["is_active"]
-    search_fields = ["project__project_name", "agency__name"]
-
-
-@admin.register(ProgressSnapshot)
-class ProgressSnapshotAdmin(TimestampAdmin):
-    list_display = ["id", "project", "as_on_date", "status"]
-    list_filter = ["as_on_date", "status"]
-    search_fields = ["project__project_name"]
-
-
-class ProgressionPhotoInline(admin.TabularInline):
-    model = ProgressionPhoto
-    extra = 0
-
-
-class ProgressionFileInline(admin.TabularInline):
-    model = ProgressionFile
-    extra = 0
-
-
-@admin.register(ProjectProgression)
-class ProjectProgressionAdmin(TimestampAdmin):
-    list_display = [
-        "id",
-        "project",
-        "report_date",
-        "physical_pct",
-        "financial_pct",
-        "status",
-    ]
-    list_filter = ["report_date", "status"]
-    search_fields = ["project__project_name", "comments", "status_text"]
-    inlines = [ProgressionPhotoInline, ProgressionFileInline]
-
-
-@admin.register(FinancialReport)
-class FinancialReportAdmin(TimestampAdmin):
-    list_display = [
-        "id",
-        "project",
-        "project_group_name",
-        "bill_submitted_date",
-        "bill_date",
-        "bill_amount_hq_raw",
-    ]
-    list_filter = ["bill_submitted_date"]
-    search_fields = ["project__project_name", "project_group_name", "remarks"]
-
-
-@admin.register(FinancialForecast)
-class FinancialForecastAdmin(TimestampAdmin):
-    list_display = [
-        "id",
-        "project",
-        "fund_required_month",
-        "expenditure_as_of_month",
-        "fund_requirement_raw",
-    ]
-    list_filter = ["fund_required_month"]
-    search_fields = ["project__project_name", "remarks"]
 
 
 @admin.register(ImportBatch)
@@ -576,6 +498,10 @@ class RecordAuditAdmin(admin.ModelAdmin):
             return
         count = 0
         for audit in queryset:
-            restore_audit(audit, request.user)
+            try:
+                restore_audit(audit, request.user)
+            except ValueError as exc:
+                self.message_user(request, str(exc), level=messages.WARNING)
+                continue
             count += 1
         self.message_user(request, f"Restored {count} snapshot(s).")

@@ -4,9 +4,63 @@ import django.db.models.deletion
 from django.db import migrations, models
 
 
-def copy_project_master_rows(apps, schema_editor):
-    from report_gen.models import copy_projects_into_project_master
+# Identity / geo / name columns on rg_projects, plus status. Kept inline here
+# because ProjectMaster was removed from report_gen.models in 0063.
+PROJECT_MASTER_COPY_ATTRS = (
+    "natural_key",
+    "natural_key_collision_seq",
+    "facility_type_id",
+    "scheme_id",
+    "district_id",
+    "constituency_id",
+    "subdivision_id",
+    "block_id",
+    "panchayat_id",
+    "ward_no",
+    "location_text",
+    "gps_location",
+    "latitude",
+    "longitude",
+    "project_group_name",
+    "project_name",
+    "description",
+    "project_letter_num",
+    "major_project_class",
+    "status",
+    "count_in_rollups",
+    "created_date",
+    "updated_date",
+)
 
+
+def _copy_attrs_for_master(project_model, master_model):
+    """Use only columns present on both historical models."""
+    project_names = {field.attname for field in project_model._meta.fields}
+    master_names = {field.attname for field in master_model._meta.fields}
+    return [
+        name
+        for name in PROJECT_MASTER_COPY_ATTRS
+        if name in project_names and name in master_names
+    ]
+
+
+def copy_projects_into_project_master(project_model, master_model):
+    existing = set(master_model.objects.values_list("pk", flat=True))
+    copy_attrs = _copy_attrs_for_master(project_model, master_model)
+    batch = []
+    for project in project_model.objects.all().iterator(chunk_size=500):
+        if project.pk in existing:
+            continue
+        values = {name: getattr(project, name) for name in copy_attrs}
+        batch.append(master_model(project_id=project.pk, **values))
+        if len(batch) >= 500:
+            master_model.objects.bulk_create(batch)
+            batch.clear()
+    if batch:
+        master_model.objects.bulk_create(batch)
+
+
+def copy_project_master_rows(apps, schema_editor):
     Project = apps.get_model("report_gen", "Project")
     ProjectMaster = apps.get_model("report_gen", "ProjectMaster")
     copy_projects_into_project_master(Project, ProjectMaster)

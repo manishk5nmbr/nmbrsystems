@@ -60,6 +60,34 @@ import {
 import { ProjectMetadataFields } from './project-metadata-fields.component';
 import { MASTER_MODULE_KEY, draftFromProject, payloadFromDraft } from './project-master-identity';
 
+interface FieldHit {
+  moduleKey: string;
+  fieldKey: string;
+  label: string;
+  where: string;
+}
+
+/** Labels of the Project (identity) form, for the field search. */
+const MASTER_FIELD_LABELS: [string, string][] = [
+  ['district', 'District Name'],
+  ['constituency', 'Vidhan Sabha'],
+  ['subdivision', 'Subdivision'],
+  ['block', 'Block'],
+  ['panchayat', 'Panchayat'],
+  ['ward_no', 'Ward'],
+  ['location', 'Location'],
+  ['gps_location', 'GPS Location'],
+  ['latitude', 'Latitude'],
+  ['longitude', 'Longitude'],
+  ['fund', 'Source of Fund'],
+  ['project_group_name', 'Project Group Name'],
+  ['project_name', 'Name of Project'],
+  ['description', 'Description'],
+  ['project_letter_num', 'Project Letter No.'],
+  ['project_letter_date', 'Project Letter Date'],
+  ['status', 'Status'],
+];
+
 @Component({
   selector: 'app-project-stages',
   imports: [
@@ -109,9 +137,42 @@ export class ProjectStagesComponent implements OnInit {
   protected readonly agencies = signal<TenderAgencyOption[]>([]);
   protected readonly sitePhotos = signal<SitePhoto[]>([]);
   protected readonly slideshow = signal<{ photos: SitePhoto[]; index: number } | null>(null);
-  protected readonly openGroupKey = signal(
-    this.router.url.includes('/register/') ? 'project' : GROUPS[0]?.key || '',
+  /** Every stage group starts expanded; the user can still fold any of them. */
+  protected readonly openGroupKeys = signal<Set<string>>(
+    new Set(GROUPS.map((group) => group.key)),
   );
+  protected readonly fieldQuery = signal('');
+  protected readonly fieldHits = computed<FieldHit[]>(() => {
+    const query = this.fieldQuery().trim().toLowerCase();
+    if (query.length < 2) {
+      return [];
+    }
+    const matches = (text: string) => text.toLowerCase().includes(query);
+    const hits: FieldHit[] = [];
+    for (const [fieldKey, label] of MASTER_FIELD_LABELS) {
+      if (matches(label)) {
+        hits.push({ moduleKey: MASTER_MODULE_KEY, fieldKey, label, where: 'Project' });
+      }
+    }
+    for (const group of GROUPS) {
+      for (const module of group.modules) {
+        if (matches(module.title)) {
+          hits.push({ moduleKey: module.key, fieldKey: '', label: module.title, where: group.title });
+        }
+        for (const field of module.fields) {
+          if (matches(field.label)) {
+            hits.push({
+              moduleKey: module.key,
+              fieldKey: field.key,
+              label: field.label,
+              where: `${group.title} › ${module.title}`,
+            });
+          }
+        }
+      }
+    }
+    return hits.slice(0, 40);
+  });
 
   protected readonly masterSelected = computed(() => this.selectedKey() === MASTER_MODULE_KEY);
   protected readonly selected = computed(() =>
@@ -161,15 +222,59 @@ export class ProjectStagesComponent implements OnInit {
   }
 
   protected groupOpen(key: string): boolean {
-    return this.openGroupKey() === key;
+    return this.openGroupKeys().has(key);
   }
 
   protected toggleGroup(key: string): void {
-    this.openGroupKey.update((current) => (current === key ? '' : key));
+    this.openGroupKeys.update((current) => {
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
+
+  private ensureGroupOpen(key: string): void {
+    if (key && !this.openGroupKeys().has(key)) {
+      this.openGroupKeys.update((current) => new Set(current).add(key));
+    }
+  }
+
+  protected jumpToField(hit: FieldHit): void {
+    if (hit.moduleKey === MASTER_MODULE_KEY) {
+      this.selectMaster();
+    } else {
+      const module = this.moduleByKey(hit.moduleKey);
+      if (!module) {
+        return;
+      }
+      this.select(module);
+    }
+    this.fieldQuery.set('');
+    if (hit.fieldKey) {
+      setTimeout(() => this.revealField(hit.fieldKey));
+    }
+  }
+
+  private revealField(fieldKey: string): void {
+    const panel = document.querySelector('.stages .panel');
+    const target =
+      panel?.querySelector<HTMLElement>(`[data-field="${fieldKey}"]`) ||
+      panel?.querySelector<HTMLElement>(`[name="master-${fieldKey}"]`)?.closest<HTMLElement>('label');
+    if (!target) {
+      return;
+    }
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    target.classList.add('field--found');
+    target.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true });
+    setTimeout(() => target.classList.remove('field--found'), 1800);
   }
 
   protected selectMaster(): void {
-    this.openGroupKey.set('project');
+    this.ensureGroupOpen('project');
     this.selectedKey.set(MASTER_MODULE_KEY);
     this.error.set('');
     this.saved.set('');
@@ -178,7 +283,7 @@ export class ProjectStagesComponent implements OnInit {
   }
 
   protected select(module: LifecycleModuleDef): void {
-    this.openGroupKey.set(this.groupKeyFor(module.key));
+    this.ensureGroupOpen(this.groupKeyFor(module.key));
     this.selectedKey.set(module.key);
     this.error.set('');
     this.saved.set('');
@@ -662,16 +767,11 @@ export class ProjectStagesComponent implements OnInit {
     this.error.set('');
     forkJoin({
       master: this.api.projectMaster({ id: projectId, limit: 1 }),
-      project: this.api.projects({ id: projectId, limit: 1 }),
       bundle: this.api.projectLifecycle(projectId),
     }).subscribe({
-      next: ({ master, project, bundle }) => {
+      next: ({ master, bundle }) => {
         const row =
-          master.projects.find((item) => item.id === projectId) ||
-          master.projects[0] ||
-          project.projects.find((item) => item.id === projectId) ||
-          project.projects[0] ||
-          null;
+          master.projects.find((item) => item.id === projectId) || master.projects[0] || null;
         this.project.set(row);
         this.bundle.set(bundle);
         this.agencies.set(bundle.agencies || []);
@@ -681,7 +781,7 @@ export class ProjectStagesComponent implements OnInit {
             ? requested
             : this.selectedKey();
         this.selectedKey.set(moduleKey);
-        this.openGroupKey.set(
+        this.ensureGroupOpen(
           moduleKey === MASTER_MODULE_KEY ? 'project' : this.groupKeyFor(moduleKey),
         );
         this.masterDraft.set(draftFromProject(row));

@@ -26,7 +26,7 @@
   <header class="toolbar">
     <div class="toolbar__title">
       <h1>{{ activeSheet()?.name || title() || code() }}</h1>
-      <p>Read-only review sheet · open a row to edit the master record</p>
+      <p>Read-only review sheet · open a row to edit its project stages</p>
     </div>
     <div class="toolbar__meta">
       <span class="pill">{{ totals().sanctioned }} sanctioned</span>
@@ -128,8 +128,7 @@
           @for (row of rows(); track row.sheet_code + '-' + row.id) {
             <tr
               class="sheet-row"
-              [class.row-expanded]="isProgressionOpen(row)"
-              title="Expand reports · double-click to edit this project"
+              title="Double-click to open this project's stages"
               (dblclick)="openRecord(row, $event)"
             >
               @for (col of displayColumns(); track col.key) {
@@ -140,25 +139,7 @@
                   [class.col-filtered]="isFiltered(col.key)"
                   (click)="wrap(col.key) && toggleExpand(row, col.key)"
                 >
-                  @if (col.key === 'sl_no') {
-                    <button
-                      type="button"
-                      class="expand-toggle"
-                      [class.expand-toggle--open]="isProgressionOpen(row)"
-                      [attr.aria-expanded]="isProgressionOpen(row)"
-                      [attr.aria-label]="
-                        isProgressionOpen(row)
-                          ? 'Hide reports'
-                          : 'Show reports'
-                      "
-                      (click)="toggleProgression(row, $event)"
-                    >
-                      <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
-                        <path fill="currentColor" d="M3 2.2 9 6 3 9.8V2.2Z" />
-                      </svg>
-                    </button>
-                    {{ cell(row, col.key) }}
-                  } @else if (wrap(col.key)) {
+                  @if (wrap(col.key)) {
                     <span
                       class="clamp"
                       [class.clamp--open]="isExpanded(row, col.key)"
@@ -176,29 +157,6 @@
                 </button>
               </td>
             </tr>
-            @if (isProgressionOpen(row)) {
-              <tr class="sheet-nested">
-                <td [attr.colspan]="displayColumns().length + 1" (click)="$event.stopPropagation()">
-                  <div class="nested-stack">
-                    <app-project-progressions
-                      layout="nested"
-                      [projectId]="row.id ?? null"
-                      (changed)="reloadPreview()"
-                    />
-                    <app-project-financial-reports
-                      layout="nested"
-                      [projectId]="row.id ?? null"
-                      (changed)="reloadPreview()"
-                    />
-                    <app-project-financial-forecasts
-                      layout="nested"
-                      [projectId]="row.id ?? null"
-                      (changed)="reloadPreview()"
-                    />
-                  </div>
-                </td>
-              </tr>
-            }
           }
         }
       </tbody>
@@ -250,185 +208,6 @@
 
   <footer class="status-bar">
     <span>{{ rows().length }} of {{ sourceRows().length }} projects on this sheet</span>
-    <span class="status-bar__hint">Read-only here · Edit opens the master record</span>
+    <span class="status-bar__hint">Read-only here · Edit opens the project stages</span>
   </footer>
 </div>
-
-@if (editOpen()) {
-  <div class="edit-modal" (click)="closeEdit()">
-    <div
-      class="edit-modal__panel"
-      role="dialog"
-      aria-modal="true"
-      [attr.aria-labelledby]="'edit-record-title'"
-      (click)="$event.stopPropagation()"
-    >
-      <header class="edit-modal__head">
-        <div>
-          <p class="edit-modal__kicker">Project metadata</p>
-          <h2 id="edit-record-title">{{ editProject()?.project_name || 'Edit project' }}</h2>
-        </div>
-        <button
-          type="button"
-          class="edit-modal__close"
-          (click)="closeEdit()"
-          [disabled]="editSaving()"
-        >
-          Close
-        </button>
-      </header>
-
-      <div class="edit-modal__tabs" role="tablist" aria-label="Edit sections">
-        <button
-          type="button"
-          role="tab"
-          class="edit-modal__tab"
-          [class.edit-modal__tab--on]="editTab === 'metadata'"
-          [attr.aria-selected]="editTab === 'metadata'"
-          (click)="editTab = 'metadata'"
-        >
-          Project metadata
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="edit-modal__tab"
-          [class.edit-modal__tab--on]="editTab === 'progress'"
-          [attr.aria-selected]="editTab === 'progress'"
-          (click)="editTab = 'progress'"
-        >
-          Progress Reports
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="edit-modal__tab"
-          [class.edit-modal__tab--on]="editTab === 'financial'"
-          [attr.aria-selected]="editTab === 'financial'"
-          (click)="editTab = 'financial'"
-        >
-          Finances
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="edit-modal__tab"
-          [class.edit-modal__tab--on]="editTab === 'activity'"
-          [attr.aria-selected]="editTab === 'activity'"
-          (click)="editTab = 'activity'"
-        >
-          Activity
-        </button>
-      </div>
-
-      @if (editError()) {
-        <p class="edit-modal__error">{{ editError() }}</p>
-      }
-
-      <div class="edit-modal__body">
-        @if (editLoading()) {
-          <div class="edit-modal__status">
-            <app-spinner />
-            Loading master record…
-          </div>
-        } @else if (editProject()) {
-          <div [hidden]="editTab !== 'metadata'">
-            <app-project-metadata-fields
-              mode="edit"
-              [draft]="editDraft"
-              [disabled]="!isAdmin || editSaving()"
-              prefix="r1-edit-"
-              [loaFileName]="editProject()?.loa_issued_file || ''"
-              [loaFileUrl]="loaFileUrl(editProject())"
-              [pendingFileName]="editLoaFile?.name || ''"
-              [loaRemoved]="editLoaRemove"
-              (loaFile)="onEditLoaPicked($event)"
-              (loaRemove)="clearEditLoaFile()"
-            />
-            <p class="edit-form__meta">
-              Created {{ editProject()?.created_date || '—' }} · Updated
-              {{ editProject()?.updated_date || '—' }}
-              @if (!isAdmin) {
-                · Only admins can change project metadata
-              }
-            </p>
-          </div>
-          <div [hidden]="editTab !== 'progress'">
-            <app-project-progressions
-              layout="panel"
-              [projectId]="editProject()?.id ?? null"
-              (changed)="reloadPreview()"
-            />
-          </div>
-          <div class="finance-stack" [hidden]="editTab !== 'financial'">
-            <app-project-financial-reports
-              layout="panel"
-              [projectId]="editProject()?.id ?? null"
-              (changed)="reloadPreview()"
-            />
-            <app-project-financial-forecasts
-              layout="panel"
-              [projectId]="editProject()?.id ?? null"
-              (changed)="reloadPreview()"
-            />
-          </div>
-          <div [hidden]="editTab !== 'activity'">
-            <app-project-activity-log [projectId]="editProject()?.id ?? null" />
-          </div>
-        }
-      </div>
-
-      <footer class="edit-modal__foot">
-        @if (isAdmin) {
-          <div class="edit-modal__danger">
-            @if (!deleteConfirmOpen) {
-              <app-btn
-                variant="secondary"
-                size="sm"
-                (click)="openDelete()"
-                [disabled]="editLoading() || editSaving() || !editProject()"
-              >
-                Delete project
-              </app-btn>
-            } @else {
-              <label class="edit-modal__confirm">
-                Type <strong>DELETE</strong>
-                <input
-                  type="text"
-                  name="r1DeleteConfirm"
-                  [(ngModel)]="deleteConfirmText"
-                  autocomplete="off"
-                  [disabled]="editSaving()"
-                />
-              </label>
-              <app-btn variant="ghost" size="sm" (click)="cancelDelete()" [disabled]="editSaving()">
-                Cancel
-              </app-btn>
-              <app-btn
-                variant="secondary"
-                size="sm"
-                (click)="deleteProject()"
-                [loading]="editSaving()"
-                [disabled]="editSaving() || deleteConfirmText.trim().toUpperCase() !== 'DELETE'"
-              >
-                {{ editSaving() ? 'Removing…' : 'Remove project' }}
-              </app-btn>
-            }
-          </div>
-        }
-        <div class="edit-modal__foot-main">
-          <app-btn variant="ghost" (click)="closeEdit()" [disabled]="editSaving()">Cancel</app-btn>
-          @if (isAdmin && editTab === 'metadata' && !deleteConfirmOpen) {
-            <app-btn
-              (click)="saveEdit()"
-              [loading]="editSaving()"
-              [disabled]="editLoading() || editSaving() || !editProject()"
-            >
-              {{ editSaving() ? 'Saving…' : 'Save changes' }}
-            </app-btn>
-          }
-        </div>
-      </footer>
-    </div>
-  </div>
-}

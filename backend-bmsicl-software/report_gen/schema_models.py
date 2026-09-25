@@ -393,6 +393,8 @@ class ProjectAgreement(ProjectLinkedModel):
     )
     agreement_attachment = models.FileField(upload_to=tender_upload, blank=True)
     agreement_attachment_name = models.CharField(max_length=255, blank=True)
+    agreement_amount_comments = models.TextField(blank=True)
+    agency_notes = models.TextField(blank=True)
     bid_check = models.CharField(max_length=20, blank=True)
     bid_check_remarks = models.TextField(blank=True)
     start_date = models.DateField(null=True, blank=True)
@@ -563,6 +565,7 @@ class PhysicalProgressPhoto(models.Model):
     )
     image = models.FileField(upload_to=physical_progress_upload)
     original_name = models.CharField(max_length=255, blank=True)
+    caption = models.CharField(max_length=255, blank=True)
     latitude = models.DecimalField(
         max_digits=10, decimal_places=7, null=True, blank=True
     )
@@ -619,6 +622,7 @@ class ProjectBill(ProjectLinkedModel):
     amount_with_gst = models.DecimalField(
         max_digits=18, decimal_places=2, null=True, blank=True
     )
+    remarks = models.TextField(blank=True)
 
     class Meta:
         db_table = "rg_project_bills"

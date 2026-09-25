@@ -3,6 +3,9 @@
 Each subset row uses project_id = rg_projects.id. Existing subset rows are left
 alone so a re-run does not duplicate. Tables with no source columns on the
 register (PPR, DPR, BOQ, technical approval/sanction/revision) are skipped.
+
+Migration 0032 only: the source tables and columns were dropped in 0064, so
+this always runs against historical models passed in as ``apps``.
 """
 
 from decimal import Decimal
@@ -32,11 +35,7 @@ _MODEL_NAMES = (
 )
 
 
-def _models(apps=None):
-    if apps is None:
-        from report_gen import models as module
-
-        return {name: getattr(module, name) for name in _MODEL_NAMES}
+def _models(apps):
     found = {}
     for name in _MODEL_NAMES:
         try:
@@ -96,7 +95,7 @@ def _project_ids(model):
     return set(model.objects.values_list("project_id", flat=True))
 
 
-def fill_lifecycle_subset_tables(apps=None):
+def fill_lifecycle_subset_tables(apps):
     m = _models(apps)
     Project = m["Project"]
     counts = {

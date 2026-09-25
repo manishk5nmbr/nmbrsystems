@@ -3,7 +3,8 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import (SimpleTestCase, TestCase, TransactionTestCase,
+                         override_settings)
 from openpyxl import Workbook
 
 from report_gen.models import (Agency, AgencyStatus, AgencyStatusEvent,
@@ -13,9 +14,7 @@ from report_gen.models import (Agency, AgencyStatus, AgencyStatusEvent,
                                Country, District, FacilityType,
                                FinancialForecast, FinancialReport, ImportBatch,
                                ImportBatchStatus, ImportIssue,
-                               Panchayat, Project, ProjectMaster, Scheme,
-                               Subdivision, _copy_attrs_for_master,
-                               copy_projects_into_project_master)
+                               Panchayat, Project, Scheme, Subdivision)
 from report_gen.official_geo import suggest_block, suggest_constituency
 from report_gen.parser import parse_district_wise
 from report_gen.services import (AgencyProfileError, apply_agency_profile,
@@ -692,6 +691,114 @@ class ParseMixedValuesTests(SimpleTestCase):
         )
         self.assertEqual([row["aa_amount"] for row in matched], ["12.5 Cr (revised)"])
 
+    def test_between_filter_is_inclusive_and_allows_open_end(self):
+        from report_gen.interactive import (
+            _apply_setup_filters,
+            _normalize_setup_filters,
+        )
+
+        rows = [{"aa_amount": value} for value in ("1", "5", "10", "12", "")]
+        closed = _normalize_setup_filters(
+            {"number": {"aa_amount": {"op": "between", "value": "10", "value_to": "5"}}}
+        )
+        self.assertEqual(
+            [row["aa_amount"] for row in _apply_setup_filters(rows, closed)],
+            ["5", "10"],
+        )
+        open_end = _normalize_setup_filters(
+            {"number": {"aa_amount": {"op": "between", "value": "10", "value_to": ""}}}
+        )
+        self.assertEqual(
+            [row["aa_amount"] for row in _apply_setup_filters(rows, open_end)],
+            ["10", "12"],
+        )
+        blank = _normalize_setup_filters({"number": {"aa_amount": {"op": "blank"}}})
+        self.assertEqual(len(_apply_setup_filters(rows, blank)), 1)
+
+    def test_multiple_conditions_on_one_field(self):
+        from report_gen.interactive import (
+            _apply_setup_filters,
+            _normalize_setup_filters,
+            _rule_summary,
+        )
+
+        rows = [{"aa_amount": value} for value in ("20", "50", "75", "100", "150")]
+        and_rule = _normalize_setup_filters(
+            {
+                "number": {
+                    "aa_amount": {
+                        "join": "and",
+                        "conditions": [
+                            {"op": "gt", "value": "50"},
+                            {"op": "lt", "value": "100"},
+                            {"op": "gt", "value": ""},  # incomplete, dropped
+                        ],
+                    }
+                }
+            }
+        )
+        stored = and_rule["number"]["aa_amount"]
+        self.assertEqual(len(stored["conditions"]), 2)
+        self.assertEqual(stored["op"], "gt")  # legacy readers still see the first condition
+        self.assertEqual(_rule_summary(stored), "> 50 AND < 100")
+        self.assertEqual(
+            [row["aa_amount"] for row in _apply_setup_filters(rows, and_rule)], ["75"]
+        )
+        or_rule = _normalize_setup_filters(
+            {
+                "number": {
+                    "aa_amount": {
+                        "join": "or",
+                        "conditions": [
+                            {"op": "lt", "value": "30"},
+                            {"op": "not_between", "value": "40", "value_to": "120"},
+                        ],
+                    }
+                }
+            }
+        )
+        self.assertEqual(
+            [row["aa_amount"] for row in _apply_setup_filters(rows, or_rule)],
+            ["20", "150"],
+        )
+        single = _normalize_setup_filters(
+            {"number": {"aa_amount": {"conditions": [{"op": "gte", "value": "100"}]}}}
+        )
+        self.assertEqual(single["number"]["aa_amount"], {"op": "gte", "value": "100"})
+
+    def test_text_match_rules(self):
+        from report_gen.interactive import (
+            _apply_setup_filters,
+            _normalize_setup_filters,
+        )
+
+        rows = [
+            {"project_name": "Sadar Hospital Patna"},
+            {"project_name": "PHC Gaya"},
+            {"project_name": ""},
+        ]
+        contains = _normalize_setup_filters(
+            {"text_match": {"project_name": {"op": "contains", "value": "hospital"}}}
+        )
+        self.assertEqual(len(_apply_setup_filters(rows, contains)), 1)
+        starts = _normalize_setup_filters(
+            {"text_match": {"project_name": {"op": "starts_with", "value": "phc"}}}
+        )
+        self.assertEqual(
+            _apply_setup_filters(rows, starts)[0]["project_name"], "PHC Gaya"
+        )
+        not_blank = _normalize_setup_filters(
+            {"text_match": {"project_name": {"op": "not_blank"}}}
+        )
+        self.assertEqual(len(_apply_setup_filters(rows, not_blank)), 2)
+
+    def test_keyword_search_phrases_and_exclusions(self):
+        from report_gen.interactive import _keyword_terms
+
+        include, exclude = _keyword_terms('hospital "sadar block" -closed')
+        self.assertEqual(include, ["hospital", "sadar block"])
+        self.assertEqual(exclude, ["closed"])
+
     def test_empty_text_filter_is_ignored(self):
         from report_gen.interactive import (
             _apply_setup_filters,
@@ -740,7 +847,6 @@ class ImportTemplateTests(TestCase):
             AdministrativeApproval,
             ProjectAgreement,
             ProjectIssue,
-            ProjectMaster,
         )
 
         with TemporaryDirectory() as folder:
@@ -779,7 +885,6 @@ class ImportTemplateTests(TestCase):
             Decimal("13500000"),
         )
         self.assertEqual(ProjectIssue.objects.get(project=project).issue_details, "Sample land issue")
-        self.assertEqual(ProjectMaster.objects.get(project=project).ward_no, "12")
         report = FinancialReport.objects.get(project=project)
         self.assertEqual(str(report.bill_submitted_date), "2026-09-01")
         self.assertEqual(report.bill_amount_hq_rupees, Decimal("4500000.00"))
@@ -826,11 +931,10 @@ class ImportTemplateTests(TestCase):
             )
             result = apply_import_batch(batch)
 
-        from report_gen.models import ProjectBill, ProjectMaster
+        from report_gen.models import ProjectBill
 
         self.assertEqual(result["created"], 2)
         self.assertEqual(Project.objects.count(), 2)
-        self.assertEqual(ProjectMaster.objects.count(), 2)
         self.assertEqual(ProjectBill.objects.count(), 2)
         self.assertEqual(FinancialReport.objects.count(), 2)
         seqs = sorted(
@@ -1012,7 +1116,6 @@ class AbstractSummaryTests(TestCase):
             status=ProjectStatus.NOT_STARTED,
             count_in_rollups=False,
         )
-        copy_projects_into_project_master(Project, ProjectMaster)
         fill_lifecycle_subset_tables()
 
     def test_buckets_and_costs_are_computed_at_runtime(self):
@@ -1068,9 +1171,9 @@ class AbstractSummaryTests(TestCase):
         from report_gen.abstract import build_abstract_preview
         from report_gen.models import ProjectStatus
 
-        master = ProjectMaster.objects.get(natural_key="abs-2")
-        master.status = ProjectStatus.COMPLETED
-        master.save(update_fields=["status"])
+        project = Project.objects.get(natural_key="abs-2")
+        project.status = ProjectStatus.COMPLETED
+        project.save(update_fields=["status"])
         pack = build_abstract_preview(date(2026, 9, 7))
         hwc = next(
             row
@@ -1083,11 +1186,10 @@ class AbstractSummaryTests(TestCase):
     def test_rollups_flag_is_read_from_project_master(self):
         from report_gen.abstract import build_abstract_preview
 
-        master = ProjectMaster.objects.get(natural_key="abs-2")
         project = Project.objects.get(natural_key="abs-2")
         self.assertTrue(project.count_in_rollups)
-        master.count_in_rollups = False
-        master.save(update_fields=["count_in_rollups"])
+        project.count_in_rollups = False
+        project.save(update_fields=["count_in_rollups"])
         pack = build_abstract_preview(date(2026, 9, 7))
         hwc = next(
             row
@@ -3277,96 +3379,94 @@ class SoftwareSettingsApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
 
-class ProjectMasterCopyMigrationTests(TestCase):
-    def test_0031_historical_master_omits_later_fields(self):
+class MergeProjectMasterMigrationTests(TransactionTestCase):
+    """0063 folds rg_project_master into rg_projects without losing data."""
+
+    serialized_rollback = True
+    before = [("report_gen", "0062_agreement_bid_check_eot_event_attachment")]
+    after = [("report_gen", "0063_merge_project_master_into_projects")]
+
+    def setUp(self):
         from django.db import connection
-        from django.db.migrations.loader import MigrationLoader
+        from django.db.migrations.executor import MigrationExecutor
 
-        loader = MigrationLoader(connection)
-        state = loader.project_state([("report_gen", "0031_project_master")])
-        historical_project = state.apps.get_model("report_gen", "Project")
-        historical_master = state.apps.get_model("report_gen", "ProjectMaster")
-        attrs = _copy_attrs_for_master(historical_project, historical_master)
-        self.assertIn("project_name", attrs)
-        self.assertNotIn("count_in_rollups", attrs)
-        historical_master(project_id=1, **{name: None for name in attrs})
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        self.old_apps = executor.loader.project_state(self.before).apps
 
-    def test_current_models_include_count_in_rollups(self):
-        attrs = _copy_attrs_for_master(Project, ProjectMaster)
-        self.assertIn("count_in_rollups", attrs)
+    def tearDown(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
 
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
 
-class ProjectMasterCopyTests(TestCase):
-    def test_copies_identity_columns_and_status_with_same_id(self):
-        district = District.objects.create(name_en="Copy District")
-        constituency = Constituency.objects.create(district=district, name_en="Copy VS")
-        subdivision = Subdivision.objects.create(district=district, name_en="Copy Sub")
-        block = Block.objects.create(district=district, name_en="Copy Block")
-        panchayat = Panchayat.objects.create(
-            district=district, name_en="Copy Panchayat"
+    def _migrate(self, targets):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(targets)
+        return executor.loader.project_state(targets).apps
+
+    def test_merge_keeps_letter_date_fills_blanks_and_audits_conflicts(self):
+        Project = self.old_apps.get_model("report_gen", "Project")
+        ProjectMaster = self.old_apps.get_model("report_gen", "ProjectMaster")
+
+        clean = Project.objects.create(natural_key="nk-clean", project_name="Clean")
+        ProjectMaster.objects.create(
+            project_id=clean.pk,
+            natural_key="nk-clean",
+            project_name="Clean",
+            project_letter_date=date(2026, 3, 15),
         )
-        scheme = Scheme.objects.create(code="COPY", name_en="Copy Scheme")
-        facility = FacilityType.objects.create(
-            code="HWC", name_en="HWC", major_project_class="OTHER_MAJOR"
+        blank = Project.objects.create(natural_key="nk-blank", project_name="Blank")
+        ProjectMaster.objects.create(
+            project_id=blank.pk,
+            natural_key="nk-blank",
+            project_name="Blank",
+            ward_no="12",
         )
-        project = Project.objects.create(
-            natural_key="nk-master-copy",
-            project_name="Copied HWC",
-            description="identity row",
-            project_letter_num="PLN-1",
-            project_group_name="Group A",
-            location_text="Ward 1",
-            gps_location="25.6,85.1",
-            latitude="25.6",
-            longitude="85.1",
-            major_project_class="OTHER_MAJOR",
-            status="IN_PROGRESS",
-            district=district,
-            constituency=constituency,
-            subdivision=subdivision,
-            block=block,
-            panchayat=panchayat,
-            scheme=scheme,
-            facility_type=facility,
+        edited = Project.objects.create(
+            natural_key="nk-edited", project_name="Project name"
+        )
+        ProjectMaster.objects.create(
+            project_id=edited.pk,
+            natural_key="nk-edited",
+            project_name="Edited in admin",
         )
 
-        copy_projects_into_project_master(Project, ProjectMaster)
+        new_apps = self._migrate(self.after)
+        Project = new_apps.get_model("report_gen", "Project")
+        RecordAudit = new_apps.get_model("report_gen", "RecordAudit")
 
-        master = ProjectMaster.objects.get(pk=project.pk)
-        self.assertEqual(master.project_id, project.pk)
-        self.assertEqual(master.natural_key, "nk-master-copy")
-        self.assertEqual(master.project_name, "Copied HWC")
-        self.assertEqual(master.description, "identity row")
-        self.assertEqual(master.project_letter_num, "PLN-1")
-        self.assertIsNone(master.project_letter_date)
-        self.assertEqual(master.project_group_name, "Group A")
-        self.assertEqual(master.location_text, "Ward 1")
-        self.assertEqual(master.gps_location, "25.6,85.1")
-        self.assertEqual(master.latitude, "25.6")
-        self.assertEqual(master.longitude, "85.1")
-        self.assertEqual(master.major_project_class, "OTHER_MAJOR")
-        self.assertEqual(master.status, "IN_PROGRESS")
-        self.assertEqual(master.district_id, district.id)
-        self.assertEqual(master.constituency_id, constituency.id)
-        self.assertEqual(master.subdivision_id, subdivision.id)
-        self.assertEqual(master.block_id, block.id)
-        self.assertEqual(master.panchayat_id, panchayat.id)
-        self.assertEqual(master.scheme_id, scheme.id)
-        self.assertEqual(master.facility_type_id, facility.id)
-
-    def test_copy_skips_rows_already_in_master(self):
-        project = Project.objects.create(
-            natural_key="nk-master-skip",
-            project_name="Skip HWC",
-        )
-        copy_projects_into_project_master(Project, ProjectMaster)
-        project.project_name = "Changed"
-        project.save(update_fields=["project_name"])
-        copy_projects_into_project_master(Project, ProjectMaster)
         self.assertEqual(
-            ProjectMaster.objects.get(pk=project.pk).project_name, "Skip HWC"
+            Project.objects.get(pk=clean.pk).project_letter_date, date(2026, 3, 15)
         )
-        self.assertEqual(ProjectMaster.objects.filter(pk=project.pk).count(), 1)
+        self.assertEqual(Project.objects.get(pk=blank.pk).ward_no, "12")
+        self.assertEqual(Project.objects.get(pk=edited.pk).project_name, "Project name")
+        audits = RecordAudit.objects.filter(table_name="rg_project_master")
+        self.assertEqual(list(audits.values_list("record_id", flat=True)), [edited.pk])
+        self.assertEqual(audits.get().snapshot["project_name"], "Edited in admin")
+
+    def test_reverse_rebuilds_master_from_projects(self):
+        new_apps = self._migrate(self.after)
+        Project = new_apps.get_model("report_gen", "Project")
+        project = Project.objects.create(
+            natural_key="nk-reverse",
+            project_name="Reverse",
+            ward_no="7",
+            project_letter_date=date(2026, 4, 1),
+        )
+
+        old_apps = self._migrate(self.before)
+        ProjectMaster = old_apps.get_model("report_gen", "ProjectMaster")
+        master = ProjectMaster.objects.get(pk=project.pk)
+        self.assertEqual(master.project_name, "Reverse")
+        self.assertEqual(master.ward_no, "7")
+        self.assertEqual(master.project_letter_date, date(2026, 4, 1))
 
 
 class LifecycleSubsetCopyTests(TestCase):
@@ -3700,10 +3800,8 @@ class ProjectMasterGridTests(TestCase):
             district=district,
             status="IN_PROGRESS",
         )
-        copy_projects_into_project_master(Project, ProjectMaster)
-        master = ProjectMaster.objects.get(pk=project.pk)
-        master.project_letter_date = date(2026, 3, 15)
-        master.save(update_fields=["project_letter_date"])
+        project.project_letter_date = date(2026, 3, 15)
+        project.save(update_fields=["project_letter_date"])
         AdministrativeApproval.objects.create(
             project=project,
             amount=Decimal("100000000"),
@@ -3804,7 +3902,6 @@ class ProjectMasterGridTests(TestCase):
             district=district,
             status="IN_PROGRESS",
         )
-        copy_projects_into_project_master(Project, ProjectMaster)
         agreement = ProjectAgreement.objects.create(
             project=project,
             agreement_amount=Decimal("274000000"),
@@ -3858,10 +3955,8 @@ class MasterReportQueryTests(TestCase):
             status="IN_PROGRESS",
             aa_amount_rupees=Decimal("50000000"),
         )
-        copy_projects_into_project_master(Project, ProjectMaster)
-        master = ProjectMaster.objects.get(pk=self.project.pk)
-        master.project_letter_date = date(2026, 3, 15)
-        master.save(update_fields=["project_letter_date"])
+        self.project.project_letter_date = date(2026, 3, 15)
+        self.project.save(update_fields=["project_letter_date"])
         AdministrativeApproval.objects.create(
             project=self.project,
             amount=Decimal("80000000"),
@@ -3921,7 +4016,6 @@ class DashboardStatsTests(TestCase):
             district=district,
             status="IN_PROGRESS",
         )
-        copy_projects_into_project_master(Project, ProjectMaster)
         AdministrativeApproval.objects.create(
             project=project,
             amount=Decimal("125000000"),
@@ -3991,15 +4085,10 @@ class ProjectMasterCrudTests(TestCase):
         self.assertEqual(row["project_letter_num"], "PLN-NEW")
         self.assertEqual(row["project_letter_date"], "01/04/2026")
         self.assertEqual(row["ward_no"], "12")
-        self.assertTrue(ProjectMaster.objects.filter(pk=project_id).exists())
-        self.assertEqual(
-            ProjectMaster.objects.get(pk=project_id).project_letter_date.isoformat(),
-            "2026-04-01",
-        )
-        self.assertEqual(ProjectMaster.objects.get(pk=project_id).ward_no, "12")
-        self.assertEqual(
-            ProjectMaster.objects.get(pk=project_id).project_name, "New Master HWC"
-        )
+        created = Project.objects.get(pk=project_id)
+        self.assertEqual(created.project_letter_date.isoformat(), "2026-04-01")
+        self.assertEqual(created.ward_no, "12")
+        self.assertEqual(created.project_name, "New Master HWC")
 
         updated = self.client.post(
             f"/api/app/report-gen/project-master/{project_id}/",
@@ -4022,7 +4111,7 @@ class ProjectMasterCrudTests(TestCase):
         self.assertEqual(updated.json()["project"]["project_letter_date"], "02/05/2026")
         self.assertEqual(updated.json()["project"]["ward_no"], "15")
         self.assertEqual(
-            ProjectMaster.objects.get(pk=project_id).project_name, "Renamed Master HWC"
+            Project.objects.get(pk=project_id).project_name, "Renamed Master HWC"
         )
 
         denied = self.client.post(
@@ -4039,7 +4128,6 @@ class ProjectMasterCrudTests(TestCase):
         )
         self.assertEqual(removed.status_code, 200, removed.content)
         self.assertFalse(Project.objects.filter(pk=project_id).exists())
-        self.assertFalse(ProjectMaster.objects.filter(pk=project_id).exists())
 
 
 class FileStoragePathTests(SimpleTestCase):

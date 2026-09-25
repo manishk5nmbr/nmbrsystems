@@ -186,7 +186,12 @@ def restore_audit(audit: RecordAudit, actor=None):
     from .activity import record_activity
     from .models import ActivitySource
 
-    model = apps.get_model(audit.model_label)
+    try:
+        model = apps.get_model(audit.model_label)
+    except LookupError:
+        raise ValueError(
+            f"{audit.table_name} no longer exists; this snapshot is kept for reference only"
+        )
     snapshot = audit.snapshot or {}
     existing = model.objects.filter(pk=audit.record_id).first()
     token = _capturing.set(True)

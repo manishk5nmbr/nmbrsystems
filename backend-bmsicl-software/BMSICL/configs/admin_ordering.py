@@ -1,112 +1,154 @@
 ADMIN_REORDER = (
-    # Keep original label and models
-    "sites",
-    # # Rename app
-    # {'app': 'auth', 'label': 'Authorisation'},
-    # # Reorder app models
-    # {'app': 'auth', 'models': ('auth.User', 'auth.Group')},
-    # # Exclude models
-    # {'app': 'auth', 'models': ('auth.User', )},
-    # # Cross-linked models
-    # {'app': 'auth', 'models': ('auth.User', 'sites.Site')},
-    # models with custom name
+    # Authentication
     {
         "app": "authentication",
         "label": "Users",
         "models": (
             "authentication.User",
+            "authentication.UserAccess",
             "auth.Group",
-            # 'auth.Token',
         ),
     },
+
+    # Project & Master
     {
-        "app": "core_engine",
-        "label": "Business Workspace",
+        "app": "report_gen",
+        "label": "Project & Master",
         "models": (
-            "core_engine.BizProfile",
-            "core_engine.BizTeams",
-            "core_engine.BizReviews",
+            "report_gen.Project",
+            "report_gen.Scheme",
+            "report_gen.FacilityType",
+            "report_gen.UnitMaster",
         ),
     },
+
+    # Location
     {
-        "app": "core_engine",
-        "label": "Account",
+        "app": "report_gen",
+        "label": "Location",
         "models": (
-            "core_engine.AccountModel",
-            "core_engine.AccountAnalytics",
-            "core_engine.WhitelabelConfig",
-            "core_engine.CommonQR",
-            "core_engine.WatermarkPresets",
-            "core_engine.FTPCredentials",
-            "core_engine.AudioPresets",
+            "report_gen.District",
+            "report_gen.Constituency",
+            "report_gen.Block",
+            "report_gen.Subdivision",
+            "report_gen.Panchayat",
+            "report_gen.Country",
         ),
     },
+
+    # Agency & Consultant
     {
-        "app": "core_engine",
-        "label": "Financials",
+        "app": "report_gen",
+        "label": "Agency & Consultant",
         "models": (
-            "core_engine.Products",
-            "core_engine.Plans",
-            "core_engine.Offers",
-            "core_engine.Subscriptions",
-            "core_engine.Transactions",
+            "report_gen.AgencyType",
+            "report_gen.Agency",
+            "report_gen.AgencyStatusEvent",
+            "report_gen.ConsultantType",
+            "report_gen.ConsultantMaster",
+            "report_gen.ProjectConsultant",
         ),
     },
+
+    # Approvals & Project Documents
     {
-        "app": "core_engine",
-        "label": "Events",
+        "app": "report_gen",
+        "label": "Approvals & Project Documents",
         "models": (
-            "core_engine.EventsMain",
-            "core_engine.EventSubs",
-            "core_engine.EventApps",
-            "core_engine.EventLocation",
-            "core_engine.EventCollaboration",
-            "core_engine.EventsAnalytics",
-            "core_engine.EventsLimits",
+            "report_gen.TechnicalApproval",
+            "report_gen.AdministrativeApproval",
+            "report_gen.TechnicalSanction",
+            "report_gen.BoqDetail",
+            "report_gen.PreliminaryProjectDetail",
+            "report_gen.ProjectDpr",
+            "report_gen.AdministrativeRevision",
+            "report_gen.TechnicalRevision",
+            "report_gen.SupplementaryDetail",
         ),
     },
+
+    # Tender & Agreement
     {
-        "app": "core_engine",
-        "label": "Events - Media",
+        "app": "report_gen",
+        "label": "Tender & Agreement",
         "models": (
-            "core_engine.Media",
-            "core_engine.MediaDeletes",
-            "core_engine.MediaFacRecUserIndex",
-            "core_engine.MediaLikes",
-            "core_engine.MediaAlbums",
-            "core_engine.MediaDownloads",
-            "core_engine.MediaMetadata",
+            "report_gen.TenderDetail",
+            "report_gen.ProjectAgreement",
         ),
     },
+
+    # Progress
     {
-        "app": "core_engine",
-        "label": "Events - Gallery",
+        "app": "report_gen",
+        "label": "Progress",
         "models": (
-            "core_engine.EventGallery",
-            "core_engine.GalleryViewer",
+            "report_gen.PhysicalProgress",
+            "report_gen.PhysicalProgressPhoto",
+            "report_gen.FinancialProgress",
+            "report_gen.ProjectMilestone",
         ),
     },
-    # {
-    #     "app": "core_engine",
-    #     "label": "Events - Quiz",
-    #     "models": (
-    #         "core_engine.Quiz",
-    #         "core_engine.QuizQuestions",
-    #         "core_engine.QuizAnswers",
-    #     ),
-    # },
+
+    # Financial
     {
-        "app": "core_engine",
-        "label": "Others",
+        "app": "report_gen",
+        "label": "Financial",
         "models": (
-            "core_engine.ActivityTracker",
-            "core_engine.ErrorPayloads",
-            "egress_services.Messages",
-            "migrations.Migration",
-            "core_engine.ServiceConfig",
-            "core_engine.Workflows",
+            "report_gen.FinancialProjection",
+            "report_gen.ProjectBill",
+            "report_gen.ProjectBillPayment",
         ),
     },
+
+    # Events & Issues
+    {
+        "app": "report_gen",
+        "label": "Events & Issues",
+        "models": (
+            "report_gen.ProjectEvent",
+            "report_gen.EventImage",
+            "report_gen.ProjectKeyFact",
+            "report_gen.ProjectIssue",
+            "report_gen.EventType",
+            "report_gen.FactType",
+            "report_gen.IssueCategory",
+        ),
+    },
+
+    # Reports
+    {
+        "app": "report_gen",
+        "label": "Reports",
+        "models": (
+            "report_gen.ReportRun",
+            "report_gen.InteractivePreset",
+            "report_gen.PresentationPreset",
+            "report_gen.ReportColumnLayout",
+        ),
+    },
+
+    # Import
+    {
+        "app": "report_gen",
+        "label": "Import",
+        "models": (
+            "report_gen.ImportBatch",
+            "report_gen.ImportIssue",
+        ),
+    },
+
+    # System & Audit
+    {
+        "app": "report_gen",
+        "label": "System & Audit",
+        "models": (
+            "report_gen.RecordAudit",
+            "report_gen.ActivityEvent",
+            "report_gen.SoftwareSetting",
+        ),
+    },
+
+    # Celery
     {
         "app": "django_celery_beat",
         "label": "Celery",

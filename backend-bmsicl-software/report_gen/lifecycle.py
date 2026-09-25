@@ -1,6 +1,7 @@
-from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+
+from django.db.models import F
 
 from authentication.access import can_add, can_delete_record, can_edit_record
 from core_app.view_helpers import (parse_bool, parse_date_value, parse_decimal,
@@ -8,7 +9,7 @@ from core_app.view_helpers import (parse_bool, parse_date_value, parse_decimal,
                                    serialize_datetime)
 
 from .models import (AdministrativeApproval, AdministrativeRevision, Agency,
-                     BoqDetail, ConsultantMaster, ConsultantType, Contract, EventType,
+                     BoqDetail, ConsultantMaster, ConsultantType, EventType,
                      ExtensionOfTime,
                      FactType, FinancialProgress, FinancialProjection,
                      IssueCategory, PhysicalProgress,
@@ -19,7 +20,6 @@ from .models import (AdministrativeApproval, AdministrativeRevision, Agency,
                      SupplementaryDetail, TechnicalApproval, TechnicalRevision,
                      TechnicalSanction, TenderDetail)
 
-CR_TO_RUPEES = Decimal("10000000")
 RUPEE_AMOUNT_FIELDS = {
     "technical-approvals": {"amount"},
     "administrative-approvals": {"amount"},
@@ -183,6 +183,8 @@ LIFECYCLE_MODULES = {
             "agreement_date": "date",
             "agreement_amount": "decimal",
             "agreement_attachment": "file",
+            "agreement_amount_comments": "text",
+            "agency_notes": "text",
             "bid_check": "choice",
             "bid_check_remarks": "text",
             "security_deposit_amount": "decimal",
@@ -281,6 +283,7 @@ LIFECYCLE_MODULES = {
         "model": ProjectBill,
         "label": "Project Bill",
         "fields": {
+            "remarks": "text",
             "ra_bill_number": "text",
             "ra_bill_date": "date",
             "submitted_date": "date",
@@ -513,17 +516,19 @@ def _validate_lifecycle_row(row, kind: str, body: dict):
 
 
 def _agreement_limit_rupees(project_id):
-    contract = (
-        Contract.objects.filter(project_id=project_id, is_active=True)
-        .order_by("-id")
+    agreement = (
+        ProjectAgreement.objects.filter(project_id=project_id)
+        .order_by(F("agreement_date").desc(nulls_last=True), "-id")
         .first()
     )
-    if not contract:
-        return Decimal("0")
-    total_rupees = (contract.agreement_amount_rupees or Decimal("0")) + (
-        contract.revised_amount_rupees or Decimal("0")
+    revision = (
+        TechnicalRevision.objects.filter(project_id=project_id)
+        .order_by(F("letter_date").desc(nulls_last=True), "-id")
+        .first()
     )
-    return total_rupees
+    agreed = agreement.agreement_amount if agreement else None
+    revised = revision.revised_amount if revision else None
+    return (agreed or Decimal("0")) + (revised or Decimal("0"))
 
 
 def lifecycle_spec(kind: str):
@@ -1037,85 +1042,3 @@ def delete_lifecycle_files(row, kind):
 
 def can_add_lifecycle(user) -> bool:
     return can_add(user)
-
-
-# Matching project metadata fields only. Extra module/project fields are left alone.
-PROJECT_FIELD_SYNC = {
-    "administrative-approvals": (
-        ("amount", "aa_amount"),
-        ("remarks", "aa_amount_comments"),
-    ),
-    "administrative-revisions": (
-        ("revised_amount", "revised_aa_amount"),
-        ("letter_date", "aa_amount_revision_date"),
-        ("remarks", "revised_aa_comments"),
-    ),
-    "tender-details": (
-        ("nit_publish_date", "nit_publish_date"),
-        ("nit_remarks", "nit_publish_comment"),
-        ("technical_evaluation_completed", "tec_completed"),
-        ("tender_evaluation_remarks", "tec_completed_comment"),
-        ("financial_bid_completed", "financial_complete"),
-        ("financial_bid_remarks", "financial_complete_comment"),
-        ("loa_issue_date", "loa_issued"),
-        ("loa_issued", "loa_issued_note"),
-    ),
-    "project-agreements": (
-        ("agreement_amount", "agreement_amount"),
-        ("agreement_date", "agreement_date"),
-        ("work_order_date", "work_order_date"),
-        ("start_date", "start_date"),
-        ("duration_months", "duration_tentative"),
-        ("completion_date", "completion_date"),
-    ),
-    "supplementary-details": (("expected_completion", "expected_completion"),),
-}
-
-
-def _lifecycle_display(value) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, datetime):
-        return serialize_date(value.date()) or ""
-    if hasattr(value, "strftime") and not hasattr(value, "hour"):
-        return serialize_date(value) or ""
-    if hasattr(value, "isoformat"):
-        return serialize_date(value) or ""
-    return str(value)
-
-
-def sync_project_from_lifecycle(project, kind, row):
-    from .views import FieldEditError, apply_project_field
-
-    for source, dest in PROJECT_FIELD_SYNC.get(kind, ()):
-        try:
-            value = getattr(row, source, None)
-            if value is not None and source in RUPEE_AMOUNT_FIELDS.get(kind, set()):
-                value /= CR_TO_RUPEES
-            apply_project_field(
-                project, dest, _lifecycle_display(value)
-            )
-        except FieldEditError:
-            continue
-    if kind not in {"tender-details", "project-agreements"}:
-        return
-    agency = getattr(row, "agency", None)
-    if agency is not None:
-        try:
-            apply_project_field(project, "agency", agency.name)
-        except FieldEditError:
-            pass
-    attachment = getattr(row, "loa_attachment", None)
-    if not attachment:
-        return
-    display = (getattr(row, "loa_attachment_name", None) or Path(attachment.name).name)[
-        :255
-    ]
-    try:
-        project.loa_issued_file.save(display, attachment, save=False)
-        project.loa_issued_file_name = display
-        project.save(
-            update_fields=["loa_issued_file", "loa_issued_file_name", "updated_date"]
-        )
-    except (OSError, ValueError):
-        pass

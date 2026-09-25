@@ -36,133 +36,6 @@ export interface ReportStats {
   district_rows?: DistrictSummaryRow[];
 }
 
-export interface ProgressMonth {
-  key: string;
-  label: string;
-  short: string;
-  projects: number;
-  reports: number;
-}
-
-export interface ProgressDistrictRow {
-  name: string;
-  projects: number;
-  reports: number;
-}
-
-export interface ProgressStatusRow {
-  code: string;
-  label: string;
-  count: number;
-}
-
-export interface ProgressRecentRow {
-  id: number;
-  project_id: number;
-  project_name: string;
-  district: string;
-  report_date: string;
-  physical_pct: string;
-  status: string;
-  status_label: string;
-  updated_date: string;
-  created_by: string;
-}
-
-export interface ProgressOverview {
-  month: { key: string; label: string; short: string; current: boolean };
-  totals: {
-    projects: number;
-    reports: number;
-    projects_with_report: number;
-    never_updated: number;
-  };
-  selected: {
-    projects: number;
-    reports: number;
-    coverage: number;
-    in_progress: number;
-    in_progress_updated: number;
-    in_progress_missing: number;
-  };
-  months: ProgressMonth[];
-  districts: ProgressDistrictRow[];
-  statuses: ProgressStatusRow[];
-  recent: ProgressRecentRow[];
-}
-
-export interface FinancialReportRow {
-  id: number;
-  project_id: number | null;
-  project_name: string;
-  district: string;
-  project_group_name: string;
-  linked_to: 'project' | 'group';
-  bill_amount: string;
-  bill_amount_hq: string;
-  bill_proof: string;
-  bill_proof_url: string;
-  bill_date: string;
-  bill_submitted_date: string;
-  bill_reimbursed_date: string;
-  remarks: string;
-  created_date: string;
-  updated_date: string;
-  created_by: string;
-  created_by_id?: number | null;
-}
-
-export interface FinancialForecastRow {
-  id: number;
-  project_id: number;
-  project_name: string;
-  district: string;
-  expenditure: string;
-  expenditure_as_of_month: string;
-  expenditure_as_of_month_label: string;
-  fund_required: string;
-  fund_required_month: string;
-  fund_required_month_label: string;
-  remarks: string;
-  created_date: string;
-  updated_date: string;
-  created_by: string;
-  created_by_id?: number | null;
-}
-
-export interface FinancialMonth {
-  key: string;
-  label: string;
-  short: string;
-  reports: number;
-  bill_amount_hq: string;
-}
-
-export interface FinancialGroupRow {
-  name: string;
-  reports: number;
-  bill_amount_hq: string;
-}
-
-export interface FinancialOverview {
-  month: { key: string; label: string; short: string; current: boolean };
-  totals: {
-    reports: number;
-    projects: number;
-    bill_amount_hq: string;
-  };
-  selected: {
-    reports: number;
-    projects: number;
-    groups: number;
-    bill_amount_hq: string;
-  };
-  months: FinancialMonth[];
-  group_rows: FinancialGroupRow[];
-  groups: string[];
-  recent: FinancialReportRow[];
-}
-
 export interface ReportProject {
   id: number;
   sl_no: number;
@@ -235,25 +108,6 @@ export interface DistrictSummaryRow {
   unknowns?: number;
   land_issue?: number;
   aa_cr: string;
-}
-
-export interface FilterOption {
-  name?: string;
-  code?: string;
-  label?: string;
-  region?: string;
-  division?: string;
-  district?: string;
-  count: number;
-}
-
-export interface ReportFilters {
-  districts: FilterOption[];
-  schemes: FilterOption[];
-  statuses: FilterOption[];
-  facility_types: FilterOption[];
-  blocks: FilterOption[];
-  regions: string[];
 }
 
 export interface ImportIssue {
@@ -360,54 +214,6 @@ export interface ActivityEvent {
   meta: Record<string, unknown>;
   undone: boolean;
   can_undo: boolean;
-}
-
-export interface ProgressionPhoto {
-  id: number;
-  url: string;
-  caption: string;
-  original_name: string;
-  latitude?: string;
-  longitude?: string;
-  address?: string;
-  map_url?: string;
-}
-
-export interface ProgressionFile {
-  id: number;
-  url: string;
-  original_name: string;
-}
-
-export interface ProgressionStatusOption {
-  code: string;
-  label: string;
-}
-
-export interface ProjectProgression {
-  id: number;
-  project_id: number;
-  report_date: string;
-  physical_pct: string;
-  financial_pct: string;
-  amount_spent: string;
-  status: string;
-  status_label: string;
-  status_text: string;
-  comments: string;
-  photos: ProgressionPhoto[];
-  files: ProgressionFile[];
-  created_date: string;
-  updated_date: string;
-  created_by: string;
-  created_by_id?: number | null;
-}
-
-export interface ProgressionListResponse {
-  items: ProjectProgression[];
-  statuses: ProgressionStatusOption[];
-  photo_limit: number;
-  file_limit: number;
 }
 
 export interface ActivityFieldOption {
@@ -565,14 +371,49 @@ export interface InteractiveMeta {
     order_dir?: 'asc' | 'desc';
   };
   order_by?: ReportColumn[];
-  filter_ops?: { number: [string, string][]; date: [string, string][] };
+  filter_ops?: {
+    number: [string, string][];
+    date: [string, string][];
+    text?: [string, string][];
+  };
   max_sheets?: number;
+}
+
+export type SetupRuleJoin = 'and' | 'or';
+
+/**
+ * A field rule. With several conditions, `conditions` holds all of them (joined by
+ * `join`) and the top-level op/value mirror the first one for older readers.
+ */
+export interface SetupRangeRule {
+  op: string;
+  value: string;
+  /** Upper bound when op is "between" / "not_between". */
+  value_to?: string;
+  join?: SetupRuleJoin;
+  conditions?: SetupRangeRule[];
+}
+
+export interface SetupTextRule {
+  op: string;
+  value: string;
+  join?: SetupRuleJoin;
+  conditions?: SetupTextRule[];
+}
+
+export interface SetupKeyword {
+  value: string;
+  /** Column key to search in; empty searches every column. */
+  field?: string;
+  mode?: 'all' | 'any';
 }
 
 export interface SetupFilters {
   text?: Record<string, string[]>;
-  number?: Record<string, { op: string; value: string }>;
-  date?: Record<string, { op: string; value: string }>;
+  number?: Record<string, SetupRangeRule>;
+  date?: Record<string, SetupRangeRule>;
+  text_match?: Record<string, SetupTextRule>;
+  keyword?: SetupKeyword | null;
 }
 
 export interface SetupFacetValue {
@@ -585,11 +426,13 @@ export interface SetupFacet {
   key: string;
   label: string;
   group: string;
-  type: 'text' | 'number' | 'date';
+  type: 'text' | 'number' | 'date' | 'match';
   values?: SetupFacetValue[];
   selected?: string[];
+  match?: SetupTextRule;
   op?: string;
   value?: string;
+  value_to?: string;
 }
 
 export interface InteractiveSetup {
@@ -602,6 +445,8 @@ export interface InteractiveSetup {
   split_by_district: boolean;
   facets: SetupFacet[];
   ops: [string, string][];
+  text_ops?: [string, string][];
+  keyword?: SetupKeyword;
 }
 
 export interface InteractiveQuery {
@@ -626,11 +471,12 @@ export interface InteractivePresetPayload {
 export interface InteractivePresetFilterItem {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'date';
+  type: 'text' | 'number' | 'date' | 'match' | 'keyword';
   values?: string[];
   op?: string;
   op_label?: string;
   value?: string;
+  value_to?: string;
   summary: string;
 }
 
@@ -880,8 +726,6 @@ export interface CleanupProfile {
   values: CleanupValue[];
 }
 
-export type ProjectFacets = Record<string, string[]>;
-
 export interface ReportColumnLayoutColumn {
   key: string;
   label: string;
@@ -965,20 +809,6 @@ export class ReportsApiService {
     return cleaned;
   }
 
-  private financialForm(payload: Record<string, string>, file?: File | null, removeProof = false) {
-    const form = new FormData();
-    for (const [key, value] of Object.entries(payload)) {
-      form.append(key, value ?? '');
-    }
-    if (file) {
-      form.append('bill_proof', file);
-    }
-    if (removeProof) {
-      form.append('remove_bill_proof', '1');
-    }
-    return form;
-  }
-
   definitions() {
     return this.http.get<{ master: string; reports: ReportDefinition[] }>(
       `${this.apiUrl}/definitions/`,
@@ -988,98 +818,6 @@ export class ReportsApiService {
 
   stats() {
     return this.http.get<ReportStats>(`${this.apiUrl}/stats/`, { withCredentials: true });
-  }
-
-  progressOverview(month?: string) {
-    return this.http.get<ProgressOverview>(`${this.apiUrl}/progress/`, {
-      params: this.params({ month }),
-      withCredentials: true,
-    });
-  }
-
-  financialOverview(month?: string) {
-    return this.http.get<FinancialOverview>(`${this.apiUrl}/financial/`, {
-      params: this.params({ month }),
-      withCredentials: true,
-    });
-  }
-
-  financialReports(group?: string) {
-    return this.http.get<{ items: FinancialReportRow[] }>(`${this.apiUrl}/financial-reports/`, {
-      params: this.params({ group }),
-      withCredentials: true,
-    });
-  }
-
-  updateFinancialReport(
-    reportId: number,
-    payload: Record<string, string>,
-    file?: File | null,
-    removeProof = false,
-  ) {
-    return this.http.post<{ item: FinancialReportRow }>(
-      `${this.apiUrl}/financial-reports/${reportId}/`,
-      this.financialForm(payload, file, removeProof),
-      { withCredentials: true },
-    );
-  }
-
-  deleteFinancialReport(reportId: number) {
-    return this.http.post<{ message: string }>(
-      `${this.apiUrl}/financial-reports/${reportId}/delete/`,
-      {},
-      { withCredentials: true },
-    );
-  }
-
-  projectFinancialReports(projectId: number) {
-    return this.http.get<{ items: FinancialReportRow[]; project_group_name: string }>(
-      `${this.apiUrl}/projects/${projectId}/financial-reports/`,
-      { withCredentials: true },
-    );
-  }
-
-  createProjectFinancialReport(
-    projectId: number,
-    payload: Record<string, string>,
-    file?: File | null,
-  ) {
-    return this.http.post<{ item: FinancialReportRow }>(
-      `${this.apiUrl}/projects/${projectId}/financial-reports/`,
-      this.financialForm(payload, file),
-      { withCredentials: true },
-    );
-  }
-
-  projectFinancialForecasts(projectId: number) {
-    return this.http.get<{ items: FinancialForecastRow[] }>(
-      `${this.apiUrl}/projects/${projectId}/financial-forecasts/`,
-      { withCredentials: true },
-    );
-  }
-
-  createProjectFinancialForecast(projectId: number, payload: Record<string, string>) {
-    return this.http.post<{ item: FinancialForecastRow }>(
-      `${this.apiUrl}/projects/${projectId}/financial-forecasts/`,
-      payload,
-      { withCredentials: true },
-    );
-  }
-
-  updateFinancialForecast(forecastId: number, payload: Record<string, string>) {
-    return this.http.post<{ item: FinancialForecastRow }>(
-      `${this.apiUrl}/financial-forecasts/${forecastId}/`,
-      payload,
-      { withCredentials: true },
-    );
-  }
-
-  deleteFinancialForecast(forecastId: number) {
-    return this.http.post<{ message: string }>(
-      `${this.apiUrl}/financial-forecasts/${forecastId}/delete/`,
-      {},
-      { withCredentials: true },
-    );
   }
 
   seed() {
@@ -1098,22 +836,6 @@ export class ReportsApiService {
     }>(`${this.apiUrl}/districts/`, { withCredentials: true });
   }
 
-  filters(district?: string) {
-    return this.http.get<ReportFilters>(`${this.apiUrl}/filters/`, {
-      params: this.params({ district }),
-      withCredentials: true,
-    });
-  }
-
-  projects(query: ProjectListParams = {}) {
-    return this.http.get<{
-      count: number;
-      limit: number;
-      offset: number;
-      projects: ReportProject[];
-    }>(`${this.apiUrl}/projects/`, { params: this.params(query), withCredentials: true });
-  }
-
   projectMaster(query: ProjectListParams = {}) {
     return this.http.get<{
       count: number;
@@ -1123,13 +845,6 @@ export class ReportsApiService {
       projects: ReportProject[];
     }>(`${this.apiUrl}/project-master/`, {
       params: this.params(query),
-      withCredentials: true,
-    });
-  }
-
-  facets(district?: string) {
-    return this.http.get<ProjectFacets>(`${this.apiUrl}/projects/facets/`, {
-      params: this.params({ district }),
       withCredentials: true,
     });
   }
@@ -1154,131 +869,6 @@ export class ReportsApiService {
     return this.http.post<{ message: string; id: number }>(
       `${this.apiUrl}/project-master/${id}/delete/`,
       { confirm: 'DELETE' },
-      { withCredentials: true },
-    );
-  }
-
-  updateProject(id: number, field: string, value: string, slNo?: number) {
-    return this.http.post<{ project: ReportProject }>(
-      `${this.apiUrl}/projects/${id}/`,
-      { field, value, sl_no: slNo },
-      { withCredentials: true },
-    );
-  }
-
-  createProject(payload: Record<string, string>) {
-    return this.http.post<{ project: ReportProject }>(`${this.apiUrl}/projects/create/`, payload, {
-      withCredentials: true,
-    });
-  }
-
-  deleteProject(id: number) {
-    return this.http.post<{ message: string; id: number }>(
-      `${this.apiUrl}/projects/${id}/delete/`,
-      { confirm: 'DELETE' },
-      { withCredentials: true },
-    );
-  }
-
-  uploadLoaFile(projectId: number, file: File) {
-    const body = new FormData();
-    body.append('file', file);
-    return this.http.post<{ project: ReportProject }>(
-      `${this.apiUrl}/projects/${projectId}/loa-file/`,
-      body,
-      { withCredentials: true },
-    );
-  }
-
-  deleteLoaFile(projectId: number) {
-    return this.http.post<{ project: ReportProject }>(
-      `${this.apiUrl}/projects/${projectId}/loa-file/delete/`,
-      {},
-      { withCredentials: true },
-    );
-  }
-
-  progressions(projectId: number) {
-    return this.http.get<ProgressionListResponse>(
-      `${this.apiUrl}/projects/${projectId}/progressions/`,
-      { withCredentials: true },
-    );
-  }
-
-  createProgression(projectId: number, payload: Record<string, string>) {
-    return this.http.post<{ item: ProjectProgression }>(
-      `${this.apiUrl}/projects/${projectId}/progressions/`,
-      payload,
-      { withCredentials: true },
-    );
-  }
-
-  updateProgression(projectId: number, progressionId: number, payload: Record<string, string>) {
-    return this.http.post<{ item: ProjectProgression }>(
-      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/`,
-      payload,
-      { withCredentials: true },
-    );
-  }
-
-  deleteProgression(projectId: number, progressionId: number) {
-    return this.http.post<{ message: string }>(
-      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/delete/`,
-      {},
-      { withCredentials: true },
-    );
-  }
-
-  uploadProgressionPhoto(
-    projectId: number,
-    progressionId: number,
-    file: File,
-    caption = '',
-    location?: { latitude?: string; longitude?: string; address?: string },
-  ) {
-    const body = new FormData();
-    body.append('file', file);
-    if (caption) {
-      body.append('caption', caption);
-    }
-    if (location?.latitude) {
-      body.append('latitude', location.latitude);
-    }
-    if (location?.longitude) {
-      body.append('longitude', location.longitude);
-    }
-    if (location?.address) {
-      body.append('address', location.address);
-    }
-    return this.http.post<{ item: ProjectProgression; photo: ProgressionPhoto }>(
-      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/photos/`,
-      body,
-      { withCredentials: true },
-    );
-  }
-
-  deleteProgressionPhoto(projectId: number, progressionId: number, photoId: number) {
-    return this.http.post<{ item: ProjectProgression }>(
-      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/photos/${photoId}/delete/`,
-      {},
-      { withCredentials: true },
-    );
-  }
-
-  uploadProgressionFile(projectId: number, progressionId: number, file: File) {
-    const body = new FormData();
-    body.append('file', file);
-    return this.http.post<{ item: ProjectProgression; file: ProgressionFile }>(
-      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/files/`,
-      body,
-      { withCredentials: true },
-    );
-  }
-
-  deleteProgressionFile(projectId: number, progressionId: number, fileId: number) {
-    return this.http.post<{ item: ProjectProgression }>(
-      `${this.apiUrl}/projects/${projectId}/progressions/${progressionId}/files/${fileId}/delete/`,
-      {},
       { withCredentials: true },
     );
   }
@@ -1425,14 +1015,6 @@ export class ReportsApiService {
 
   download(run: ReportRun) {
     return this.http.get(`${API_ORIGIN}${run.download_url}`, {
-      responseType: 'blob',
-      withCredentials: true,
-    });
-  }
-
-  exportFilteredProjects(query: ProjectListParams) {
-    return this.http.get(`${this.apiUrl}/projects/export/`, {
-      params: this.params(query),
       responseType: 'blob',
       withCredentials: true,
     });

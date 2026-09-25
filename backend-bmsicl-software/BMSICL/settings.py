@@ -4,7 +4,7 @@ import os
 
 from decouple import Csv, config
 
-# from .configs.admin_ordering import ADMIN_REORDER  # to configure admin page.
+from .configs.admin_ordering import ADMIN_REORDER
 from .constants import ENVIRONMENTS
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -99,7 +99,7 @@ INSTALLED_APPS = [
     "rest_framework.authtoken",
     "corsheaders",
     "django_extensions",
-    # "admin_reorder",
+    "admin_reorder",
     # --- Health Check - Refer https://github.com/KristianOellegaard/django-health-check
     "health_check",  # required
     "health_check.db",  # stock Django health checkers
@@ -134,7 +134,7 @@ MIDDLEWARE = [
     "report_gen.middleware.CurrentUserMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    # "admin_reorder.middleware.ModelAdminReorder",
+    "admin_reorder.middleware.ModelAdminReorder",
     # To Help Serve Angular
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "spa.middleware.SPAMiddleware",

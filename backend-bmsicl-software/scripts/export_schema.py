@@ -95,42 +95,6 @@ TABLE_META = {
         "column holding the original spreadsheet text.",
         "apply_project_field, _apply_rows, merge_column, project_create/delete",
     ),
-    "rg_contracts": (
-        "core",
-        "Links a project to the agency executing it, with agreement and revised amounts.",
-        "apply_project_field (_active_contract), _apply_rows, merge_column",
-    ),
-    "rg_progress_snapshots": (
-        "progress",
-        "Imported physical/financial progress as of a date. One row per (project, as_on_date).",
-        "_apply_rows, apply_project_field (_active_snapshot)",
-    ),
-    "rg_project_progressions": (
-        "progress",
-        "Manually entered progress reports. Takes priority over snapshots when both exist for a date.",
-        "progression_* views, _apply_rows, apply_project_field",
-    ),
-    "rg_progression_photos": (
-        "progress",
-        "Site photos attached to a progression. Capped at PROGRESSION_PHOTO_LIMIT = 6.",
-        "progression_photo_* views",
-    ),
-    "rg_progression_files": (
-        "progress",
-        "Documents attached to a progression. Capped at PROGRESSION_FILE_LIMIT = 6.",
-        "progression_file_* views",
-    ),
-    "rg_financial_reports": (
-        "finance",
-        "Bills submitted. Attaches to a project OR to a free-text project_group_name, enforced by a "
-        "CheckConstraint.",
-        "financial_report_* views, _apply_rows",
-    ),
-    "rg_financial_forecasts": (
-        "finance",
-        "Fund required per month, plus expenditure to date. One row per (project, fund_required_month).",
-        "financial_forecast_* views, _apply_rows",
-    ),
     "rg_import_batches": (
         "ingest",
         "One uploaded workbook. Stores the sha256, the confirmed column_map, and the whole parsed "
@@ -213,39 +177,6 @@ RELATION_MEANING = {
     ): "Optional; part of the natural key used to match re-imports.",
     ("rg_projects", "scheme"): "Source of fund. Drives the R2-R5 scheme extracts.",
     ("rg_projects", "facility_type"): "Facility class. Drives the R1 sheet split.",
-    (
-        "rg_contracts",
-        "project",
-    ): "A project may have several contracts; is_active marks the live one.",
-    (
-        "rg_contracts",
-        "agency",
-    ): "The contractor. SET_NULL so deleting an agency never drops a contract.",
-    (
-        "rg_progress_snapshots",
-        "project",
-    ): "Imported progress history, one row per as-on date.",
-    (
-        "rg_project_progressions",
-        "project",
-    ): "Hand-entered progress history, one row per report date.",
-    (
-        "rg_project_progressions",
-        "created_by",
-    ): "Who filed the report; shown in the activity log.",
-    (
-        "rg_progression_photos",
-        "progression",
-    ): "CASCADE: photos die with their progression.",
-    (
-        "rg_progression_files",
-        "progression",
-    ): "CASCADE: files die with their progression.",
-    (
-        "rg_financial_reports",
-        "project",
-    ): "Nullable, because a bill can belong to a project group instead.",
-    ("rg_financial_forecasts", "project"): "Forecasts are always project-scoped.",
     ("rg_import_issues", "batch"): "CASCADE: issues die with their batch.",
     (
         "rg_activity_events",
@@ -576,7 +507,7 @@ def build_workbook(tables, columns, relations, constraints, enums, dest: Path):
         ),
         (
             "  Amounts",
-            "Money is Decimal in rupees (aa_amount_rupees and friends); the spreadsheets speak crore, "
+            "Money is Decimal in rupees (the lifecycle amount columns); the spreadsheets speak crore, "
             "and services.CR_TO_RUPEES = 10,000,000 converts on import.",
         ),
         (
@@ -788,16 +719,9 @@ LAYOUT = [
     [
         "rg_agencies",
         "rg_agency_types",
-        "rg_contracts",
-        "rg_progress_snapshots",
-        "rg_project_progressions",
-        "rg_financial_reports",
-        "rg_financial_forecasts",
     ],
     [
         "authentication_user",
-        "rg_progression_photos",
-        "rg_progression_files",
         "rg_import_batches",
         "rg_import_issues",
         "rg_activity_events",
@@ -827,60 +751,8 @@ SHOWN = {
         "project_letter_num",
         "project_name",
         "location_text",
-        "aa_amount_rupees",
-        "aa_amount_raw",
         "status",
         "count_in_rollups",
-    ],
-    "rg_contracts": [
-        "id",
-        "project_id",
-        "agency_id",
-        "agreement_amount_rupees",
-        "start_date",
-        "is_active",
-    ],
-    "rg_progress_snapshots": [
-        "id",
-        "project_id",
-        "as_on_date",
-        "physical_pct",
-        "financial_pct",
-        "pct_scale_inferred",
-    ],
-    "rg_project_progressions": [
-        "id",
-        "project_id",
-        "created_by_id",
-        "report_date",
-        "physical_pct",
-        "financial_pct",
-    ],
-    "rg_progression_photos": [
-        "id",
-        "progression_id",
-        "image",
-        "caption",
-        "sort_order",
-        "latitude",
-        "longitude",
-        "address",
-    ],
-    "rg_progression_files": ["id", "progression_id", "file", "sort_order"],
-    "rg_financial_reports": [
-        "id",
-        "project_id",
-        "created_by_id",
-        "project_group_name",
-        "bill_submitted_date",
-        "bill_amount_hq_rupees",
-    ],
-    "rg_financial_forecasts": [
-        "id",
-        "project_id",
-        "created_by_id",
-        "fund_required_month",
-        "fund_requirement_rupees",
     ],
     "rg_import_batches": [
         "id",

@@ -55,8 +55,6 @@ export const passwordResetGuard: CanActivateFn = (_route, state) => {
 const MODULE_HOME: { module: string; path: string }[] = [
   { module: 'dashboard', path: '/reports' },
   { module: 'projects', path: '/reports/register' },
-  { module: 'progress', path: '/reports/progress' },
-  { module: 'financial', path: '/reports/financial' },
   { module: 'ingest', path: '/reports/ingest' },
   { module: 'interactive', path: '/reports/interactive' },
   { module: 'abstract', path: '/reports/abstract' },

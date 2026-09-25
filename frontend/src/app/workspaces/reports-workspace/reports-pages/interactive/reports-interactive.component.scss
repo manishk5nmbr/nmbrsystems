@@ -416,6 +416,35 @@
     }
   }
 
+  &__rule {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.65rem;
+    align-items: center;
+    margin: 0 0.75rem 0.55rem;
+    padding-bottom: 0.55rem;
+    border-bottom: 1px dashed var(--gpms-border);
+    font-size: 0.75rem;
+
+    > span {
+      font-weight: 700;
+    }
+
+    select,
+    input {
+      min-width: 0;
+      padding: 0.35rem 0.5rem;
+      border: 1px solid var(--gpms-border-strong);
+      border-radius: 8px;
+      font: inherit;
+      font-size: 0.78rem;
+    }
+
+    input {
+      flex: 1 1 10rem;
+    }
+  }
+
   &__list {
     max-height: 16rem;
     overflow: auto;
@@ -454,19 +483,177 @@
 
 .compare-row {
   display: grid;
-  grid-template-columns: minmax(9rem, 1.4fr) 5.5rem minmax(8rem, 1fr);
+  grid-template-columns: minmax(9rem, 1fr) minmax(0, 2.6fr);
   gap: 0.45rem;
-  align-items: center;
+  align-items: start;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--gpms-border);
   font-size: 0.78rem;
   font-weight: 600;
 
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  &__label {
+    padding-top: 0.45rem;
+  }
+
+  @media (max-width: 640px) {
+    grid-template-columns: 1fr;
+
+    &__label {
+      padding-top: 0;
+    }
+  }
+}
+
+// One or more conditions on a single field, joined by AND / OR.
+.conditions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  min-width: 0;
+  flex: 1 1 18rem;
+
   select,
   input {
+    min-width: 0;
     padding: 0.4rem 0.5rem;
     border: 1px solid var(--gpms-border-strong);
     border-radius: 8px;
     font: inherit;
+    font-size: 0.78rem;
     font-weight: 500;
+  }
+}
+
+.condition {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: center;
+  width: 100%;
+
+  &__values {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+    align-items: center;
+
+    &--range {
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    }
+  }
+
+  // Keeps the remove button in the last column when the op has no value input.
+  > select + .condition__remove {
+    grid-column: 3;
+  }
+
+  &__and {
+    color: var(--gpms-text-muted);
+    font-size: 0.72rem;
+  }
+
+  &__remove {
+    width: 1.7rem;
+    height: 1.7rem;
+    border: 1px solid var(--gpms-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--gpms-text-muted);
+    font-size: 0.95rem;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover {
+      color: #b42318;
+      border-color: #b42318;
+    }
+  }
+
+  @media (max-width: 640px) {
+    grid-template-columns: minmax(0, 1fr) auto;
+
+    > select + .condition__remove {
+      grid-column: 2;
+    }
+
+    &__values {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+  }
+}
+
+.condition-join {
+  &.condition-join--label {
+    padding: 0.1rem 0.5rem;
+    color: var(--gpms-text-muted);
+    font-size: 0.7rem;
+    font-weight: 700;
+  }
+
+  .conditions > & {
+    padding: 0.2rem 0.4rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+  }
+}
+
+.condition-add {
+  margin-top: 0.1rem;
+}
+
+.keyword-panel {
+  display: grid;
+  grid-template-columns: minmax(14rem, 2fr) minmax(9rem, 1fr) minmax(7rem, 0.6fr);
+  gap: 0.55rem 0.75rem;
+  align-items: end;
+  margin-bottom: 0.35rem;
+  padding: 0.75rem;
+  border: 1px solid var(--gpms-border);
+  border-radius: 10px;
+  background: #fff;
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+
+  input,
+  select {
+    min-width: 0;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: 8px;
+    font: inherit;
+    font-weight: 500;
+  }
+
+  &__hint {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 0.72rem;
+    color: var(--gpms-text-muted);
+
+    code {
+      font-size: 0.7rem;
+    }
+  }
+
+  @media (max-width: 640px) {
+    grid-template-columns: 1fr 1fr;
+
+    &__query {
+      grid-column: 1 / -1;
+    }
   }
 }
 

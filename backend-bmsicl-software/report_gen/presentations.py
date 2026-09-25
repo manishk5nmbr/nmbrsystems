@@ -341,14 +341,17 @@ def build_presentation_setup(as_on_date=None, setup_filters=None, request=None):
     setup = build_interactive_setup("", as_on_date, setup_filters, request)
     for key in ("sheet_by", "sheet_count", "too_many", "message", "split_by_district"):
         setup.pop(key, None)
+    # Range / keyword / text-rule filters are Interactive Report only for now.
+    setup["ops"] = NUMBER_OPS
+    setup["facets"] = [facet for facet in setup["facets"] if facet["type"] != "match"]
     return setup
 
 
 def _serialize_presentation_photo(photo, request=None):
     from .stored_files import stored_file_url
 
-    project = photo.progression.project
-    report_date = photo.progression.report_date
+    project = photo.progress.project
+    report_date = photo.progress.report_date
     district = ""
     if getattr(project, "district", None) is not None:
         district = (
@@ -367,31 +370,31 @@ def _serialize_presentation_photo(photo, request=None):
         "report_date": report_date.strftime("%d/%m/%Y") if report_date else "",
         "physical_pct": (
             ""
-            if photo.progression.physical_pct is None
-            else str(photo.progression.physical_pct)
+            if photo.progress.physical_pct is None
+            else str(photo.progress.physical_pct)
         ),
     }
 
 
 def _photo_queryset(project_ids, photo_filters=None):
-    from .models import ProgressionPhoto
+    from .models import PhysicalProgressPhoto
 
     filters = photo_filters if isinstance(photo_filters, dict) else {}
     qs = (
-        ProgressionPhoto.objects.filter(progression__project_id__in=project_ids)
+        PhysicalProgressPhoto.objects.filter(progress__project_id__in=project_ids)
         .exclude(image="")
-        .select_related("progression", "progression__project", "progression__project__district")
-        .order_by("-progression__report_date", "sort_order", "-id")
+        .select_related("progress", "progress__project", "progress__project__district")
+        .order_by("-progress__report_date", "sort_order", "-id")
     )
     q = str(filters.get("q") or "").strip()
     if q:
-        qs = qs.filter(progression__project__project_name__icontains=q)
+        qs = qs.filter(progress__project__project_name__icontains=q)
     date_from = parse_date(str(filters.get("date_from") or "").strip())
     date_to = parse_date(str(filters.get("date_to") or "").strip())
     if date_from:
-        qs = qs.filter(progression__report_date__gte=date_from)
+        qs = qs.filter(progress__report_date__gte=date_from)
     if date_to:
-        qs = qs.filter(progression__report_date__lte=date_to)
+        qs = qs.filter(progress__report_date__lte=date_to)
     return qs
 
 
@@ -420,16 +423,16 @@ def build_presentation_photos(
 
 
 def _load_photos_by_ids(photo_ids, request=None):
-    from .models import ProgressionPhoto
+    from .models import PhysicalProgressPhoto
 
     if not photo_ids:
         return []
     found = {
         photo.id: photo
-        for photo in ProgressionPhoto.objects.filter(id__in=photo_ids)
+        for photo in PhysicalProgressPhoto.objects.filter(id__in=photo_ids)
         .exclude(image="")
         .select_related(
-            "progression", "progression__project", "progression__project__district"
+            "progress", "progress__project", "progress__project__district"
         )
     }
     ordered = []
@@ -452,10 +455,10 @@ def _photos_for_slide_spec(spec, matched_rows, request=None):
 
 
 def _photo_stream(photo_id):
-    from .models import ProgressionPhoto
+    from .models import PhysicalProgressPhoto
 
     photo = (
-        ProgressionPhoto.objects.filter(pk=photo_id)
+        PhysicalProgressPhoto.objects.filter(pk=photo_id)
         .exclude(image="")
         .only("id", "image")
         .first()

@@ -1,4 +1,4 @@
-"""Add / update / delete rows on rg_project_master (identity fields)."""
+"""Add / update / delete Project Master rows (rg_projects identity fields)."""
 
 from uuid import uuid4
 
@@ -18,19 +18,22 @@ from authentication.access import (
 from core_app.view_helpers import parse_request_body
 
 from .models import (
-    PROJECT_MASTER_COPY_ATTRS,
     ActivitySource,
     AdministrativeApproval,
     AdministrativeRevision,
     BoqDetail,
+    EventImage,
     FinancialProgress,
     PhysicalProgress,
+    PhysicalProgressPhoto,
     PreliminaryProjectDetail,
     Project,
+    ProjectAgreement,
     ProjectBill,
     ProjectBillPayment,
+    ProjectConsultant,
     ProjectDpr,
-    ProjectMaster,
+    ProjectEvent,
     ProjectMilestone,
     ProjectStatus,
     SupplementaryDetail,
@@ -60,6 +63,9 @@ IDENTITY_FIELDS = (
 )
 
 SCHEMA_FILE_MODELS = (
+    ProjectConsultant,
+    ProjectEvent,
+    ProjectAgreement,
     TechnicalApproval,
     AdministrativeApproval,
     TechnicalSanction,
@@ -77,21 +83,6 @@ SCHEMA_FILE_MODELS = (
     ProjectBillPayment,
 )
 
-SYNC_ATTRS = tuple(
-    name
-    for name in PROJECT_MASTER_COPY_ATTRS
-    if name not in {"created_date", "updated_date"}
-)
-
-
-def sync_project_into_master(project: Project) -> ProjectMaster:
-    values = {name: getattr(project, name) for name in SYNC_ATTRS}
-    master, _created = ProjectMaster.objects.update_or_create(
-        project=project, defaults=values
-    )
-    return master
-
-
 def _parse_status(value: str) -> str:
     from .views import FieldEditError, _status_codes_matching_label
 
@@ -106,27 +97,20 @@ def _parse_status(value: str) -> str:
     raise FieldEditError("Enter a valid status")
 
 
-def _apply_letter_date(master: ProjectMaster, body: dict) -> None:
+def _apply_letter_date(project: Project, body: dict) -> None:
     from .views import FieldEditError, _parse_date
 
     if "project_letter_date" not in body:
         return
     raw = str(body.get("project_letter_date") or "").strip()
     if not raw:
-        master.project_letter_date = None
+        project.project_letter_date = None
     else:
         try:
-            master.project_letter_date = _parse_date(raw)
+            project.project_letter_date = _parse_date(raw)
         except (TypeError, ValueError):
             raise FieldEditError("Enter a valid project letter date")
-    master.save(update_fields=["project_letter_date", "updated_date"])
-
-
-def _apply_ward_no(master: ProjectMaster, body: dict) -> None:
-    if "ward_no" not in body:
-        return
-    master.ward_no = str(body.get("ward_no") or "").strip()
-    master.save(update_fields=["ward_no", "updated_date"])
+    project.save(update_fields=["project_letter_date", "updated_date"])
 
 
 def _apply_identity(project: Project, body: dict) -> None:
@@ -188,23 +172,32 @@ def _apply_identity(project: Project, body: dict) -> None:
     project.save()
 
 
-def _delete_schema_files(project: Project) -> None:
+def _delete_row_files(rows) -> None:
+    for row in rows:
+        for field in row._meta.fields:
+            if isinstance(field, FileField):
+                stored = getattr(row, field.name, None)
+                if stored:
+                    try:
+                        stored.delete(save=False)
+                    except OSError:
+                        pass
+
+
+def delete_project_files(project_id=None) -> None:
+    """Delete stored files of lifecycle rows (one project, or all when None)."""
+    scope = {} if project_id is None else {"project_id": project_id}
     for model in SCHEMA_FILE_MODELS:
-        for row in model.objects.filter(project_id=project.pk):
-            for field in row._meta.fields:
-                if isinstance(field, FileField):
-                    stored = getattr(row, field.name, None)
-                    if stored:
-                        try:
-                            stored.delete(save=False)
-                        except OSError:
-                            pass
+        _delete_row_files(model.objects.filter(**scope))
+    photo_scope = {} if project_id is None else {"progress__project_id": project_id}
+    _delete_row_files(PhysicalProgressPhoto.objects.filter(**photo_scope))
+    image_scope = {} if project_id is None else {"event__project_id": project_id}
+    _delete_row_files(EventImage.objects.filter(**image_scope))
 
 
 def _payload(project: Project, request):
     from .master_grid import serialize_master_row
 
-    sync_project_into_master(project)
     return serialize_master_row(project.pk, request=request)
 
 
@@ -236,9 +229,7 @@ def project_master_create(request):
             project.refresh_from_db()
             if not can_access_district(request.user, project.district_id):
                 raise FieldEditError("This district is outside your access", 403)
-            master = sync_project_into_master(project)
-            _apply_letter_date(master, body)
-            _apply_ward_no(master, body)
+            _apply_letter_date(project, body)
             record_activity(
                 actor=request.user,
                 source=ActivitySource.CELL,
@@ -282,9 +273,7 @@ def project_master_update(request, project_id):
             project.refresh_from_db()
             if not can_access_district(request.user, project.district_id):
                 raise FieldEditError("This district is outside your access", 403)
-            master = sync_project_into_master(project)
-            _apply_letter_date(master, body)
-            _apply_ward_no(master, body)
+            _apply_letter_date(project, body)
             record_activity(
                 actor=request.user,
                 source=ActivitySource.CELL,
@@ -309,7 +298,6 @@ def project_master_update(request, project_id):
 @require_POST
 def project_master_delete(request, project_id):
     from .activity import record_activity
-    from .views import _delete_project_uploads
 
     if not can_delete(request.user):
         return JsonResponse({"error": "Delete access required"}, status=403)
@@ -328,8 +316,7 @@ def project_master_delete(request, project_id):
     label = project.project_name
     district = project.district.name_en if project.district else ""
     with transaction.atomic():
-        _delete_schema_files(project)
-        _delete_project_uploads(project)
+        delete_project_files(project.pk)
         project.delete()
         record_activity(
             actor=request.user,

@@ -1,4 +1,5 @@
 import { Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Btn } from '../../../../shared/components/btn/btn';
@@ -16,6 +17,10 @@ import {
   SetupFacet,
   SetupFacetValue,
   SetupFilters,
+  SetupKeyword,
+  SetupRangeRule,
+  SetupRuleJoin,
+  SetupTextRule,
   excelFilename,
   localIsoDate,
   compareMixedText,
@@ -24,7 +29,7 @@ import {
 } from '../../reports-services/reports-api.service';
 import { DistrictScopeService } from '../../reports-services/district-scope.service';
 import { ReportsColumnOrderService } from '../../reports-services/reports-column-order.service';
-import { MASTER_EXCEL_COLUMNS } from '../projects/reports-projects.component';
+import { MASTER_EXCEL_COLUMNS } from '../projects/excel-columns';
 
 const BLANK = '__blank__';
 const MULTI_SEP = '||';
@@ -34,6 +39,7 @@ const COLUMN_GROUPS = [
   { id: 'execution', label: 'Execution & progress' },
 ] as const;
 const EXTRA_GROUP: Record<string, (typeof COLUMN_GROUPS)[number]['id']> = {
+  facility_type: 'details',
   agency_notes: 'execution',
   agreement_amount_comments: 'execution',
   revised_amount: 'execution',
@@ -75,18 +81,39 @@ const CENTER_KEYS = new Set([
 ]);
 
 const FILTER_GROUPS = [
+  { id: 'search', label: 'Text search' },
   { id: 'details', label: 'Project details' },
   { id: 'amount', label: 'Amounts' },
   { id: 'dates', label: 'Dates' },
   { id: 'other', label: 'Status & other' },
 ] as const;
+const VALUELESS_OPS = new Set(['blank', 'not_blank']);
+const TWO_VALUE_OPS = new Set(['between', 'not_between']);
+/** Keep in sync with report_gen/interactive.py::MAX_CONDITIONS. */
+const MAX_CONDITIONS = 5;
+
+/** Several conditions on one field, joined by AND / OR (e.g. amount > 50 AND < 100). */
+interface RuleGroup<T> {
+  join: SetupRuleJoin;
+  conditions: T[];
+}
+const DEFAULT_TEXT_OPS: [string, string][] = [
+  ['contains', 'contains'],
+  ['not_contains', 'does not contain'],
+  ['starts_with', 'starts with'],
+  ['ends_with', 'ends with'],
+  ['equals', 'equals'],
+  ['blank', 'is blank'],
+  ['not_blank', 'has a value'],
+];
+const EMPTY_KEYWORD: Required<SetupKeyword> = { value: '', field: '', mode: 'all' };
 
 type WizardStep = 1 | 2 | 3 | 4;
 type HomeTab = 'saved' | 'new';
 
 @Component({
   selector: 'app-reports-interactive',
-  imports: [FormsModule, Btn, Spinner],
+  imports: [FormsModule, NgTemplateOutlet, Btn, Spinner],
   templateUrl: './reports-interactive.component.html',
   styleUrls: ['../r1/reports-r1.component.scss', './reports-interactive.component.scss'],
   host: {
@@ -148,6 +175,7 @@ export class ReportsInteractiveComponent {
   protected readonly splitByDistrict = signal(false);
   protected readonly exportDistricts = signal<string[]>([]);
   protected readonly filterOps = signal<[string, string][]>([]);
+  protected readonly textOps = signal<[string, string][]>(DEFAULT_TEXT_OPS);
   protected readonly maxSheets = signal(300);
   protected readonly presets = signal<InteractivePreset[]>([]);
   protected readonly activePreset = signal<InteractivePreset | null>(null);
@@ -156,8 +184,11 @@ export class ReportsInteractiveComponent {
   protected readonly saveAsNew = signal(false);
   protected readonly savingPreset = signal(false);
   protected textSelected: Record<string, string[]> = {};
-  protected numberRules: Record<string, { op: string; value: string }> = {};
-  protected dateRules: Record<string, { op: string; value: string }> = {};
+  protected numberRules: Record<string, RuleGroup<SetupRangeRule>> = {};
+  protected dateRules: Record<string, RuleGroup<SetupRangeRule>> = {};
+  protected textMatch: Record<string, RuleGroup<SetupTextRule>> = {};
+  protected readonly maxConditions = MAX_CONDITIONS;
+  protected keyword: Required<SetupKeyword> = { ...EMPTY_KEYWORD };
   protected openTextKey: string | null = 'district';
   protected textSearch = '';
   protected saveTitle = '';
@@ -346,6 +377,9 @@ export class ReportsInteractiveComponent {
       meta.sheet_by.find((item) => item.key === meta.defaults.sheet_by)?.label || 'District Name',
     );
     this.filterOps.set(meta.filter_ops?.number || [['eq', '='], ['gte', '≥'], ['lte', '≤']]);
+    if (meta.filter_ops?.text?.length) {
+      this.textOps.set(meta.filter_ops.text);
+    }
     this.maxSheets.set(meta.max_sheets || 300);
     const orderOptions = meta.order_by?.length
       ? meta.order_by
@@ -514,21 +548,85 @@ export class ReportsInteractiveComponent {
         text[key] = values;
       }
     }
-    const number: Record<string, { op: string; value: string }> = {};
-    for (const [key, rule] of Object.entries(this.numberRules)) {
-      const value = this.ruleText(rule.value);
-      if (value) {
-        number[key] = { op: rule.op, value };
+    const number: Record<string, SetupRangeRule> = {};
+    for (const [key, group] of Object.entries(this.numberRules)) {
+      const active = this.activeRangeGroup(group);
+      if (active) {
+        number[key] = active;
       }
     }
-    const date: Record<string, { op: string; value: string }> = {};
-    for (const [key, rule] of Object.entries(this.dateRules)) {
-      const value = this.ruleText(rule.value);
-      if (value) {
-        date[key] = { op: rule.op, value };
+    const date: Record<string, SetupRangeRule> = {};
+    for (const [key, group] of Object.entries(this.dateRules)) {
+      const active = this.activeRangeGroup(group);
+      if (active) {
+        date[key] = active;
       }
     }
-    return { text, number, date };
+    const text_match: Record<string, SetupTextRule> = {};
+    for (const [key, group] of Object.entries(this.textMatch)) {
+      const active = this.activeTextGroup(group);
+      if (active) {
+        text_match[key] = active;
+      }
+    }
+    const keyword = this.keyword.value.trim()
+      ? { ...this.keyword, value: this.keyword.value.trim() }
+      : null;
+    return { text, number, date, text_match, keyword };
+  }
+
+  /** Returns the condition as it should be sent, or null when it would not filter anything. */
+  private activeRangeRule(rule: SetupRangeRule): SetupRangeRule | null {
+    if (this.isValueless(rule.op)) {
+      return { op: rule.op, value: '' };
+    }
+    const value = this.ruleText(rule.value);
+    if (this.isTwoValue(rule.op)) {
+      const valueTo = this.ruleText(rule.value_to);
+      return value || valueTo ? { op: rule.op, value, value_to: valueTo } : null;
+    }
+    return value ? { op: rule.op, value } : null;
+  }
+
+  private activeTextRule(rule: SetupTextRule): SetupTextRule | null {
+    if (this.isValueless(rule.op)) {
+      return { op: rule.op, value: '' };
+    }
+    const value = this.ruleText(rule.value);
+    return value ? { op: rule.op, value } : null;
+  }
+
+  /** One complete condition is sent flat; several go as {first..., join, conditions}. */
+  private packConditions<T extends { op: string; value: string }>(
+    join: SetupRuleJoin,
+    active: T[],
+  ): (T & { join?: SetupRuleJoin; conditions?: T[] }) | null {
+    if (!active.length) {
+      return null;
+    }
+    return active.length === 1 ? active[0] : { ...active[0], join, conditions: active };
+  }
+
+  private activeRangeGroup(group: RuleGroup<SetupRangeRule>): SetupRangeRule | null {
+    const active = group.conditions
+      .map((rule) => this.activeRangeRule(rule))
+      .filter((rule): rule is SetupRangeRule => !!rule);
+    return this.packConditions(group.join, active);
+  }
+
+  private activeTextGroup(group: RuleGroup<SetupTextRule>): SetupTextRule | null {
+    const active = group.conditions
+      .map((rule) => this.activeTextRule(rule))
+      .filter((rule): rule is SetupTextRule => !!rule);
+    return this.packConditions(group.join, active);
+  }
+
+  protected isValueless(op: string | undefined): boolean {
+    return VALUELESS_OPS.has(op || '');
+  }
+
+  protected isTwoValue(op: string | undefined): boolean {
+    return TWO_VALUE_OPS.has(op || '');
   }
 
   private loadSetup(): void {
@@ -551,6 +649,9 @@ export class ReportsInteractiveComponent {
           this.splitByDistrict.set(!!res.split_by_district);
           if (res.ops?.length) {
             this.filterOps.set(res.ops);
+          }
+          if (res.text_ops?.length) {
+            this.textOps.set(res.text_ops);
           }
           this.maxSheets.set(res.max_sheets || 300);
           this.setupLoading.set(false);
@@ -656,13 +757,42 @@ export class ReportsInteractiveComponent {
 
   protected textSelectedCount(facet: SetupFacet): string {
     const mode = this.textFilterMode(facet.key);
-    if (mode === 'all') {
-      return 'All';
+    const picked =
+      mode === 'all'
+        ? 'All'
+        : mode === 'none'
+          ? 'None'
+          : `${this.textSelected[facet.key].length} selected`;
+    const summary = this.textRuleSummary(this.activeTextGroup(this.textGroup(facet.key)));
+    if (!summary) {
+      return picked;
     }
-    if (mode === 'none') {
-      return 'None';
+    return mode === 'all' ? summary : `${summary} · ${picked}`;
+  }
+
+  private textRuleSummary(rule: SetupTextRule | null): string {
+    if (!rule) {
+      return '';
     }
-    return `${this.textSelected[facet.key].length} selected`;
+    const parts = (rule.conditions?.length ? rule.conditions : [rule]).map((item) => {
+      const label = this.textOps().find((pair) => pair[0] === item.op)?.[1] || item.op;
+      return this.isValueless(item.op) ? label : `${label} “${item.value}”`;
+    });
+    return parts.join(` ${(rule.join || 'and').toUpperCase()} `);
+  }
+
+  private rangeRuleSummary(rule: SetupRangeRule): string {
+    const opLabel = (op: string) => this.filterOps().find((pair) => pair[0] === op)?.[1] || op;
+    const parts = (rule.conditions?.length ? rule.conditions : [rule]).map((item) => {
+      if (this.isValueless(item.op)) {
+        return opLabel(item.op);
+      }
+      if (this.isTwoValue(item.op)) {
+        return `${opLabel(item.op)} ${item.value || '…'} and ${item.value_to || '…'}`;
+      }
+      return `${opLabel(item.op)} ${item.value}`.trim();
+    });
+    return parts.join(` ${(rule.join || 'and').toUpperCase()} `);
   }
 
   protected toggleTextValue(facet: SetupFacet, value: string): void {
@@ -705,51 +835,184 @@ export class ReportsInteractiveComponent {
     this.onSetupFiltersChanged();
   }
 
-  protected numberRule(key: string): { op: string; value: string } {
-    return this.numberRules[key] || { op: 'gte', value: '' };
-  }
-
-  protected dateRule(key: string): { op: string; value: string } {
-    return this.dateRules[key] || { op: 'gte', value: '' };
-  }
-
   private ruleText(value: string | number | null | undefined): string {
     return value === null || value === undefined ? '' : String(value).trim();
   }
 
-  protected setNumberOp(key: string, op: string): void {
-    const current = this.numberRule(key);
-    this.numberRules[key] = { ...current, op };
-    if (this.ruleText(current.value)) {
+  // ---- Amount / date conditions (several per field) ----
+
+  private rangeStore(facet: SetupFacet): Record<string, RuleGroup<SetupRangeRule>> {
+    return facet.type === 'number' ? this.numberRules : this.dateRules;
+  }
+
+  protected rangeGroup(facet: SetupFacet): RuleGroup<SetupRangeRule> {
+    return (
+      this.rangeStore(facet)[facet.key] || { join: 'and', conditions: [{ op: 'gte', value: '' }] }
+    );
+  }
+
+  /** Apply an edit and refetch only when it changes what is actually filtered. */
+  private editRangeGroup(
+    facet: SetupFacet,
+    mutate: (group: RuleGroup<SetupRangeRule>) => RuleGroup<SetupRangeRule>,
+  ): void {
+    const current = this.rangeGroup(facet);
+    const next = mutate(current);
+    this.rangeStore(facet)[facet.key] = next;
+    const before = JSON.stringify(this.activeRangeGroup(current));
+    const after = JSON.stringify(this.activeRangeGroup(next));
+    if (before !== after) {
       this.onSetupFiltersChanged();
     }
   }
 
-  protected setNumberValue(key: string, value: string | number | null): void {
-    const current = this.numberRule(key);
-    this.numberRules[key] = { op: current.op, value: this.ruleText(value) };
-    this.onSetupFiltersChanged();
+  private patchRangeCondition(
+    facet: SetupFacet,
+    index: number,
+    patch: Partial<SetupRangeRule>,
+  ): void {
+    this.editRangeGroup(facet, (group) => ({
+      ...group,
+      conditions: group.conditions.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)),
+    }));
   }
 
-  protected setDateOp(key: string, op: string): void {
-    const current = this.dateRule(key);
-    this.dateRules[key] = { ...current, op };
-    if (this.ruleText(current.value)) {
+  protected setRangeOp(facet: SetupFacet, index: number, op: string): void {
+    this.patchRangeCondition(facet, index, { op });
+  }
+
+  protected setRangeValue(facet: SetupFacet, index: number, value: string | number | null): void {
+    this.patchRangeCondition(facet, index, { value: this.ruleText(value) });
+  }
+
+  protected setRangeValueTo(facet: SetupFacet, index: number, value: string | number | null): void {
+    this.patchRangeCondition(facet, index, { value_to: this.ruleText(value) });
+  }
+
+  protected setRangeJoin(facet: SetupFacet, join: SetupRuleJoin): void {
+    this.editRangeGroup(facet, (group) => ({ ...group, join }));
+  }
+
+  protected addRangeCondition(facet: SetupFacet): void {
+    this.editRangeGroup(facet, (group) => {
+      if (group.conditions.length >= MAX_CONDITIONS) {
+        return group;
+      }
+      // After a lower bound, suggest an upper bound (and vice versa) — the common range case.
+      const last = group.conditions[group.conditions.length - 1]?.op || '';
+      const op = last === 'gt' || last === 'gte' ? 'lte' : 'gte';
+      return { ...group, conditions: [...group.conditions, { op, value: '' }] };
+    });
+  }
+
+  protected removeRangeCondition(facet: SetupFacet, index: number): void {
+    this.editRangeGroup(facet, (group) => {
+      const conditions = group.conditions.filter((_rule, i) => i !== index);
+      return { ...group, conditions: conditions.length ? conditions : [{ op: 'gte', value: '' }] };
+    });
+  }
+
+  // ---- Text rule conditions (several per field) ----
+
+  protected textGroup(key: string): RuleGroup<SetupTextRule> {
+    return this.textMatch[key] || { join: 'and', conditions: [{ op: 'contains', value: '' }] };
+  }
+
+  private editTextGroup(
+    key: string,
+    mutate: (group: RuleGroup<SetupTextRule>) => RuleGroup<SetupTextRule>,
+  ): void {
+    const current = this.textGroup(key);
+    const next = mutate(current);
+    this.textMatch[key] = next;
+    const before = JSON.stringify(this.activeTextGroup(current));
+    const after = JSON.stringify(this.activeTextGroup(next));
+    if (before !== after) {
       this.onSetupFiltersChanged();
     }
   }
 
-  protected setDateValue(key: string, value: string): void {
-    const current = this.dateRule(key);
-    this.dateRules[key] = { op: current.op, value };
-    this.onSetupFiltersChanged();
+  private patchTextCondition(key: string, index: number, patch: Partial<SetupTextRule>): void {
+    this.editTextGroup(key, (group) => ({
+      ...group,
+      conditions: group.conditions.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)),
+    }));
+  }
+
+  protected setTextMatchOp(key: string, index: number, op: string): void {
+    this.patchTextCondition(key, index, { op });
+  }
+
+  protected setTextMatchValue(key: string, index: number, value: string): void {
+    this.patchTextCondition(key, index, { value: value ?? '' });
+  }
+
+  protected setTextJoin(key: string, join: SetupRuleJoin): void {
+    this.editTextGroup(key, (group) => ({ ...group, join }));
+  }
+
+  protected addTextCondition(key: string): void {
+    this.editTextGroup(key, (group) =>
+      group.conditions.length >= MAX_CONDITIONS
+        ? group
+        : { ...group, conditions: [...group.conditions, { op: 'contains', value: '' }] },
+    );
+  }
+
+  protected removeTextCondition(key: string, index: number): void {
+    this.editTextGroup(key, (group) => {
+      const conditions = group.conditions.filter((_rule, i) => i !== index);
+      return {
+        ...group,
+        conditions: conditions.length ? conditions : [{ op: 'contains', value: '' }],
+      };
+    });
+  }
+
+  protected clearTextMatch(key: string): void {
+    const had = !!this.activeTextGroup(this.textGroup(key));
+    delete this.textMatch[key];
+    if (had) {
+      this.onSetupFiltersChanged();
+    }
+  }
+
+  private toRuleGroup<T extends { op: string; value: string; value_to?: string }>(
+    rule: T & { join?: SetupRuleJoin; conditions?: T[] },
+  ): RuleGroup<T> {
+    const source = rule.conditions?.length ? rule.conditions : [rule];
+    return {
+      join: rule.join === 'or' ? 'or' : 'and',
+      conditions: source.map((item) => {
+        // Drop nested join/conditions so each row is a plain condition.
+        const plain = { ...item } as T & { join?: unknown; conditions?: unknown };
+        delete plain.join;
+        delete plain.conditions;
+        return plain;
+      }),
+    };
+  }
+
+  protected setKeyword(patch: Partial<SetupKeyword>): void {
+    const hadValue = !!this.keyword.value.trim();
+    this.keyword = { ...this.keyword, ...patch } as Required<SetupKeyword>;
+    // Changing scope/mode with an empty box filters nothing — skip the refetch.
+    if (hadValue || this.keyword.value.trim()) {
+      this.onSetupFiltersChanged();
+    }
   }
 
   protected clearSetupFilters(): void {
+    this.resetFilterState();
+    this.loadSetup();
+  }
+
+  private resetFilterState(): void {
     this.textSelected = {};
     this.numberRules = {};
     this.dateRules = {};
-    this.loadSetup();
+    this.textMatch = {};
+    this.keyword = { ...EMPTY_KEYWORD };
   }
 
   protected needsDistrictHint(): boolean {
@@ -1080,9 +1343,30 @@ export class ReportsInteractiveComponent {
           op: rule.op,
           op_label: opLabel(rule.op),
           value: rule.value,
-          summary: `${opLabel(rule.op)} ${rule.value}`.trim(),
+          value_to: rule.value_to,
+          summary: this.rangeRuleSummary(rule),
         });
       }
+    }
+    for (const [key, rule] of Object.entries(filters.text_match || {})) {
+      items.push({
+        key,
+        label: lookup.get(key) || key,
+        type: 'match',
+        op: rule.op,
+        op_label: this.textOps().find((pair) => pair[0] === rule.op)?.[1] || rule.op,
+        value: rule.value,
+        summary: this.textRuleSummary(rule),
+      });
+    }
+    if (filters.keyword?.value) {
+      items.push({
+        key: 'keyword',
+        label: 'Keyword search',
+        type: 'keyword',
+        value: filters.keyword.value,
+        summary: `“${filters.keyword.value}”`,
+      });
     }
     return items;
   }
@@ -1098,17 +1382,23 @@ export class ReportsInteractiveComponent {
         text[key] = [...values];
       }
     }
-    const number: Record<string, { op: string; value: string }> = {};
+    const number: Record<string, RuleGroup<SetupRangeRule>> = {};
     for (const [key, rule] of Object.entries(filters?.number || {})) {
-      number[key] = { ...rule };
+      number[key] = this.toRuleGroup(rule);
     }
-    const date: Record<string, { op: string; value: string }> = {};
+    const date: Record<string, RuleGroup<SetupRangeRule>> = {};
     for (const [key, rule] of Object.entries(filters?.date || {})) {
-      date[key] = { ...rule };
+      date[key] = this.toRuleGroup(rule);
+    }
+    const textMatch: Record<string, RuleGroup<SetupTextRule>> = {};
+    for (const [key, rule] of Object.entries(filters?.text_match || {})) {
+      textMatch[key] = this.toRuleGroup(rule);
     }
     this.textSelected = text;
     this.numberRules = number;
     this.dateRules = date;
+    this.textMatch = textMatch;
+    this.keyword = { ...EMPTY_KEYWORD, ...(filters?.keyword || {}) } as Required<SetupKeyword>;
   }
 
   /** Empty text filters mean UI "None" and match zero rows — drop them before preview/save. */
@@ -1123,9 +1413,7 @@ export class ReportsInteractiveComponent {
   protected startNew(): void {
     this.activePreset.set(null);
     this.deletingPresetId = null;
-    this.textSelected = {};
-    this.numberRules = {};
-    this.dateRules = {};
+    this.resetFilterState();
     this.setup.set(null);
     this.chooseSheetBy(this.defaultSheetBy);
     this.selectedKeys.set([...this.defaultColumns]);

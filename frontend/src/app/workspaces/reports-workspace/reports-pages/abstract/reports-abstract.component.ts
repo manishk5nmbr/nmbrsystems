@@ -37,7 +37,7 @@ const WRAP_KEYS = new Set(['name', 'other_remark']);
   selector: 'app-reports-abstract',
   imports: [FormsModule, Btn, Spinner],
   templateUrl: './reports-abstract.component.html',
-  styleUrls: ['../projects/reports-projects.component.scss', './reports-abstract.component.scss'],
+  styleUrls: ['../projects/reports-register.scss', './reports-abstract.component.scss'],
 })
 export class ReportsAbstractComponent {
   private readonly api = inject(ReportsApiService);

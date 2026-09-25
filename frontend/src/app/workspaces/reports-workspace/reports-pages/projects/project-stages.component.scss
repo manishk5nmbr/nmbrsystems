@@ -94,6 +94,74 @@
   border: 1px solid var(--sheet-line, #eceef2);
   border-radius: 12px;
   background: #fff;
+
+  > * {
+    flex-shrink: 0;
+  }
+}
+
+.rail__search {
+  width: 100%;
+  margin: 0 0 0.35rem;
+  padding: 0.38rem 0.55rem;
+  border: 1px solid #cfd8e3;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 0.8rem;
+  box-sizing: border-box;
+
+  &:focus {
+    outline: none;
+    border-color: #1f4e79;
+  }
+}
+
+.rail__hits {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.rail__hit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  width: 100%;
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background: #f3f7fb;
+  }
+}
+
+.rail__hit-label {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.rail__hit-where {
+  font-size: 0.68rem;
+  color: #5b6b7d;
+}
+
+.rail__hits-empty {
+  margin: 0.2rem 0.5rem;
+  font-size: 0.75rem;
+  color: #5b6b7d;
+}
+
+:host ::ng-deep .field--found {
+  border-radius: 6px;
+  outline: 2px solid #f0b429;
+  outline-offset: 3px;
+  transition: outline-color 0.3s ease;
 }
 
 .rail__section {
@@ -115,7 +183,7 @@
   background: transparent;
   color: #1f4e79;
   font: inherit;
-  font-size: 0.64rem;
+  font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -155,7 +223,7 @@
   cursor: pointer;
   font: inherit;
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 400;
 
   &:hover {
     background: #f3f7fb;
@@ -513,7 +581,7 @@ fieldset {
 
 legend {
   padding: 0 0.3rem;
-  font-size: 0.72rem;
+  font-size: 1.08rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;

@@ -134,15 +134,6 @@ def _interactive_preset_pairs(preset, code: str = "") -> list[tuple[str, str]]:
 
 def default_column_pairs(code: str) -> list[tuple[str, str]]:
     code = (code or "").strip()
-    if code == "projects":
-        from .views import PROJECT_EXPORT_COLUMNS
-
-        return [
-            ("sl_no", "Sl. No."),
-            *list(PROJECT_EXPORT_COLUMNS),
-            ("created_date", "Created"),
-            ("updated_date", "Updated"),
-        ]
     if code == "project-master":
         return [
             ("sl_no", "Sl. No."),

@@ -23,50 +23,73 @@
   } @else {
     <div class="stages__body">
       <aside class="rail" aria-label="Project stages">
-        @for (group of groups; track group.key) {
-          <div class="rail__section" [class.rail__section--open]="groupOpen(group.key)">
-            <button
-              type="button"
-              class="rail__group"
-              [attr.aria-expanded]="groupOpen(group.key)"
-              (click)="toggleGroup(group.key)"
-            >
-              {{ group.title }}
-              <svg
-                class="rail__chevron"
-                viewBox="0 0 12 12"
-                width="10"
-                height="10"
-                aria-hidden="true"
-              >
-                <path fill="currentColor" d="M3 2.2 9 6 3 9.8V2.2Z" />
-              </svg>
-            </button>
-            @if (groupOpen(group.key)) {
-              <div class="rail__children">
-                @if (group.key === 'project') {
-                  <button
-                    type="button"
-                    class="rail__item"
-                    [class.rail__item--on]="masterSelected()"
-                    (click)="selectMaster()"
-                  >
-                    Project
-                  </button>
-                }
-                @for (module of group.modules; track module.key) {
-                  <button
-                    type="button"
-                    class="rail__item"
-                    [class.rail__item--on]="module.key === selectedKey()"
-                    (click)="select(module)"
-                  >
-                    {{ module.title }}
-                  </button>
-                }
-              </div>
+        <input
+          type="search"
+          class="rail__search"
+          placeholder="Search a field…"
+          aria-label="Search a field"
+          [ngModel]="fieldQuery()"
+          (ngModelChange)="fieldQuery.set($event)"
+          (keydown.enter)="fieldHits()[0] && jumpToField(fieldHits()[0])"
+          (keydown.escape)="fieldQuery.set('')"
+        />
+        @if (fieldQuery().trim().length >= 2) {
+          <div class="rail__hits">
+            @for (hit of fieldHits(); track hit.moduleKey + ':' + hit.fieldKey) {
+              <button type="button" class="rail__hit" (click)="jumpToField(hit)">
+                <span class="rail__hit-label">{{ hit.label }}</span>
+                <span class="rail__hit-where">{{ hit.where }}</span>
+              </button>
+            } @empty {
+              <p class="rail__hits-empty">No field matches “{{ fieldQuery().trim() }}”.</p>
             }
           </div>
+        } @else {
+          @for (group of groups; track group.key) {
+            <div class="rail__section" [class.rail__section--open]="groupOpen(group.key)">
+              <button
+                type="button"
+                class="rail__group"
+                [attr.aria-expanded]="groupOpen(group.key)"
+                (click)="toggleGroup(group.key)"
+              >
+                {{ group.title }}
+                <svg
+                  class="rail__chevron"
+                  viewBox="0 0 12 12"
+                  width="10"
+                  height="10"
+                  aria-hidden="true"
+                >
+                  <path fill="currentColor" d="M3 2.2 9 6 3 9.8V2.2Z" />
+                </svg>
+              </button>
+              @if (groupOpen(group.key)) {
+                <div class="rail__children">
+                  @if (group.key === 'project') {
+                    <button
+                      type="button"
+                      class="rail__item"
+                      [class.rail__item--on]="masterSelected()"
+                      (click)="selectMaster()"
+                    >
+                      Project
+                    </button>
+                  }
+                  @for (module of group.modules; track module.key) {
+                    <button
+                      type="button"
+                      class="rail__item"
+                      [class.rail__item--on]="module.key === selectedKey()"
+                      (click)="select(module)"
+                    >
+                      {{ module.title }}
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          }
         }
       </aside>
 
@@ -142,7 +165,7 @@
                   }
                   <div class="grid">
                     @for (field of fieldsIn(module, group.key); track field.key) {
-                      <label [class.wide]="field.wide">
+                      <label [class.wide]="field.wide" [attr.data-field]="field.key">
                         {{ field.label }}
                         @if (field.type === 'textarea') {
                           <textarea

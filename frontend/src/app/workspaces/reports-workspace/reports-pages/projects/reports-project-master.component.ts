@@ -9,7 +9,7 @@ import { ReportProject, ReportsApiService } from '../../reports-services/reports
 import { ReportsColumnOrderService } from '../../reports-services/reports-column-order.service';
 import { DistrictScopeService } from '../../reports-services/district-scope.service';
 import { ReportsDataTabs } from '../data-tabs/reports-data-tabs.component';
-import { ExcelColumn, MASTER_EXCEL_COLUMNS } from './reports-projects.component';
+import { ExcelColumn, MASTER_EXCEL_COLUMNS } from './excel-columns';
 import { ProjectMetadataFields } from './project-metadata-fields.component';
 import { emptyMasterDraft, payloadFromDraft } from './project-master-identity';
 import { openGoogleMapDialog, resolveMapCoords } from '../../../../shared/components/photo-capture/photo-location';
@@ -21,7 +21,7 @@ const MULTI_SEP = '||';
   selector: 'app-reports-project-master',
   imports: [FormsModule, Spinner, ReportsDataTabs, Btn, ProjectMetadataFields],
   templateUrl: './reports-project-master.component.html',
-  styleUrl: './reports-projects.component.scss',
+  styleUrl: './reports-register.scss',
 })
 export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   private readonly api = inject(ReportsApiService);

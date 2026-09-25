@@ -9,8 +9,6 @@ from authentication.models import User, UserAccess
 SOFTWARE_MODULES = [
     {"key": "dashboard", "name": "Dashboard"},
     {"key": "projects", "name": "Projects"},
-    {"key": "progress", "name": "Progress"},
-    {"key": "financial", "name": "Financial"},
     {"key": "ingest", "name": "Data Management"},
     {"key": "interactive", "name": "Interactive Report"},
     {"key": "abstract", "name": "Abstract Summary"},
