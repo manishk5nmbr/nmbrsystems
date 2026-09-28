@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+import json
 from pathlib import Path
 
 from django.db.models import Count, F, OuterRef, Q, Subquery, Value
@@ -538,9 +539,21 @@ def project_master_list(request):
     if district:
         qs = _apply_district_filter(qs, district)
     qs = _search_master(qs, request)
-    total = qs.count()
     qs = _annotate_latest_subset(qs)
     qs = _sort_master(qs, request)
+    try:
+        filters = json.loads(request.GET.get("filters") or "{}")
+    except (TypeError, ValueError):
+        filters = {}
+    filters = {key: {str(value) for value in values} for key, values in filters.items()
+               if key in SORT_FIELDS and isinstance(values, list) and values}
+    all_rows = [_serialize_master(row, sl_no=index + 1, request=request)
+                for index, row in enumerate(qs)]
+    if filters:
+        all_rows = [row for row in all_rows if all(
+            str(row.get(key, "")) in values for key, values in filters.items()
+        )]
+    total = len(all_rows)
     try:
         limit = parse_int(request.GET.get("limit")) or 50
     except (TypeError, ValueError):
@@ -551,7 +564,7 @@ def project_master_list(request):
         offset = 0
     limit = min(max(limit, 1), 200)
     offset = max(offset, 0)
-    page = list(qs[offset : offset + limit])
+    page = all_rows[offset : offset + limit]
     districts = [
         {"name": row["district__name_en"] or "Unassigned", "count": row["count"]}
         for row in chip_qs.values("district__name_en")
@@ -564,9 +577,6 @@ def project_master_list(request):
             "limit": limit,
             "offset": offset,
             "districts": districts,
-            "projects": [
-                _serialize_master(row, sl_no=offset + i + 1, request=request)
-                for i, row in enumerate(page)
-            ],
+            "projects": page,
         }
     )

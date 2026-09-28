@@ -91,6 +91,8 @@ class TechnicalApproval(ProjectLinkedModel):
     amount = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
     attachment = models.FileField(upload_to=technical_approval_upload, blank=True)
     attachment_name = models.CharField(max_length=255, blank=True)
+    estimate_attachment = models.FileField(upload_to=technical_approval_upload, blank=True)
+    estimate_attachment_name = models.CharField(max_length=255, blank=True)
 
     class Meta:
         db_table = "rg_technical_approvals"

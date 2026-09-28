@@ -2935,6 +2935,8 @@ class LifecycleApiTests(TestCase):
         self.assertEqual(valid_supp.status_code, 201, valid_supp.content)
 
     def test_editor_can_create_and_update_approval(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
         from report_gen.models import TechnicalApproval
 
         self.client.force_login(self.editor)
@@ -2944,12 +2946,19 @@ class LifecycleApiTests(TestCase):
                 "letter_no": "TA/88",
                 "approval_date": "2026-09-01",
                 "amount": "125000.50",
+                "estimate_attachment": SimpleUploadedFile(
+                    "Technical Estimate.pdf",
+                    b"%PDF-1.4\n%",
+                    content_type="application/pdf",
+                ),
             },
         )
         self.assertEqual(created.status_code, 201)
         item = created.json()["item"]
         self.assertEqual(item["letter_no"], "TA/88")
         self.assertTrue(item["can_edit"])
+        self.assertEqual(item["estimate_attachment"], "Technical Estimate.pdf")
+        self.assertIn("/stored-file/", item["estimate_attachment_url"])
         row_id = item["id"]
 
         updated = self.client.post(
@@ -2961,6 +2970,7 @@ class LifecycleApiTests(TestCase):
         row = TechnicalApproval.objects.get(pk=row_id)
         self.assertEqual(row.letter_no, "TA/88")
         self.assertEqual(row.amount, Decimal("150000.00"))
+        self.assertEqual(row.estimate_attachment_name, "Technical Estimate.pdf")
 
     def test_dpr_upload_uses_project_folder_and_keeps_original_name(self):
         from django.core.files.uploadedfile import SimpleUploadedFile

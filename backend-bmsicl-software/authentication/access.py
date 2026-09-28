@@ -67,7 +67,11 @@ def allowed_district_ids(user) -> list[int] | None:
     access = ensure_access(user)
     if access.all_districts:
         return None
-    return list(access.districts.values_list("id", flat=True))
+    district_ids = list(access.districts.values_list("id", flat=True))
+    # Engineers created before district assignments are configured must still be
+    # able to use the register. Once an administrator assigns districts, the
+    # same account is automatically restricted to that explicit scope.
+    return district_ids or None
 
 
 def district_scope_ids(request=None, user=None) -> list[int] | None:

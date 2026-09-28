@@ -19,6 +19,7 @@ from core_app.view_helpers import parse_request_body
 
 from .models import (
     ActivitySource,
+    ArchivedProject,
     AdministrativeApproval,
     AdministrativeRevision,
     BoqDetail,
@@ -299,13 +300,16 @@ def project_master_update(request, project_id):
 def project_master_delete(request, project_id):
     from .activity import record_activity
 
-    if not can_delete(request.user):
-        return JsonResponse({"error": "Delete access required"}, status=403)
+    if not (request.user.is_superuser or getattr(request.user, "role", None) == "SU"):
+        return JsonResponse({"error": "Super user access required"}, status=403)
     body = parse_request_body(request) or {}
     if str(body.get("confirm") or "").strip().upper() != "DELETE":
         return JsonResponse(
             {"error": "Type DELETE to confirm removing this project"}, status=400
         )
+    reason = str(body.get("reason") or "").strip()
+    if not reason:
+        return JsonResponse({"error": "A reason for deletion is required"}, status=400)
     project = Project.objects.filter(pk=project_id).select_related("district").first()
     if not project:
         return JsonResponse({"error": "Project not found"}, status=404)
@@ -316,6 +320,18 @@ def project_master_delete(request, project_id):
     label = project.project_name
     district = project.district.name_en if project.district else ""
     with transaction.atomic():
+        snapshot = {
+            field.name: str(getattr(project, field.name) or "")
+            for field in project._meta.fields
+            if field.name not in {"id"}
+        }
+        ArchivedProject.objects.create(
+            original_project_id=project.pk,
+            project_name=label,
+            delete_reason=reason,
+            archived_by=request.user,
+            snapshot=snapshot,
+        )
         delete_project_files(project.pk)
         project.delete()
         record_activity(
@@ -327,6 +343,6 @@ def project_master_delete(request, project_id):
             field="",
             old_value=label,
             new_value="",
-            meta={"action": "delete", "district": district},
+            meta={"action": "delete", "district": district, "reason": reason},
         )
     return JsonResponse({"message": f"Removed {label}", "id": project_id})

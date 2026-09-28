@@ -16,6 +16,7 @@ import { openGoogleMapDialog, resolveMapCoords } from '../../../../shared/compon
 
 const PAGE_SIZE = 50;
 const MULTI_SEP = '||';
+const BLANK = '__blank__';
 
 @Component({
   selector: 'app-reports-project-master',
@@ -48,6 +49,10 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   protected sort = '';
   protected dir: 'asc' | 'desc' = 'asc';
   protected selectedKey: string | null = null;
+  protected readonly columnFilters = signal<Record<string, string>>({});
+  protected openFilter: string | null = null;
+  protected filterSearch = '';
+  protected filterPos = { top: 0, left: 0 };
 
   protected readonly loading = signal(false);
   protected readonly count = signal(0);
@@ -61,6 +66,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   protected get canAdd(): boolean {
     return this.auth.canAdd();
   }
+  protected get canDeleteProject(): boolean { return this.auth.isSu(); }
 
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -204,7 +210,44 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   }
 
   protected isFiltered(key: string): boolean {
-    return key === 'district' && !!this.district;
+    return (key === 'district' && !!this.district) || key in this.columnFilters();
+  }
+
+  protected filterValues(key: string): string[] {
+    const search = this.filterSearch.trim().toLowerCase();
+    return [...new Set(this.rows().map((row) => this.cell(row, key)))].filter(
+      (value) => !search || (value || '(blanks)').toLowerCase().includes(search),
+    ).sort((a, b) => a.localeCompare(b));
+  }
+  protected toggleFilter(key: string, event: Event): void {
+    event.stopPropagation();
+    this.filterSearch = '';
+    if (this.openFilter === key) { this.openFilter = null; return; }
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    this.filterPos = { top: rect.bottom + 8, left: Math.max(8, Math.min(rect.left, window.innerWidth - 288)) };
+    this.openFilter = key;
+  }
+  protected isFilterValueActive(key: string, value: string): boolean {
+    return (this.columnFilters()[key] || '').split(MULTI_SEP).includes(value || BLANK);
+  }
+  protected toggleFilterValue(key: string, value: string): void {
+    const encoded = value || BLANK;
+    this.columnFilters.update((filters) => {
+      const selected = (filters[key] || '').split(MULTI_SEP).filter(Boolean);
+      const next = selected.includes(encoded) ? selected.filter((item) => item !== encoded) : [...selected, encoded];
+      const updated = { ...filters };
+      if (next.length) updated[key] = next.join(MULTI_SEP); else delete updated[key];
+      return updated;
+    });
+    this.page = 1;
+    this.load();
+  }
+  protected clearColumnFilter(key: string): void { this.columnFilters.update((filters) => { const next = { ...filters }; delete next[key]; return next; }); this.page = 1; this.load(); }
+  protected deleteProject(row: ReportProject, event: Event): void {
+    event.stopPropagation();
+    const reason = window.prompt(`Why should “${row.project_name}” be deleted?`);
+    if (!reason?.trim() || !window.confirm('Archive this project and permanently delete it from Project Master?')) return;
+    this.api.deleteProjectMaster(row.id, reason.trim()).subscribe({ next: () => this.load(), error: (err) => window.alert(err?.error?.error || 'Could not delete project.') });
   }
 
   protected openRecord(row: ReportProject, event?: Event): void {
@@ -301,6 +344,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     this.page = 1;
     this.sort = '';
     this.dir = 'asc';
+    this.columnFilters.set({});
     this.writeQuery();
   }
 
@@ -337,6 +381,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
         offset: (this.page - 1) * PAGE_SIZE,
         sort: this.sort || undefined,
         dir: this.sort ? this.dir : undefined,
+        filters: Object.keys(this.columnFilters()).length ? JSON.stringify(Object.fromEntries(Object.entries(this.columnFilters()).map(([key, value]) => [key, value.split(MULTI_SEP).map((item) => item === BLANK ? '' : item)]))) : undefined,
       })
       .subscribe({
         next: (res) => {

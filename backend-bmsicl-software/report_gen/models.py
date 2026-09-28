@@ -640,6 +640,20 @@ class Project(BaseModel):
         return self.project_name
 
 
+class ArchivedProject(BaseModel):
+    original_project_id = models.PositiveIntegerField(unique=True)
+    project_name = models.CharField(max_length=500)
+    delete_reason = models.TextField()
+    archived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    snapshot = models.JSONField(default=dict)
+
+    class Meta:
+        db_table = "rg_archived_projects"
+        ordering = ["-created_date"]
+
+
 class ImportBatch(BaseModel):
     source_filename = models.CharField(max_length=255)
     file_sha256 = models.CharField(max_length=64, db_index=True)

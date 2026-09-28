@@ -268,6 +268,7 @@ export interface ProjectListParams {
   project_name?: string;
   description?: string;
   project_letter_num?: string;
+  filters?: string;
   aa_amount?: string;
   aa_amount_comments?: string;
   revised_aa_amount?: string;
@@ -865,10 +866,10 @@ export class ReportsApiService {
     );
   }
 
-  deleteProjectMaster(id: number) {
+  deleteProjectMaster(id: number, reason: string) {
     return this.http.post<{ message: string; id: number }>(
       `${this.apiUrl}/project-master/${id}/delete/`,
-      { confirm: 'DELETE' },
+      { confirm: 'DELETE', reason },
       { withCredentials: true },
     );
   }

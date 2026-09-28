@@ -84,6 +84,11 @@
                     <span class="sort-mark">{{ dir === 'asc' ? '↑' : '↓' }}</span>
                   }
                 </button>
+                @if (col.key !== 'sl_no') {
+                  <button type="button" class="sheet-filter" [class.sheet-filter--on]="isFiltered(col.key)" [attr.aria-label]="'Filter ' + col.label" (click)="toggleFilter(col.key, $event)">
+                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M2 3h12L9.5 8.2V13l-3 1.5V8.2L2 3Z" /></svg>
+                  </button>
+                }
               </div>
             </th>
           }
@@ -176,6 +181,9 @@
                   <button type="button" class="open-row" (click)="openRecord(row, $event)">
                     Edit
                   </button>
+                  @if (canDeleteProject) {
+                    <button type="button" class="open-row open-row--delete" (click)="deleteProject(row, $event)">Delete</button>
+                  }
                 </div>
               </td>
             </tr>
@@ -184,6 +192,20 @@
       </tbody>
     </table>
   </div>
+
+  @if (openFilter; as key) {
+    <div class="filter-menu" [style.top.px]="filterPos.top" [style.left.px]="filterPos.left" (click)="$event.stopPropagation()">
+      <div class="filter-menu__search"><input type="search" [(ngModel)]="filterSearch" placeholder="Search values…" /></div>
+      <div class="filter-menu__list" role="listbox" aria-multiselectable="true">
+        <button type="button" class="all" (click)="clearColumnFilter(key)">Show all</button>
+        @for (value of filterValues(key); track value || '(blank)') {
+          <button type="button" class="clip" role="option" [attr.aria-selected]="isFilterValueActive(key, value)" [class.active]="isFilterValueActive(key, value)" [title]="value || '(Blanks)'" (click)="toggleFilterValue(key, value)">
+            <span>{{ isFilterValueActive(key, value) ? '✓' : '' }}</span>{{ value || '(Blanks)' }}
+          </button>
+        }
+      </div>
+    </div>
+  }
 
   <footer class="status-bar">
     <div class="status-bar__nav">

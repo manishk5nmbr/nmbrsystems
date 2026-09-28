@@ -140,6 +140,12 @@ class AccessControlTests(TestCase):
         other = self.client.get(f"/api/app/report-gen/projects/?scope_district={self.gaya.id}")
         self.assertEqual(other.json()["count"], 0)
 
+    def test_unassigned_editor_uses_default_all_district_scope(self):
+        self.client.force_login(self.editor)
+        response = self.client.get("/api/app/report-gen/project-master/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 2)
+
     def test_editor_cannot_open_access_catalog(self):
         self.client.force_login(self.editor)
         response = self.client.get("/api/oauth/access/")

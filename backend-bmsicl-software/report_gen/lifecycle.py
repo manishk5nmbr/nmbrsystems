@@ -84,6 +84,7 @@ LIFECYCLE_MODULES = {
             "approval_date": "date",
             "amount": "decimal",
             "attachment": "file",
+            "estimate_attachment": "file",
         },
     },
     "administrative-approvals": {

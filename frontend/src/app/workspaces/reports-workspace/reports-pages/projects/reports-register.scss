@@ -389,6 +389,8 @@ app-reports-data-tabs {
   gap: 0.3rem;
 }
 
+.open-row--delete { color: #b42318; }
+
 th.open-col {
   z-index: 4;
   background: var(--sheet-head);
