@@ -1,0 +1,102 @@
+<a class="back" routerLink="/reports/configuration/software">← Software configuration</a>
+<app-page-header
+  title="Work type"
+  subtitle="Manage the work types available in Physical progress of work. Super User only."
+/>
+
+@if (loading()) {
+  <div class="panel gpms-card"><app-spinner /></div>
+} @else {
+  <section class="panel gpms-card">
+    <header class="head">
+      <div>
+        <h2 class="panel__title">Work types</h2>
+        <p class="panel__lead">
+          Active types appear when recording physical progress of work on a project.
+        </p>
+      </div>
+    </header>
+    @if (error()) {
+      <p class="rg-error">{{ error() }}</p>
+    }
+    @if (saved()) {
+      <p class="rg-ok">{{ saved() }}</p>
+    }
+    <form class="add" (submit)="add(); $event.preventDefault()">
+      <label>
+        New type
+        <input
+          name="typeName"
+          [(ngModel)]="draftName"
+          [disabled]="saving() || !canEdit()"
+          placeholder="e.g. Foundation"
+        />
+      </label>
+      <label class="add__active">
+        <input
+          type="checkbox"
+          name="draftActive"
+          [(ngModel)]="draftActive"
+          [disabled]="saving() || !canEdit()"
+        />
+        Active
+      </label>
+      <app-btn size="sm" [disabled]="saving() || !canEdit() || !draftName.trim()" (click)="add()">
+        Add type
+      </app-btn>
+    </form>
+    @if (!items().length) {
+      <p class="empty">No work types yet.</p>
+    } @else {
+      <table class="rg-table">
+        <thead>
+          <tr><th>Name</th><th>Active</th><th>Progress records</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (row of items(); track row.id) {
+            <tr [class.inactive]="!row.is_active">
+              <td>
+                @if (editingId() === row.id) {
+                  <input name="editName" [(ngModel)]="editName" [disabled]="saving()" />
+                } @else {
+                  {{ row.name }}
+                }
+              </td>
+              <td>
+                <input
+                  type="checkbox"
+                  [checked]="row.is_active"
+                  [disabled]="saving() || !canEdit()"
+                  (change)="toggleActive(row, $event)"
+                />
+              </td>
+              <td>{{ row.progress_rows }}</td>
+              <td class="actions">
+                @if (editingId() === row.id) {
+                  <app-btn size="sm" [disabled]="saving() || !editName.trim()" (click)="saveEdit(row)">
+                    Save
+                  </app-btn>
+                  <app-btn size="sm" variant="ghost" [disabled]="saving()" (click)="cancelEdit()">
+                    Cancel
+                  </app-btn>
+                } @else {
+                  <app-btn size="sm" variant="ghost" [disabled]="saving() || !canEdit()" (click)="startEdit(row)">
+                    Edit
+                  </app-btn>
+                  <app-btn
+                    size="sm"
+                    variant="ghost"
+                    [disabled]="saving() || !canEdit() || !!row.progress_rows"
+                    (click)="remove(row)"
+                  >
+                    Delete
+                  </app-btn>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  </section>
+}

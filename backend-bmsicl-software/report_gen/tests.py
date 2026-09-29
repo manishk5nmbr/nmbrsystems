@@ -2357,6 +2357,7 @@ class LifecycleApiTests(TestCase):
             "supplementary-details",
             "project-milestones",
             "physical-progress",
+            "physical-progress-work",
             "financial-progress",
             "extension-of-time",
             "project-bills",

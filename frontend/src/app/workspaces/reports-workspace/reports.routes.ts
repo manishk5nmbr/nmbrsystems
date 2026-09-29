@@ -132,6 +132,14 @@ export const REPORTS_ROUTES: Routes = [
     canActivate: [suGuard],
   },
   {
+    path: 'configuration/software/work-types',
+    loadComponent: () =>
+      import('./reports-pages/configuration/reports-work-types.component').then(
+        (m) => m.ReportsWorkTypesComponent,
+      ),
+    canActivate: [suGuard],
+  },
+  {
     path: 'configuration/software/fact-types',
     loadComponent: () =>
       import('./reports-pages/configuration/reports-fact-types.component').then(

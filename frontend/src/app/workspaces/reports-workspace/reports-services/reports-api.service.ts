@@ -592,6 +592,10 @@ export interface PresentationSlideSpec {
   sources?: PresentationSlideSource[];
   kpi_left?: string[];
   kpi_right?: string[];
+  link_label?: string;
+  link_slide_id?: string;
+  logo_data_url?: string;
+  logo_name?: string;
   photo_mode?: 'selected' | 'from_filters';
   photo_ids?: number[];
   photos_per_slide?: number;
@@ -647,15 +651,20 @@ export interface PresentationSetup {
 export interface PresentationSlide {
   type: 'cover' | 'table' | 'kpi' | 'two_column' | 'section' | 'photos';
   layout?: string;
+  variant?: string;
   title?: string;
   subtitle?: string;
   headers?: string[];
   rows?: string[][];
   note?: string;
   images?: PresentationPhoto[];
+  photo?: PresentationPhoto | null;
   left?: [string, string][] | { label?: string; headers?: string[]; rows?: string[][] };
   right?: [string, string][] | { label?: string; headers?: string[]; rows?: string[][] };
   has_logo?: boolean;
+  logo_data_url?: string;
+  link_label?: string;
+  link_slide_index?: number | null;
 }
 
 export interface PresentationPreview {
@@ -768,6 +777,13 @@ export interface EventType {
   is_active: boolean;
   events: number;
   seeded?: boolean;
+}
+
+export interface WorkType {
+  id: number;
+  name: string;
+  is_active: boolean;
+  progress_rows: number;
 }
 
 export interface FactType {
@@ -1288,6 +1304,32 @@ export class ReportsApiService {
     );
   }
 
+  workTypes() {
+    return this.http.get<{ items: WorkType[]; can_edit: boolean }>(`${this.apiUrl}/work-types/`, {
+      withCredentials: true,
+    });
+  }
+
+  saveWorkType(payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: WorkType }>(`${this.apiUrl}/work-types/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  updateWorkType(id: number, payload: { name: string; is_active?: boolean }) {
+    return this.http.post<{ item: WorkType }>(`${this.apiUrl}/work-types/${id}/`, payload, {
+      withCredentials: true,
+    });
+  }
+
+  deleteWorkType(id: number) {
+    return this.http.post<{ message: string; id: number }>(
+      `${this.apiUrl}/work-types/${id}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
   factTypes() {
     return this.http.get<{ items: FactType[]; can_edit: boolean }>(
       `${this.apiUrl}/fact-types/`,
@@ -1530,6 +1572,24 @@ export class ReportsApiService {
     );
   }
 
+  uploadPhysicalProgressWorkPhoto(projectId: number, rowId: number, file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return this.http.post<{ item: LifecycleRecord }>(
+      `${this.apiUrl}/projects/${projectId}/lifecycle/physical-progress-work/${rowId}/photos/`,
+      body,
+      { withCredentials: true },
+    );
+  }
+
+  deletePhysicalProgressWorkPhoto(projectId: number, rowId: number, photoId: number) {
+    return this.http.post<{ item: LifecycleRecord }>(
+      `${this.apiUrl}/projects/${projectId}/lifecycle/physical-progress-work/${rowId}/photos/${photoId}/delete/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
   uploadProjectEventImage(projectId: number, rowId: number, file: File) {
     const body = new FormData();
     body.append('file', file);
@@ -1612,6 +1672,11 @@ export interface EventTypeOption {
   name: string;
 }
 
+export interface WorkTypeOption {
+  id: number;
+  name: string;
+}
+
 export interface FactTypeOption {
   id: number;
   name: string;
@@ -1654,6 +1719,8 @@ export interface ProjectLifecycleBundle {
   consultant_types?: ConsultantTypeOption[];
   consultants?: ConsultantOption[];
   event_types?: EventTypeOption[];
+  work_types?: WorkTypeOption[];
+  block_name?: string;
   fact_types?: FactTypeOption[];
   units?: UnitOption[];
   issue_categories?: IssueCategoryOption[];

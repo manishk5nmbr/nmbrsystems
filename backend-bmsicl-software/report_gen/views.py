@@ -43,7 +43,8 @@ from .models import (DEFAULT_AGENCY_TYPES, DEFAULT_CONSULTANT_TYPES,
                      ConsultantMaster, ConsultantType, Country, District,
                      EventType, FacilityType, FactType, ImportBatch,
                      ImportBatchStatus, ImportIssue, InteractivePreset,
-                     IssueCategory, Panchayat, PhysicalProgressPhoto,
+                     IssueCategory, Panchayat, PhysicalProgressImage,
+                     PhysicalProgressPhoto, PhysicalWorkType,
                      PresentationPreset, Project, ProjectStatus, ReportRun,
                      Scheme, Subdivision, UnitMaster)
 from .official_geo import (official_geo_payload, suggest_block,
@@ -3475,6 +3476,129 @@ def event_type_delete(request, pk):
     return JsonResponse({"message": "Removed event type", "id": obj_id})
 
 
+def _serialize_work_type(item):
+    rows = getattr(item, "progress_count", None)
+    if rows is None:
+        rows = item.progress_details.count()
+    return {
+        "id": item.id,
+        "name": item.name,
+        "is_active": item.is_active,
+        "progress_rows": rows,
+    }
+
+
+def _work_type_qs():
+    return PhysicalWorkType.objects.annotate(
+        progress_count=Count("progress_details")
+    ).order_by("name")
+
+
+@login_required
+@csrf_exempt
+def work_types(request):
+    if request.method == "GET":
+        return JsonResponse(
+            {
+                "items": [_serialize_work_type(item) for item in _work_type_qs()],
+                "can_edit": _is_reports_su(request.user),
+            }
+        )
+    if request.method != "POST":
+        return method_not_allowed()
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name"))
+    if not name:
+        return JsonResponse({"error": "Work type name is required"}, status=400)
+    if PhysicalWorkType.objects.filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That work type already exists"}, status=409)
+    obj = PhysicalWorkType.objects.create(
+        name=name, is_active=parse_bool(body.get("is_active"), True)
+    )
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="work_type",
+        entity_id=obj.id,
+        entity_label=obj.name,
+        field="name",
+        old_value="",
+        new_value=obj.name,
+        meta={"action": "create"},
+    )
+    return JsonResponse({"item": _serialize_work_type(obj)}, status=201)
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def work_type_item(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = PhysicalWorkType.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Work type not found"}, status=404)
+    body = parse_request_body(request) or {}
+    name = _clean_name(body.get("name", obj.name))
+    if not name:
+        return JsonResponse({"error": "Work type name is required"}, status=400)
+    if PhysicalWorkType.objects.exclude(pk=pk).filter(name__iexact=name).exists():
+        return JsonResponse({"error": "That work type already exists"}, status=409)
+    old_name, old_active = obj.name, obj.is_active
+    obj.name = name
+    if "is_active" in body:
+        obj.is_active = parse_bool(body.get("is_active"), obj.is_active)
+    obj.save()
+    _log_master_change(request, "work_type", obj, obj.name, "name", old_name, obj.name)
+    _log_master_change(
+        request,
+        "work_type",
+        obj,
+        obj.name,
+        "is_active",
+        "Yes" if old_active else "No",
+        "Yes" if obj.is_active else "No",
+    )
+    return JsonResponse({"item": _serialize_work_type(obj)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def work_type_delete(request, pk):
+    if not _is_reports_su(request.user):
+        return JsonResponse({"error": "Super User access required"}, status=403)
+    obj = PhysicalWorkType.objects.filter(pk=pk).first()
+    if not obj:
+        return JsonResponse({"error": "Work type not found"}, status=404)
+    if obj.progress_details.exists():
+        return JsonResponse(
+            {
+                "error": (
+                    "This work type is used by physical progress records "
+                    "and cannot be removed."
+                )
+            },
+            status=409,
+        )
+    label, obj_id = obj.name, obj.id
+    obj.delete()
+    record_activity(
+        actor=request.user,
+        source=ActivitySource.CELL,
+        entity_type="work_type",
+        entity_id=obj_id,
+        entity_label=label,
+        field="",
+        old_value=label,
+        new_value="",
+        meta={"action": "delete"},
+    )
+    return JsonResponse({"message": "Removed work type", "id": obj_id})
+
+
 def _serialize_fact_type(item):
     facts = getattr(item, "fact_count", None)
     if facts is None:
@@ -3991,6 +4115,10 @@ def _serialize_lifecycle_bundle(request, project):
             rows = rows.select_related("issue_type")
         if kind == "physical-progress":
             rows = rows.prefetch_related("photos")
+        if kind == "physical-progress-work":
+            rows = rows.select_related("work_type", "created_by").prefetch_related(
+                "photos"
+            )
         modules[kind] = {
             "key": kind,
             "label": spec["label"],
@@ -4056,6 +4184,15 @@ def _serialize_lifecycle_bundle(request, project):
             .distinct()
             .order_by("name")
         ],
+        "work_types": [
+            {"id": item.id, "name": item.name}
+            for item in PhysicalWorkType.objects.filter(
+                Q(is_active=True) | Q(progress_details__project=project)
+            )
+            .distinct()
+            .order_by("name")
+        ],
+        "block_name": project.block.name_en if project.block_id else "",
         "can_add": can_add(request.user),
         "can_edit": can_edit(request.user),
         "can_delete": can_delete(request.user),
@@ -4097,6 +4234,10 @@ def project_lifecycle_collection(request, project_id, kind):
             rows = rows.select_related("consultant", "consultant_type")
         if kind == "physical-progress":
             rows = rows.prefetch_related("photos")
+        if kind == "physical-progress-work":
+            rows = rows.select_related("work_type", "created_by").prefetch_related(
+                "photos"
+            )
         return JsonResponse(
             {
                 "items": [serialize_lifecycle_row(request, kind, row) for row in rows],
@@ -4363,6 +4504,93 @@ def physical_progress_photo_delete(request, project_id, row_id, photo_id):
     photo.delete()
     return JsonResponse(
         {"item": serialize_lifecycle_row(request, "physical-progress", row)}
+    )
+
+
+def _physical_progress_work_row(request, project_id, row_id):
+    from .lifecycle import lifecycle_spec
+
+    project, error = _lifecycle_project(request, project_id)
+    if error:
+        return None, None, error
+    row = (
+        lifecycle_spec("physical-progress-work")["model"]
+        .objects.filter(pk=row_id, project=project)
+        .first()
+    )
+    if not row:
+        return None, None, JsonResponse({"error": "Record not found"}, status=404)
+    return project, row, None
+
+
+@login_required
+@csrf_exempt
+def physical_progress_work_photos(request, project_id, row_id):
+    from authentication.access import record_mutation_error
+
+    from .lifecycle import serialize_event_image, serialize_lifecycle_row
+
+    if request.method != "POST":
+        return method_not_allowed()
+    project, row, error = _physical_progress_work_row(request, project_id, row_id)
+    if error:
+        return error
+    denied = record_mutation_error(
+        request.user, "edit", getattr(row, "created_on", None), row.created_by_id
+    )
+    if denied:
+        return JsonResponse({"error": denied}, status=403)
+    upload = request.FILES.get("file") or request.FILES.get("image")
+    if not upload:
+        return JsonResponse({"error": "Choose a photo to upload"}, status=400)
+    too_large = _reject_large_upload(upload, kind="image", noun="Photo")
+    if too_large:
+        return too_large
+    if row.photos.count() >= PHYSICAL_PROGRESS_PHOTO_LIMIT:
+        return JsonResponse(
+            {"error": f"At most {PHYSICAL_PROGRESS_PHOTO_LIMIT} photos per report"},
+            status=400,
+        )
+    photo = PhysicalProgressImage.objects.create(
+        progress=row,
+        image=upload,
+        original_name=(upload.name or "")[:255],
+    )
+    return JsonResponse(
+        {
+            "item": serialize_lifecycle_row(request, "physical-progress-work", row),
+            "photo": serialize_event_image(request, photo),
+        },
+        status=201,
+    )
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def physical_progress_work_photo_delete(request, project_id, row_id, photo_id):
+    from authentication.access import record_mutation_error
+
+    from .lifecycle import serialize_lifecycle_row
+
+    project, row, error = _physical_progress_work_row(request, project_id, row_id)
+    if error:
+        return error
+    denied = record_mutation_error(
+        request.user, "edit", getattr(row, "created_on", None), row.created_by_id
+    )
+    if denied:
+        return JsonResponse({"error": denied}, status=403)
+    photo = row.photos.filter(pk=photo_id).first()
+    if not photo:
+        return JsonResponse({"error": "Photo not found"}, status=404)
+    try:
+        photo.image.delete(save=False)
+    except OSError:
+        pass
+    photo.delete()
+    return JsonResponse(
+        {"item": serialize_lifecycle_row(request, "physical-progress-work", row)}
     )
 
 

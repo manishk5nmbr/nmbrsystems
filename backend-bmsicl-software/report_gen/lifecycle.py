@@ -2,6 +2,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from django.db.models import F
+from django.utils import timezone
 
 from authentication.access import can_add, can_delete_record, can_edit_record
 from core_app.view_helpers import (parse_bool, parse_date_value, parse_decimal,
@@ -13,6 +14,7 @@ from .models import (AdministrativeApproval, AdministrativeRevision, Agency,
                      ExtensionOfTime,
                      FactType, FinancialProgress, FinancialProjection,
                      IssueCategory, PhysicalProgress,
+                     PhysicalProgressDetails, PhysicalWorkType,
                      PreliminaryProjectDetail, ProjectBill, ProjectBillPayment,
                      ProjectAgreement, ProjectConsultant, ProjectDpr,
                      ProjectEvent, ProjectKeyFact,
@@ -256,6 +258,17 @@ LIFECYCLE_MODULES = {
             "financial_pct": "decimal",
         },
     },
+    "physical-progress-work": {
+        "model": PhysicalProgressDetails,
+        "label": "Physical progress of work",
+        "fields": {
+            "report_date": "date",
+            "block_name": "text",
+            "work_type": "work_type",
+            "progress_percent": "decimal",
+            "progress_remarks": "text",
+        },
+    },
     "physical-progress": {
         "model": PhysicalProgress,
         "label": "Physical Progress",
@@ -485,6 +498,14 @@ def _validate_lifecycle_row(row, kind: str, body: dict):
             raise ValueError("Report date is required")
         if row.physical_pct is None:
             raise ValueError("Physical progress % is required")
+    if kind == "physical-progress-work":
+        if not row.report_date:
+            raise ValueError("Report date is required")
+        if not getattr(row, "work_type_id", None):
+            raise ValueError("Choose a work type")
+        if row.progress_percent is None:
+            raise ValueError("Progress % is required")
+        _validate_percentage(row.progress_percent, "Progress")
     if kind == "financial-progress":
         if not row.report_date:
             raise ValueError("Report date is required")
@@ -614,6 +635,10 @@ def serialize_lifecycle_row(request, kind, row, user=None):
             event_type = getattr(row, "event_type", None)
             payload["event_type_id"] = getattr(row, "event_type_id", None)
             payload["event_type"] = event_type.name if event_type else ""
+        elif field_type == "work_type":
+            work_type = getattr(row, "work_type", None)
+            payload["work_type_id"] = getattr(row, "work_type_id", None)
+            payload["work_type"] = work_type.name if work_type else ""
         elif field_type == "fact_type":
             fact_type = getattr(row, "fact_type", None)
             payload["fact_type_id"] = getattr(row, "fact_type_id", None)
@@ -661,6 +686,20 @@ def serialize_lifecycle_row(request, kind, row, user=None):
                     "legacy": True,
                 }
             ]
+        payload["photo_count"] = len(payload["photos"])
+    if kind == "physical-progress-work":
+        actor_user = getattr(row, "created_by", None)
+        payload["created_by"] = (
+            (actor_user.get_full_name() or actor_user.username) if actor_user else ""
+        )
+        created = getattr(row, "created_on", None)
+        if created is not None:
+            if timezone.is_aware(created):
+                created = timezone.localtime(created)
+            payload["created_on"] = created.strftime("%d/%m/%Y %H:%M")
+        payload["photos"] = [
+            serialize_event_image(request, photo) for photo in row.photos.all()
+        ]
         payload["photo_count"] = len(payload["photos"])
     if kind == "project-events":
         payload["images"] = [
@@ -895,6 +934,23 @@ def apply_lifecycle_payload(row, kind, body, files=None, reuse_scope=None):
                 raise ValueError("That event type is not active")
             row.event_type = event_type
             continue
+        if field_type == "work_type":
+            if "work_type_id" not in body and key not in body:
+                continue
+            raw = body.get("work_type_id", body.get(key))
+            value = parse_int(raw) if raw not in (None, "") else None
+            work_type = (
+                PhysicalWorkType.objects.filter(pk=value).first() if value else None
+            )
+            if not work_type:
+                raise ValueError("Choose a work type")
+            if (
+                not work_type.is_active
+                and getattr(row, "work_type_id", None) != work_type.id
+            ):
+                raise ValueError("That work type is not active")
+            row.work_type = work_type
+            continue
         if field_type == "fact_type":
             if "fact_type_id" not in body and key not in body:
                 continue
@@ -1025,7 +1081,7 @@ def delete_lifecycle_files(row, kind):
                 field.delete(save=False)
             except OSError:
                 pass
-    if kind == "physical-progress":
+    if kind in {"physical-progress", "physical-progress-work"}:
         for photo in row.photos.all():
             try:
                 if photo.image:

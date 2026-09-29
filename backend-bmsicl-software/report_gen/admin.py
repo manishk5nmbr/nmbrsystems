@@ -11,7 +11,9 @@ from .models import (ActivityEvent, AdministrativeApproval,
                      FactType, FinancialProgress, FinancialProjection,
                      ImportBatch, ImportIssue, InteractivePreset,
                      IssueCategory, Panchayat, PhysicalProgress,
-                     PhysicalProgressPhoto, PreliminaryProjectDetail,
+                     PhysicalProgressDetails, PhysicalProgressImage,
+                     PhysicalProgressPhoto, PhysicalWorkType,
+                     PreliminaryProjectDetail,
                      PresentationPreset, Project, ProjectAgreement,
                      ProjectBill, ProjectBillPayment, ProjectConsultant,
                      ProjectDpr, ProjectEvent, ProjectIssue, ProjectKeyFact,
@@ -123,6 +125,13 @@ class ConsultantTypeAdmin(TimestampAdmin):
 
 @admin.register(EventType)
 class EventTypeAdmin(TimestampAdmin):
+    list_display = ["id", "name", "is_active", "created_date", "updated_date"]
+    list_filter = ["is_active"]
+    search_fields = ["name"]
+
+
+@admin.register(PhysicalWorkType)
+class PhysicalWorkTypeAdmin(TimestampAdmin):
     list_display = ["id", "name", "is_active", "created_date", "updated_date"]
     list_filter = ["is_active"]
     search_fields = ["name"]
@@ -440,6 +449,25 @@ class PhysicalProgressAdmin(ProjectLinkedAdmin):
         "longitude",
     ]
     inlines = [PhysicalProgressPhotoInline]
+
+
+class PhysicalProgressImageInline(admin.TabularInline):
+    model = PhysicalProgressImage
+    extra = 0
+
+
+@admin.register(PhysicalProgressDetails)
+class PhysicalProgressDetailsAdmin(ProjectLinkedAdmin):
+    list_display = [
+        "id",
+        "project",
+        "report_date",
+        "block_name",
+        "work_type",
+        "progress_percent",
+    ]
+    raw_id_fields = ["project", "work_type", "created_by", "updated_by"]
+    inlines = [PhysicalProgressImageInline]
 
 
 @admin.register(FinancialProgress)

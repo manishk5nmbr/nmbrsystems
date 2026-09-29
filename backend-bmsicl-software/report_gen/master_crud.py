@@ -26,6 +26,7 @@ from .models import (
     EventImage,
     FinancialProgress,
     PhysicalProgress,
+    PhysicalProgressImage,
     PhysicalProgressPhoto,
     PreliminaryProjectDetail,
     Project,
@@ -192,6 +193,7 @@ def delete_project_files(project_id=None) -> None:
         _delete_row_files(model.objects.filter(**scope))
     photo_scope = {} if project_id is None else {"progress__project_id": project_id}
     _delete_row_files(PhysicalProgressPhoto.objects.filter(**photo_scope))
+    _delete_row_files(PhysicalProgressImage.objects.filter(**photo_scope))
     image_scope = {} if project_id is None else {"event__project_id": project_id}
     _delete_row_files(EventImage.objects.filter(**image_scope))
 

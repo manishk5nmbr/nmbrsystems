@@ -30,6 +30,34 @@
   }
 }
 
+.slide-card__link {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--gpms-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.kpi-photo-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.kpi-photo {
+  width: 100%;
+  max-height: 18rem;
+  object-fit: contain;
+  background: #f4f6f8;
+  border: 1px solid var(--gpms-border);
+  border-radius: 8px;
+}
+
 .slide-card__index {
   font-size: 0.72rem;
   font-weight: 700;
@@ -74,6 +102,18 @@
   display: grid;
   gap: 0.75rem;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+
+.kpi-grid {
+  thead th {
+    text-align: center;
+    background: #d6e6f5;
+  }
+
+  tbody td {
+    text-align: right;
+    background: #eef4fb;
+  }
 }
 
 .two-col-preview__pane h4 {

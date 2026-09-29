@@ -10,6 +10,7 @@ from .schema_models import (AdministrativeApproval, AdministrativeRevision,
                             BoqDetail, EventImage, ExtensionOfTime,
                             FinancialProgress,
                             FinancialProjection, PhysicalProgress,
+                            PhysicalProgressDetails, PhysicalProgressImage,
                             PhysicalProgressPhoto, PreliminaryProjectDetail,
                             ProjectAgreement, ProjectBill, ProjectBillPayment,
                             ProjectConsultant, ProjectDpr, ProjectEvent, ProjectKeyFact,
@@ -288,6 +289,18 @@ class EventType(BaseModel):
 
     class Meta:
         db_table = "rg_event_type_master"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class PhysicalWorkType(BaseModel):
+    name = models.CharField(max_length=120, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "rg_physical_work_types"
         ordering = ["name"]
 
     def __str__(self):

@@ -107,6 +107,9 @@ supplementary_agreement_upload = MediaUploadTo(
 physical_progress_upload = MediaUploadTo(
     "projects/proj_{project_id}/physical_progress/{name}"
 )
+physical_progress_work_upload = MediaUploadTo(
+    "projects/proj_{project_id}/physical_progress_work/{name}"
+)
 bills_upload = MediaUploadTo("projects/proj_{project_id}/bills/{name}")
 agency_order_upload = MediaUploadTo("agencies/{agency_id}/orders/{name}")
 profile_pic_upload = MediaUploadTo("profile_pics/{name}")

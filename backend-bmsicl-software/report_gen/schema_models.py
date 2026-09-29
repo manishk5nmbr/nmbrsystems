@@ -10,7 +10,8 @@ from django.db import models
 from utility.file_storage import (administrative_approval_upload,
                                   administrative_revision_upload, bills_upload,
                                   boq_upload, dpr_drawing_upload, dpr_upload,
-                                  physical_progress_upload, planning_upload,
+                                  physical_progress_upload,
+                                  physical_progress_work_upload, planning_upload,
                                   project_consultant_upload,
                                   project_event_attachment_upload,
                                   project_event_image_upload,
@@ -557,6 +558,48 @@ class PhysicalProgress(ProjectLinkedModel):
                 name="rg_physical_progress_pct_0_100",
             )
         ]
+
+
+class PhysicalProgressDetails(ProjectLinkedModel):
+    report_date = models.DateField(null=True, blank=True)
+    block_name = models.CharField(max_length=255, blank=True)
+    work_type = models.ForeignKey(
+        "report_gen.PhysicalWorkType",
+        on_delete=models.PROTECT,
+        related_name="progress_details",
+        db_column="work_type_id",
+    )
+    progress_percent = models.DecimalField(
+        max_digits=8, decimal_places=3, null=True, blank=True
+    )
+    progress_remarks = models.TextField(blank=True)
+
+    class Meta:
+        db_table = "rg_physical_progress_details"
+        ordering = ["-report_date", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(progress_percent__isnull=True)
+                | models.Q(progress_percent__gte=0, progress_percent__lte=100),
+                name="rg_physical_progress_details_pct_0_100",
+            )
+        ]
+
+
+class PhysicalProgressImage(models.Model):
+    progress = models.ForeignKey(
+        PhysicalProgressDetails,
+        on_delete=models.CASCADE,
+        related_name="photos",
+        db_column="progress_id",
+    )
+    image = models.FileField(upload_to=physical_progress_work_upload)
+    original_name = models.CharField(max_length=255, blank=True)
+    created_on = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "rg_physical_progress_images"
+        ordering = ["id"]
 
 
 class PhysicalProgressPhoto(models.Model):

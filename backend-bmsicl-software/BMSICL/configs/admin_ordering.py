@@ -82,6 +82,9 @@ ADMIN_REORDER = (
         "app": "report_gen",
         "label": "Progress",
         "models": (
+            "report_gen.PhysicalWorkType",
+            "report_gen.PhysicalProgressDetails",
+            "report_gen.PhysicalProgressImage",
             "report_gen.PhysicalProgress",
             "report_gen.PhysicalProgressPhoto",
             "report_gen.FinancialProgress",

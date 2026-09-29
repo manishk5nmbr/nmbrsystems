@@ -599,6 +599,66 @@
                 <div class="composer-slide__body">
                   <p class="slide-card__note">{{ layoutLabel(slide.layout) }}</p>
 
+                  @if (slide.layout !== 'cover') {
+                    <fieldset class="source-card">
+                      <legend>Top-right link (optional)</legend>
+                      <div class="settings-grid settings-grid--compact">
+                        <label>
+                          Link text
+                          <input
+                            type="text"
+                            [(ngModel)]="slide.link_label"
+                            maxlength="80"
+                            placeholder="Back to top"
+                          />
+                        </label>
+                        <label>
+                          Opens slide
+                          <select [(ngModel)]="slide.link_slide_id">
+                            <option value="">None</option>
+                            @for (target of linkTargets(slide); track target.id) {
+                              <option [value]="target.id">
+                                Slide {{ target.number }} · {{ target.title }}
+                              </option>
+                            }
+                          </select>
+                        </label>
+                      </div>
+                      <p class="slide-card__note">
+                        Leave this blank if this slide should not link anywhere.
+                      </p>
+                    </fieldset>
+                  }
+
+                  @if (slide.layout === 'thank_you') {
+                    <fieldset class="source-card">
+                      <legend>Thank you logo</legend>
+                      <p class="slide-card__note">
+                        Shown on this slide. Leave it empty to use the cover page logo.
+                      </p>
+                      <label>
+                        Choose a different logo
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/gif,image/webp"
+                          (change)="onThankLogoSelected(slide, $event)"
+                        />
+                      </label>
+                      @if (slide.logo_data_url || settings.logo_data_url) {
+                        <img
+                          class="logo-preview"
+                          [src]="slide.logo_data_url || settings.logo_data_url"
+                          [alt]="slide.logo_name || settings.logo_name || 'Thank you logo'"
+                        />
+                      }
+                      @if (slide.logo_data_url) {
+                        <button type="button" class="ghost" (click)="clearThankLogo(slide)">
+                          Use cover logo
+                        </button>
+                      }
+                    </fieldset>
+                  }
+
                   @if (slide.layout === 'full_table' || slide.layout === 'two_column') {
                     <label class="inline-field">
                       Rows per page
@@ -677,7 +737,13 @@
                     </div>
                   }
 
-                  @if (slide.layout === 'kpi_stack') {
+                  @if (slide.layout === 'kpi_stack' || slide.layout === 'kpi_photo') {
+                    @if (slide.layout === 'kpi_photo') {
+                      <p class="slide-card__note">
+                        Choose one photo per project. It sits under the right-hand KPI fields.
+                        A project with no selection uses its latest progress photo.
+                      </p>
+                    }
                     <div class="kpi-pickers">
                       <div>
                         <h4>Left fields</h4>
@@ -710,6 +776,87 @@
                         </div>
                       </div>
                     </div>
+                    @if (slide.layout === 'kpi_photo') {
+                      <div class="photo-composer">
+                        <div class="photo-filters">
+                          <label>
+                            Search project
+                            <input
+                              type="search"
+                              [(ngModel)]="photoSearch"
+                              (ngModelChange)="onPhotoFiltersChanged(slide)"
+                              placeholder="Project name…"
+                            />
+                          </label>
+                          <label>
+                            From date
+                            <input
+                              type="date"
+                              [(ngModel)]="photoDateFrom"
+                              (ngModelChange)="onPhotoFiltersChanged(slide)"
+                            />
+                          </label>
+                          <label>
+                            To date
+                            <input
+                              type="date"
+                              [(ngModel)]="photoDateTo"
+                              (ngModelChange)="onPhotoFiltersChanged(slide)"
+                            />
+                          </label>
+                          <button type="button" class="ghost" (click)="loadPhotoCatalog(slide)">
+                            Refresh photos
+                          </button>
+                        </div>
+                        <div class="photo-composer__tools">
+                          <p class="slide-card__note">
+                            {{ photoCatalogCount() }} photo{{ photoCatalogCount() === 1 ? '' : 's' }}
+                            · {{ (slide.photo_ids || []).length }} selected
+                          </p>
+                          <button type="button" class="ghost" (click)="clearSelectedPhotos(slide)">
+                            Clear selection
+                          </button>
+                        </div>
+                        @if (photosLoading()) {
+                          <div class="wizard__wait">
+                            <app-spinner />
+                            Loading progress photos…
+                          </div>
+                        } @else if (!photoCatalog().length) {
+                          <p class="slide-card__note">
+                            No progress photos for the current project filters / image filters.
+                          </p>
+                        } @else {
+                          <div class="photo-picker">
+                            @for (photo of photoCatalog(); track photo.id) {
+                              <label
+                                class="photo-pick"
+                                [class.is-selected]="isPhotoSelected(slide, photo.id)"
+                              >
+                                <input
+                                  type="checkbox"
+                                  [checked]="isPhotoSelected(slide, photo.id)"
+                                  (change)="togglePhoto(slide, photo.id)"
+                                />
+                                <img
+                                  [src]="photo.url | protectedSrc | async"
+                                  [alt]="photo.caption || photo.project_name"
+                                />
+                                <span>
+                                  <strong>{{ photo.project_name }}</strong>
+                                  <em>
+                                    {{ photo.district || '—' }}
+                                    @if (photo.report_date) {
+                                      · {{ photo.report_date }}
+                                    }
+                                  </em>
+                                </span>
+                              </label>
+                            }
+                          </div>
+                        }
+                      </div>
+                    }
                   }
 
                   @if (slide.layout === 'progress_images') {
@@ -895,7 +1042,7 @@
         </div>
         <div class="slide-list">
           @for (slide of slides(); track slideTrack(slide, $index); let i = $index) {
-            <article class="slide-card">
+            <article class="slide-card" [id]="'preview-slide-' + i">
               <header>
                 <span class="slide-card__index">Slide {{ i + 1 }}</span>
                 <strong>{{ slide.title || slide.type }}</strong>
@@ -905,9 +1052,18 @@
                 @if (slide.layout) {
                   <em>{{ slide.layout }}</em>
                 }
+                @if (slide.link_label && slide.link_slide_index != null) {
+                  <button
+                    type="button"
+                    class="slide-card__link"
+                    (click)="scrollToPreview(slide.link_slide_index)"
+                  >
+                    {{ slide.link_label }}
+                  </button>
+                }
               </header>
-              @if (slide.type === 'cover' && settings.logo_data_url) {
-                <img class="logo-preview logo-preview--slide" [src]="settings.logo_data_url" alt="" />
+              @if (slide.type === 'cover' && coverLogo(slide)) {
+                <img class="logo-preview logo-preview--slide" [src]="coverLogo(slide)" alt="" />
               }
               @if (slide.type === 'section') {
                 <p class="slide-card__note">Section divider</p>
@@ -992,8 +1148,14 @@
                   }
                 </div>
               } @else if (slide.type === 'kpi') {
-                <div class="kpi-grid">
+                <div class="kpi-grid" [class.kpi-grid--photo]="slide.variant === 'photo'">
                   <table>
+                    <thead>
+                      <tr>
+                        <th>Indicator</th>
+                        <th>Status / Remarks</th>
+                      </tr>
+                    </thead>
                     <tbody>
                       @for (pair of kpiPairs(slide.left); track pair[0]) {
                         <tr>
@@ -1003,16 +1165,31 @@
                       }
                     </tbody>
                   </table>
-                  <table>
-                    <tbody>
-                      @for (pair of kpiPairs(slide.right); track pair[0]) {
+                  <div class="kpi-photo-col">
+                    <table>
+                      <thead>
                         <tr>
-                          <th>{{ pair[0] }}</th>
-                          <td>{{ pair[1] }}</td>
+                          <th>Indicator</th>
+                          <th>Status / Remarks</th>
                         </tr>
-                      }
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        @for (pair of kpiPairs(slide.right); track pair[0]) {
+                          <tr>
+                            <th>{{ pair[0] }}</th>
+                            <td>{{ pair[1] }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                    @if (slide.variant === 'photo' && slide.photo?.url) {
+                      <img
+                        class="kpi-photo"
+                        [src]="slide.photo?.url | protectedSrc | async"
+                        [alt]="slide.photo?.caption || slide.photo?.project_name || 'Progress photo'"
+                      />
+                    }
+                  </div>
                 </div>
               }
             </article>

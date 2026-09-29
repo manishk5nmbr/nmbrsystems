@@ -146,6 +146,15 @@ SLIDE_LAYOUTS = [
         "description": "Expands to one KPI card slide per project.",
     },
     {
+        "key": "kpi_photo",
+        "name": "Project KPI card with photo",
+        "slots": 1,
+        "description": (
+            "KPI fields on the left. The right side shows KPI fields "
+            "with the project's latest progress photo below."
+        ),
+    },
+    {
         "key": "progress_images",
         "name": "Progress photos",
         "slots": 0,
@@ -443,6 +452,42 @@ def _load_photos_by_ids(photo_ids, request=None):
     return ordered
 
 
+def _latest_project_photos(project_ids, request=None):
+    """One progress photo per project: the latest report, then the first photo on that report."""
+    from .models import PhysicalProgressPhoto
+
+    ids = [pid for pid in project_ids if pid]
+    if not ids:
+        return {}
+    chosen = {}
+    photos = (
+        PhysicalProgressPhoto.objects.filter(progress__project_id__in=ids)
+        .exclude(image="")
+        .select_related("progress", "progress__project", "progress__project__district")
+        .order_by("progress__project_id", "-progress__report_date", "sort_order", "id")
+    )
+    for photo in photos:
+        project_id = photo.progress.project_id
+        if project_id not in chosen:
+            chosen[project_id] = _serialize_presentation_photo(photo, request)
+        if len(chosen) >= len(set(ids)):
+            break
+    return chosen
+
+
+def _slide_chrome(spec):
+    label = (spec.get("link_label") or "").strip()
+    target = (spec.get("link_slide_id") or "").strip()
+    if not label or not target or target == spec.get("id"):
+        label = ""
+        target = ""
+    return {
+        "source_id": spec.get("id") or "",
+        "link_label": label,
+        "link_target_id": target,
+    }
+
+
 def _photos_for_slide_spec(spec, matched_rows, request=None):
     if spec.get("photo_mode") == "from_filters":
         project_ids = [row.get("id") for row in matched_rows if row.get("id")]
@@ -674,6 +719,10 @@ def _slide_spec(raw=None, **defaults):
             "date_from": str(photo_filters.get("date_from") or "").strip()[:10],
             "date_to": str(photo_filters.get("date_to") or "").strip()[:10],
         },
+        "link_label": str(data.get("link_label") or "").strip()[:80],
+        "link_slide_id": str(data.get("link_slide_id") or "").strip()[:40],
+        "logo_data_url": _normalize_logo(data.get("logo_data_url")),
+        "logo_name": str(data.get("logo_name") or "").strip()[:120],
     }
 
 
@@ -738,7 +787,7 @@ def _default_settings(template_key="custom_deck"):
         "include_thank_you": True,
         "include_summary": True,
         "include_project_kpi": template_key == "flagship_review",
-        "rows_per_table_slide": 10,
+        "rows_per_table_slide": 8,
         "max_slides": 0,
         "glance_columns": list(DEFAULT_GLANCE_KEYS),
         "kpi_left": list(DEFAULT_KPI_LEFT),
@@ -764,7 +813,7 @@ def _migrate_legacy_settings(data, template_key):
                 layout="full_table",
                 title="Project — At a glance",
                 sources=[{"type": source}],
-                rows_limit=data.get("rows_per_table_slide", 10),
+                rows_limit=data.get("rows_per_table_slide", 8),
                 id="summary",
             )
         )
@@ -1119,7 +1168,7 @@ def build_presentation_preview(
             continue
         layout = spec["layout"]
         if layout == "cover":
-            slides.append(_cover_slide(deck_title, subtitle, options))
+            slides.append({**_cover_slide(deck_title, subtitle, options), **_slide_chrome(spec)})
             continue
         if layout == "thank_you":
             slides.append(
@@ -1128,7 +1177,10 @@ def build_presentation_preview(
                     "layout": options.get("cover_layout") or "centered",
                     "title": spec.get("title") or "Thank You",
                     "subtitle": deck_title,
-                    "logo_data_url": options.get("logo_data_url") or "",
+                    "logo_data_url": spec.get("logo_data_url")
+                    or options.get("logo_data_url")
+                    or "",
+                    **_slide_chrome(spec),
                 }
             )
             continue
@@ -1137,6 +1189,7 @@ def build_presentation_preview(
                 {
                     "type": "section",
                     "title": spec.get("title") or "Section",
+                    **_slide_chrome(spec),
                 }
             )
             continue
@@ -1145,16 +1198,16 @@ def build_presentation_preview(
             photos = _photos_for_slide_spec(spec, matched_rows, request)
             per = spec.get("photos_per_slide") or 4
             chunks = _chunk_rows(photos, per) if photos else [[]]
-            for index, chunk in enumerate(chunks, 1):
-                suffix = f" ({index}/{len(chunks)})" if len(chunks) > 1 else ""
+            for chunk in chunks:
                 slides.append(
                     {
                         "type": "photos",
-                        "title": f"{spec.get('title') or 'Progress photos'}{suffix}",
+                        "title": spec.get("title") or "Progress photos",
                         "images": chunk,
                         "note": ""
                         if chunk
                         else "No progress photos match this slide’s selection or filters.",
+                        **_slide_chrome(spec),
                     }
                 )
             continue
@@ -1171,24 +1224,34 @@ def build_presentation_preview(
             for source in sources
         ]
 
-        if layout == "kpi_stack":
+        if layout in {"kpi_stack", "kpi_photo"}:
             projects = tables[0]["projects"] if tables else []
             if len(projects) > options["max_projects"]:
                 too_many = True
                 message = (
-                    f"KPI stack needs {len(projects)} projects but Max projects is "
+                    f"KPI cards need {len(projects)} projects but Max projects is "
                     f"{options['max_projects']}. Narrow filters or raise the limit."
                 )
                 break
+            photos_by_project = {}
+            if layout == "kpi_photo":
+                project_ids = [row.get("id") for row in projects if row.get("id")]
+                photos_by_project = _latest_project_photos(project_ids, request)
+                for photo in _load_photos_by_ids(spec.get("photo_ids") or [], request):
+                    project_id = photo.get("project_id")
+                    if project_id in project_ids:
+                        photos_by_project[project_id] = photo
             for row in projects:
                 name = _cell(row, "project_name") or "Project"
-                district = _cell(row, "district")
                 slides.append(
                     {
                         "type": "kpi",
-                        "title": f"{name} · {district}" if district else name,
+                        "variant": "photo" if layout == "kpi_photo" else "stack",
+                        "title": name,
                         "left": _kpi_pairs(row, spec["kpi_left"]),
                         "right": _kpi_pairs(row, spec["kpi_right"]),
+                        "photo": photos_by_project.get(row.get("id")),
+                        **_slide_chrome(spec),
                     }
                 )
             continue
@@ -1204,11 +1267,10 @@ def build_presentation_preview(
             right_chunks = _chunk_rows(right["rows"], spec["rows_limit"])
             pages = max(len(left_chunks), len(right_chunks), 1)
             for index in range(pages):
-                suffix = f" ({index + 1}/{pages})" if pages > 1 else ""
                 slides.append(
                     {
                         "type": "two_column",
-                        "title": f"{spec.get('title') or 'Reports'}{suffix}",
+                        "title": spec.get("title") or "Reports",
                         "left": {
                             "label": left.get("label") or "Report A",
                             "headers": left.get("headers") or [],
@@ -1223,6 +1285,7 @@ def build_presentation_preview(
                             if index < len(right_chunks)
                             else [],
                         },
+                        **_slide_chrome(spec),
                     }
                 )
             continue
@@ -1230,19 +1293,30 @@ def build_presentation_preview(
         # full_table
         table = tables[0] if tables else {"label": "", "headers": [], "rows": []}
         chunks = _chunk_rows(table["rows"], spec["rows_limit"])
-        for index, chunk in enumerate(chunks, 1):
-            suffix = f" ({index}/{len(chunks)})" if len(chunks) > 1 else ""
+        for chunk in chunks:
             slides.append(
                 {
                     "type": "table",
-                    "title": f"{spec.get('title') or table.get('label') or 'Report'}{suffix}",
+                    "title": spec.get("title") or table.get("label") or "Report",
                     "headers": table.get("headers") or [],
                     "rows": chunk,
                     "note": ""
                     if chunk
                     else "No rows for this report source.",
+                    **_slide_chrome(spec),
                 }
             )
+
+    first_index = {}
+    for index, slide in enumerate(slides):
+        source_id = slide.get("source_id")
+        if source_id and source_id not in first_index:
+            first_index[source_id] = index
+    for slide in slides:
+        target = first_index.get(slide.get("link_target_id") or "")
+        slide["link_slide_index"] = target
+        if target is None:
+            slide["link_label"] = ""
 
     return {
         "template": template_key,
@@ -1390,7 +1464,7 @@ def _fill_table(table, headers, rows, theme, body_size):
                     run.font.color.rgb = text
 
 
-def _add_title(slide, text, theme, top=0.28):
+def _add_title(slide, text, theme, top=0.28, width=12.4):
     title = str(text or "")
     max_size = int(theme.get("title_font_size") or 28)
     height = 0.95 if len(title) > 42 else 0.6
@@ -1398,7 +1472,7 @@ def _add_title(slide, text, theme, top=0.28):
         slide,
         0.45,
         top,
-        12.4,
+        width,
         height,
         title,
         max_size=max_size,
@@ -1409,25 +1483,65 @@ def _add_title(slide, text, theme, top=0.28):
     )
 
 
+def _style_kpi_cell(cell, text, *, size, color, bold=False, align=PP_ALIGN.LEFT, fill=None):
+    cell.text = str(text or "")
+    if fill is not None:
+        cell.fill.solid()
+        cell.fill.fore_color.rgb = fill
+    for paragraph in cell.text_frame.paragraphs:
+        paragraph.alignment = align
+        for run in paragraph.runs:
+            run.font.size = Pt(size)
+            run.font.bold = bold
+            run.font.color.rgb = color
+
+
 def _add_kpi_table(slide, pairs, left, top, width, height, theme):
-    rows = max(len(pairs), 1)
+    body = pairs or [["", BLANK]]
     table = slide.shapes.add_table(
-        rows, 2, Inches(left), Inches(top), Inches(width), Inches(height)
+        len(body) + 1, 2, Inches(left), Inches(top), Inches(width), Inches(height)
     ).table
-    table.columns[0].width = Inches(width * 0.45)
-    table.columns[1].width = Inches(width * 0.55)
+    table.columns[0].width = Inches(width * 0.46)
+    table.columns[1].width = Inches(width * 0.54)
+    header_fill = RGBColor(0xD6, 0xE6, 0xF5)
+    value_fill = RGBColor(0xEE, 0xF4, 0xFB)
+    header_color = _hex_to_rgb(theme["title_color"], "#1A365D")
     text = _hex_to_rgb(theme["text_color"], "#1A202C")
-    title = _hex_to_rgb(theme["title_color"], "#1A365D")
-    for index, (label, value) in enumerate(pairs or [["", BLANK]]):
-        table.cell(index, 0).text = label
-        table.cell(index, 1).text = value
-        for col in range(2):
-            cell = table.cell(index, col)
-            for paragraph in cell.text_frame.paragraphs:
-                for run in paragraph.runs:
-                    run.font.size = Pt(theme["body_font_size"] + 1)
-                    run.font.color.rgb = title if col == 0 else text
-                    run.font.bold = col == 0
+    size = int(theme.get("body_font_size") or 11) + 1
+    _style_kpi_cell(
+        table.cell(0, 0),
+        "Indicator",
+        size=size,
+        color=header_color,
+        bold=True,
+        align=PP_ALIGN.CENTER,
+        fill=header_fill,
+    )
+    _style_kpi_cell(
+        table.cell(0, 1),
+        "Status / Remarks",
+        size=size,
+        color=header_color,
+        bold=True,
+        align=PP_ALIGN.CENTER,
+        fill=header_fill,
+    )
+    for index, (label, value) in enumerate(body, start=1):
+        _style_kpi_cell(
+            table.cell(index, 0),
+            label,
+            size=size,
+            color=header_color,
+            bold=True,
+        )
+        _style_kpi_cell(
+            table.cell(index, 1),
+            value,
+            size=size,
+            color=text,
+            align=PP_ALIGN.RIGHT,
+            fill=value_fill,
+        )
 
 
 def _render_cover(slide, slide_data, theme, options):
@@ -1586,7 +1700,12 @@ def _render_cover(slide, slide_data, theme, options):
 
 
 def _render_photo_slide(slide, slide_data, theme):
-    _add_title(slide, slide_data.get("title") or "Progress photos", theme)
+    _add_title(
+        slide,
+        slide_data.get("title") or "Progress photos",
+        theme,
+        width=_title_width(slide_data),
+    )
     images = slide_data.get("images") or []
     if slide_data.get("note") and not images:
         note = slide.shapes.add_textbox(
@@ -1637,6 +1756,37 @@ def _render_photo_slide(slide, slide_data, theme):
             )
 
 
+def _link_run_to_slide(run, source_slide, target_slide):
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.oxml.ns import qn
+
+    rel_id = source_slide.part.relate_to(target_slide.part, RT.SLIDE)
+    r_pr = run._r.get_or_add_rPr()
+    hlink = r_pr.makeelement(
+        qn("a:hlinkClick"),
+        {qn("r:id"): rel_id, "action": "ppaction://hlinksldjump"},
+    )
+    r_pr.append(hlink)
+
+
+def _add_slide_link(slide, target_slide, label, theme):
+    box = slide.shapes.add_textbox(Inches(9.7), Inches(0.22), Inches(3.2), Inches(0.4))
+    paragraph = box.text_frame.paragraphs[0]
+    paragraph.alignment = PP_ALIGN.RIGHT
+    run = _set_run(
+        paragraph,
+        label,
+        size=14,
+        color=_hex_to_rgb(theme.get("accent_color"), "#2B6CB0"),
+    )
+    run.font.underline = True
+    _link_run_to_slide(run, slide, target_slide)
+
+
+def _title_width(slide_data):
+    return 9.0 if slide_data.get("link_label") else 12.4
+
+
 def presentation_pptx_bytes(preview, settings=None):
     options = settings if isinstance(settings, dict) else preview.get("settings") or {}
     theme = options.get("theme") or DESIGN_TEMPLATES[0]["theme"]
@@ -1646,9 +1796,12 @@ def presentation_pptx_bytes(preview, settings=None):
     blank = prs.slide_layouts[6]
     body_size = int(theme.get("body_font_size") or 11)
 
+    built = []
     for slide_data in preview.get("slides") or []:
         slide = prs.slides.add_slide(blank)
+        built.append((slide, slide_data))
         kind = slide_data.get("type")
+        title_width = _title_width(slide_data)
         if kind in {"cover"}:
             _render_cover(slide, slide_data, theme, options)
             continue
@@ -1668,7 +1821,9 @@ def presentation_pptx_bytes(preview, settings=None):
             )
             continue
         if kind == "table":
-            _add_title(slide, slide_data.get("title") or "Table", theme)
+            _add_title(
+                slide, slide_data.get("title") or "Table", theme, width=title_width
+            )
             headers = slide_data.get("headers") or []
             rows = slide_data.get("rows") or []
             if slide_data.get("note") and not rows:
@@ -1699,7 +1854,9 @@ def presentation_pptx_bytes(preview, settings=None):
                 )
             continue
         if kind == "two_column":
-            _add_title(slide, slide_data.get("title") or "Reports", theme)
+            _add_title(
+                slide, slide_data.get("title") or "Reports", theme, width=title_width
+            )
             for side, left in (("left", 0.35), ("right", 6.85)):
                 block = slide_data.get(side) or {}
                 label = slide.shapes.add_textbox(
@@ -1732,16 +1889,62 @@ def presentation_pptx_bytes(preview, settings=None):
                     )
             continue
         if kind == "kpi":
-            _add_title(slide, slide_data.get("title") or "Project", theme)
-            _add_kpi_table(
-                slide, slide_data.get("left") or [], 0.45, 1.15, 6.0, 5.6, theme
+            _add_title(
+                slide, slide_data.get("title") or "Project", theme, width=title_width
             )
-            _add_kpi_table(
-                slide, slide_data.get("right") or [], 6.7, 1.15, 6.0, 5.6, theme
-            )
+            if slide_data.get("variant") == "photo":
+                _add_kpi_table(
+                    slide, slide_data.get("left") or [], 0.4, 1.15, 6.15, 5.9, theme
+                )
+                right_pairs = slide_data.get("right") or []
+                right_height = min(
+                    3.35, max(0.95, 0.36 * (max(len(right_pairs), 1) + 1))
+                )
+                _add_kpi_table(
+                    slide,
+                    right_pairs,
+                    6.75,
+                    1.15,
+                    6.15,
+                    right_height,
+                    theme,
+                )
+                photo = slide_data.get("photo") or {}
+                stream = _photo_stream(photo.get("id")) if photo else None
+                picture_top = 1.15 + right_height + 0.12
+                picture_height = max(7.15 - picture_top, 1.1)
+                if stream is not None:
+                    try:
+                        slide.shapes.add_picture(
+                            stream,
+                            Inches(6.75),
+                            Inches(picture_top),
+                            width=Inches(6.15),
+                            height=Inches(picture_height),
+                        )
+                    except Exception:
+                        pass
+            else:
+                _add_kpi_table(
+                    slide, slide_data.get("left") or [], 0.45, 1.15, 6.0, 5.6, theme
+                )
+                _add_kpi_table(
+                    slide, slide_data.get("right") or [], 6.7, 1.15, 6.0, 5.6, theme
+                )
             continue
         if kind == "photos":
             _render_photo_slide(slide, slide_data, theme)
+
+    first_slide = {}
+    for slide, slide_data in built:
+        source_id = slide_data.get("source_id")
+        if source_id and source_id not in first_slide:
+            first_slide[source_id] = slide
+    for slide, slide_data in built:
+        label = slide_data.get("link_label") or ""
+        target = first_slide.get(slide_data.get("link_target_id") or "")
+        if label and target is not None and target is not slide:
+            _add_slide_link(slide, target, label, theme)
 
     payload = BytesIO()
     prs.save(payload)
@@ -1798,6 +2001,9 @@ def preset_config_from_payload(payload):
         template = "custom_deck"
     settings = normalize_settings(data.get("settings"), template)
     settings["logo_data_url"] = ""
+    for slide in settings.get("slides") or []:
+        slide["logo_data_url"] = ""
+        slide["logo_name"] = ""
     filters = _normalize_setup_filters(data.get("setup_filters"))
     return {
         "title": title,
@@ -1821,6 +2027,9 @@ def serialize_preset(row):
         settings = _default_settings(row.template)
         settings["title"] = row.deck_title or ""
     settings["logo_data_url"] = ""
+    for slide in settings.get("slides") or []:
+        slide["logo_data_url"] = ""
+        slide["logo_name"] = ""
     return {
         "id": row.id,
         "title": row.title,

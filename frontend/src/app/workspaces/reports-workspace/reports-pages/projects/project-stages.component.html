@@ -195,6 +195,17 @@
                               <option [value]="type.id">{{ type.name }}</option>
                             }
                           </select>
+                        } @else if (field.type === 'work_type') {
+                          <select
+                            [ngModel]="draft()[field.key]"
+                            (ngModelChange)="setDraft(field.key, $event)"
+                            [disabled]="saving() || formLocked()"
+                          >
+                            <option value="">Select a work type</option>
+                            @for (type of workTypes(); track type.id) {
+                              <option [value]="type.id">{{ type.name }}</option>
+                            }
+                          </select>
                         } @else if (field.type === 'fact_type') {
                           <select
                             [ngModel]="draft()[field.key]"

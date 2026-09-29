@@ -74,4 +74,17 @@ export const SOFTWARE_CONFIG_SECTIONS: SoftwareConfigSection[] = [
       },
     ],
   },
+  {
+    key: 'progress',
+    title: 'Progress',
+    lead: 'Settings used when recording physical progress of work.',
+    items: [
+      {
+        key: 'work-types',
+        title: 'Work type',
+        summary: 'Active work types shown when recording physical progress of work.',
+        route: '/reports/configuration/software/work-types',
+      },
+    ],
+  },
 ];

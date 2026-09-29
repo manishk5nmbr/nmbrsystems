@@ -30,6 +30,7 @@ import {
   ConsultantOption,
   ConsultantTypeOption,
   EventTypeOption,
+  WorkTypeOption,
   FactTypeOption,
   UnitOption,
   IssueCategoryOption,
@@ -367,6 +368,10 @@ export class ProjectStagesComponent implements OnInit {
     return this.bundle()?.event_types || [];
   }
 
+  protected workTypes(): WorkTypeOption[] {
+    return this.bundle()?.work_types || [];
+  }
+
   protected factTypes(): FactTypeOption[] {
     return this.bundle()?.fact_types || [];
   }
@@ -422,6 +427,9 @@ export class ProjectStagesComponent implements OnInit {
     }
     if (!row && module.key === 'project-events') {
       draft['event_completed'] = 'false';
+    }
+    if (!row && module.key === 'physical-progress-work') {
+      draft['block_name'] = this.project()?.block || this.bundle()?.block_name || '';
     }
     if (!row && module.key === 'project-issues') {
       draft['resolution_status'] = 'OPEN';
@@ -505,7 +513,7 @@ export class ProjectStagesComponent implements OnInit {
   }
 
   protected onPhotoSelected(key: string, result: PhotoCaptureResult): void {
-    if (key !== 'photo' && key !== 'images') {
+    if (key !== 'photo' && key !== 'images' && key !== 'photos') {
       this.setFile(key, result.file);
       return;
     }
@@ -552,10 +560,13 @@ export class ProjectStagesComponent implements OnInit {
     const projectId = this.project()?.id;
     const rowId = this.editing()?.id;
     if (photo.id && projectId && rowId) {
+      const moduleKey = this.selected()?.key;
       const request =
-        this.selected()?.key === 'project-events'
+        moduleKey === 'project-events'
           ? this.api.deleteProjectEventImage(projectId, rowId, photo.id)
-          : this.api.deletePhysicalProgressPhoto(projectId, rowId, photo.id);
+          : moduleKey === 'physical-progress-work'
+            ? this.api.deletePhysicalProgressWorkPhoto(projectId, rowId, photo.id)
+            : this.api.deletePhysicalProgressPhoto(projectId, rowId, photo.id);
       request.subscribe({
         next: (res) => this.loadSitePhotos(res.item),
         error: (err) => {
@@ -654,13 +665,25 @@ export class ProjectStagesComponent implements OnInit {
       .pipe(
         switchMap((res) => {
           const pending = this.sitePhotos().filter((photo) => photo.file);
-          if (!['physical-progress', 'project-events'].includes(module.key) || !pending.length) {
+          if (
+            !['physical-progress', 'physical-progress-work', 'project-events'].includes(
+              module.key,
+            ) ||
+            !pending.length
+          ) {
             return of(res);
           }
           return from(pending).pipe(
             concatMap((photo) => {
               if (module.key === 'project-events') {
                 return this.api.uploadProjectEventImage(projectId, res.item.id, photo.file as File);
+              }
+              if (module.key === 'physical-progress-work') {
+                return this.api.uploadPhysicalProgressWorkPhoto(
+                  projectId,
+                  res.item.id,
+                  photo.file as File,
+                );
               }
               return this.api.uploadPhysicalProgressPhoto(
                 projectId,

@@ -56,6 +56,7 @@ export type FieldType =
   | 'consultant_type'
   | 'consultant'
   | 'event_type'
+  | 'work_type'
   | 'fact_type'
   | 'unit'
   | 'issue_category'
@@ -745,6 +746,50 @@ export const GROUPS: LifecycleGroupDef[] = [
     title: 'Progress',
     modules: [
       {
+        key: 'physical-progress-work',
+        title: 'Physical progress of work',
+        rowGrid: true,
+        columns: [
+          { key: 'report_date', label: 'Report date' },
+          { key: 'block_name', label: 'Block/Building Name' },
+          { key: 'work_type', label: 'Work type' },
+          { key: 'progress_percent', label: 'Progress %' },
+          { key: 'photos', label: 'Photos' },
+        ],
+        gridColumns: [
+          { key: 'report_date', label: 'Report date' },
+          { key: 'block_name', label: 'Block' },
+          { key: 'work_type', label: 'Work type' },
+          { key: 'progress_percent', label: 'Progress %' },
+          { key: 'progress_remarks', label: 'Remarks' },
+          { key: 'photos', label: 'Photos' },
+          { key: 'created_by', label: 'Created by' },
+          { key: 'created_on', label: 'Created on' },
+        ],
+        groups: [{ key: 'report', title: 'Progress of work' }],
+        fields: [
+          { key: 'report_date', label: 'Report date', type: 'date', group: 'report' },
+          { key: 'block_name', label: 'Block/Building Name', type: 'text', group: 'report' },
+          { key: 'work_type_id', label: 'Work type', type: 'work_type', group: 'report' },
+          { key: 'progress_percent', label: 'Progress %', type: 'decimal', group: 'report' },
+          {
+            key: 'progress_remarks',
+            label: 'Progress remarks',
+            type: 'textarea',
+            group: 'report',
+            wide: true,
+          },
+          {
+            key: 'photo',
+            label: 'Photos',
+            type: 'file',
+            group: 'report',
+            wide: true,
+            capture: 'image',
+          },
+        ],
+      },
+      {
         key: 'physical-progress',
         title: 'Physical Progress',
         rowGrid: true,
@@ -1178,6 +1223,21 @@ export function validateLifecycleDraft(
       return 'Enter expected completion or extension granted till';
     }
   }
+  if (moduleKey === 'physical-progress-work') {
+    if (!has('report_date')) {
+      return 'Report date is required';
+    }
+    if (!has('work_type_id')) {
+      return 'Choose a work type';
+    }
+    const percent = amount('progress_percent');
+    if (percent == null) {
+      return 'Progress % is required';
+    }
+    if (percent < 0 || percent > 100) {
+      return 'Progress % must be between 0 and 100';
+    }
+  }
   if (moduleKey === 'financial-projections') {
     if (!has('as_on_date')) {
       return 'As on date is required';
@@ -1552,6 +1612,10 @@ export class ProjectLifecycle {
     return this.bundle()?.event_types || [];
   }
 
+  protected workTypes(): EventTypeOption[] {
+    return this.bundle()?.work_types || [];
+  }
+
   protected factTypes(): FactTypeOption[] {
     return this.bundle()?.fact_types || [];
   }
@@ -1618,6 +1682,9 @@ export class ProjectLifecycle {
     }
     if (module.key === 'project-events') {
       draft['event_completed'] = 'false';
+    }
+    if (module.key === 'physical-progress-work') {
+      draft['block_name'] = this.bundle()?.block_name || '';
     }
     if (module.key === 'project-issues') {
       draft['resolution_status'] = 'OPEN';
@@ -1720,7 +1787,7 @@ export class ProjectLifecycle {
   }
 
   protected onPhotoSelected(key: string, result: PhotoCaptureResult): void {
-    if (key !== 'photo' && key !== 'images') {
+    if (key !== 'photo' && key !== 'images' && key !== 'photos') {
       this.setFile(key, result.file);
       return;
     }
@@ -1767,10 +1834,13 @@ export class ProjectLifecycle {
     const projectId = this.projectId();
     const rowId = this.dialog()?.row?.id;
     if (photo.id && projectId && rowId) {
+      const moduleKey = this.dialog()?.module.key;
       const request =
-        this.dialog()?.module.key === 'project-events'
+        moduleKey === 'project-events'
           ? this.api.deleteProjectEventImage(projectId, rowId, photo.id)
-          : this.api.deletePhysicalProgressPhoto(projectId, rowId, photo.id);
+          : moduleKey === 'physical-progress-work'
+            ? this.api.deletePhysicalProgressWorkPhoto(projectId, rowId, photo.id)
+            : this.api.deletePhysicalProgressPhoto(projectId, rowId, photo.id);
       request.subscribe({
         next: (res) => {
           this.loadSitePhotos(res.item);
@@ -1866,7 +1936,9 @@ export class ProjectLifecycle {
         switchMap((res) => {
           const pending = this.sitePhotos().filter((photo) => photo.file);
           if (
-            !['physical-progress', 'project-events'].includes(dialog.module.key) ||
+            !['physical-progress', 'physical-progress-work', 'project-events'].includes(
+              dialog.module.key,
+            ) ||
             !pending.length
           ) {
             return of(res);
@@ -1875,6 +1947,13 @@ export class ProjectLifecycle {
             concatMap((photo) => {
               if (dialog.module.key === 'project-events') {
                 return this.api.uploadProjectEventImage(projectId, res.item.id, photo.file as File);
+              }
+              if (dialog.module.key === 'physical-progress-work') {
+                return this.api.uploadPhysicalProgressWorkPhoto(
+                  projectId,
+                  res.item.id,
+                  photo.file as File,
+                );
               }
               return this.api.uploadPhysicalProgressPhoto(
                 projectId,

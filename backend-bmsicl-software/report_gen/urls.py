@@ -80,6 +80,16 @@ urlpatterns = [
         name="physical_progress_photo_delete",
     ),
     path(
+        "projects/<int:project_id>/lifecycle/physical-progress-work/<int:row_id>/photos/",
+        views.physical_progress_work_photos,
+        name="physical_progress_work_photos",
+    ),
+    path(
+        "projects/<int:project_id>/lifecycle/physical-progress-work/<int:row_id>/photos/<int:photo_id>/delete/",
+        views.physical_progress_work_photo_delete,
+        name="physical_progress_work_photo_delete",
+    ),
+    path(
         "projects/<int:project_id>/lifecycle/project-events/<int:row_id>/images/",
         views.project_event_images,
         name="project_event_images",
@@ -217,6 +227,13 @@ urlpatterns = [
         "consultant-types/<int:pk>/delete/",
         views.consultant_type_delete,
         name="consultant_type_delete",
+    ),
+    path("work-types/", views.work_types, name="work_types"),
+    path("work-types/<int:pk>/", views.work_type_item, name="work_type_item"),
+    path(
+        "work-types/<int:pk>/delete/",
+        views.work_type_delete,
+        name="work_type_delete",
     ),
     path("event-types/", views.event_types, name="event_types"),
     path(

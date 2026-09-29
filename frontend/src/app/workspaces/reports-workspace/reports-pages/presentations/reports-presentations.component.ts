@@ -179,7 +179,9 @@ export class ReportsPresentationsComponent {
     const count = this.setup()?.row_count;
     const max = this.settings.max_projects || this.maxFlagship();
     const hasKpiStack = (this.settings.slides || []).some(
-      (slide) => slide.enabled !== false && slide.layout === 'kpi_stack',
+      (slide) =>
+        slide.enabled !== false &&
+        (slide.layout === 'kpi_stack' || slide.layout === 'kpi_photo'),
     );
     if (hasKpiStack && typeof count === 'number' && count > max) {
       return (
@@ -208,7 +210,7 @@ export class ReportsPresentationsComponent {
           }
         }
       }
-      if (slide.layout === 'kpi_stack') {
+      if (slide.layout === 'kpi_stack' || slide.layout === 'kpi_photo') {
         const left = slide.kpi_left || [];
         const right = slide.kpi_right || [];
         if (!left.length && !right.length) {
@@ -467,7 +469,7 @@ export class ReportsPresentationsComponent {
       enabled: data.enabled !== false,
       title: data.title || 'Slide',
       layout,
-      rows_limit: data.rows_limit || 10,
+      rows_limit: data.rows_limit || 8,
       sources,
       kpi_left: [...(data.kpi_left || [])],
       kpi_right: [...(data.kpi_right || [])],
@@ -483,6 +485,10 @@ export class ReportsPresentationsComponent {
         date_from: data.photo_filters?.date_from || '',
         date_to: data.photo_filters?.date_to || '',
       },
+      link_label: (data.link_label || '').trim().slice(0, 80),
+      link_slide_id: data.link_slide_id || '',
+      logo_data_url: data.logo_data_url || '',
+      logo_name: data.logo_name || '',
     };
   }
 
@@ -611,7 +617,7 @@ export class ReportsPresentationsComponent {
     this.expandedSlideId = this.expandedSlideId === id ? null : id;
     if (this.expandedSlideId) {
       const slide = (this.settings.slides || []).find((item) => item.id === id);
-      if (slide?.layout === 'progress_images') {
+      if (slide?.layout === 'progress_images' || slide?.layout === 'kpi_photo') {
         this.photoSearch = slide.photo_filters?.q || '';
         this.photoDateFrom = slide.photo_filters?.date_from || '';
         this.photoDateTo = slide.photo_filters?.date_to || '';
@@ -630,7 +636,16 @@ export class ReportsPresentationsComponent {
     slide.photos_per_slide = normalized.photos_per_slide;
     slide.max_photos = normalized.max_photos;
     slide.photo_filters = normalized.photo_filters;
-    if (layout === 'progress_images') {
+    if (
+      (layout === 'kpi_stack' || layout === 'kpi_photo') &&
+      !(slide.kpi_left || []).length &&
+      !(slide.kpi_right || []).length
+    ) {
+      const fields = this.kpiFields();
+      slide.kpi_left = fields.slice(0, 6).map((item) => item.key);
+      slide.kpi_right = fields.slice(6, 14).map((item) => item.key);
+    }
+    if (layout === 'progress_images' || layout === 'kpi_photo') {
       this.loadPhotoCatalog(slide);
     }
   }
@@ -699,6 +714,15 @@ export class ReportsPresentationsComponent {
     const current = [...(slide.photo_ids || [])];
     if (current.includes(photoId)) {
       slide.photo_ids = current.filter((id) => id !== photoId);
+      return;
+    }
+    if (slide.layout === 'kpi_photo') {
+      const chosen = this.photoCatalog().find((item) => item.id === photoId);
+      const kept = current.filter((id) => {
+        const other = this.photoCatalog().find((item) => item.id === id);
+        return !(chosen && other && other.project_id === chosen.project_id);
+      });
+      slide.photo_ids = [...kept, photoId];
       return;
     }
     if (current.length >= this.maxSelectedPhotos()) {
@@ -812,6 +836,61 @@ export class ReportsPresentationsComponent {
     this.settings.slides = slides;
     this.settings.slide_count = slides.length;
     this.expandedSlideId = slide.id;
+  }
+
+  protected linkTargets(slide: PresentationSlideSpec): { id: string; number: number; title: string }[] {
+    return (this.settings.slides || [])
+      .map((item, index) => ({ item, index }))
+      .filter(({ item }) => item.id !== slide.id)
+      .map(({ item, index }) => ({
+        id: item.id,
+        number: index + 1,
+        title: item.title || 'Untitled',
+      }));
+  }
+
+  protected onThankLogoSelected(slide: PresentationSlideSpec, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) {
+      return;
+    }
+    if (file.size > this.maxLogoBytes()) {
+      this.error.set('Logo must be 800 KB or smaller.');
+      input.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      if (!result.startsWith('data:image/')) {
+        this.error.set('Choose a PNG, JPG, GIF, or WebP logo.');
+        return;
+      }
+      slide.logo_data_url = result;
+      slide.logo_name = file.name;
+      this.error.set('');
+    };
+    reader.readAsDataURL(file);
+  }
+
+  protected clearThankLogo(slide: PresentationSlideSpec): void {
+    slide.logo_data_url = '';
+    slide.logo_name = '';
+  }
+
+  protected coverLogo(slide: PresentationSlide): string {
+    return slide.logo_data_url || this.settings.logo_data_url || '';
+  }
+
+  protected scrollToPreview(index: number | null | undefined): void {
+    if (index == null || index < 0) {
+      return;
+    }
+    document.getElementById(`preview-slide-${index}`)?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
   }
 
   protected layoutLabel(key: string | null | undefined): string {
@@ -1159,7 +1238,15 @@ export class ReportsPresentationsComponent {
       template: this.templateKey(),
       deck_title: this.settings.title || '',
       setup_filters: this.buildSetupFilters(),
-      settings: { ...this.settings, logo_data_url: '' },
+      settings: {
+        ...this.settings,
+        logo_data_url: '',
+        slides: (this.settings.slides || []).map((slide) => ({
+          ...slide,
+          logo_data_url: '',
+          logo_name: '',
+        })),
+      },
     };
     const active = this.activePreset();
     const req = active
