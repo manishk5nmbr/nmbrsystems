@@ -467,7 +467,7 @@ def stats(request):
     from authentication.access import apply_district_scope, apply_project_scope
 
     from .master_grid import master_base_qs
-    from .models import District, Scheme
+    from .models import District
 
     projects = apply_project_scope(master_base_qs(), request)
     status = projects.aggregate(
@@ -514,6 +514,7 @@ def stats(request):
         funds.append(
             {"code": code or "UNASSIGNED", "label": label, "count": row["count"]}
         )
+    scheme_count = sum(1 for f in funds if f["code"] != "UNASSIGNED")
     by_district = _master_district_stat_map(request)
     districts = [
         _serialize_district_row(
@@ -531,7 +532,7 @@ def stats(request):
         {
             "districts": apply_district_scope(District.objects.all(), request).count(),
             "projects": projects.count(),
-            "schemes": Scheme.objects.count(),
+            "schemes": scheme_count,
             "batches": ImportBatch.objects.count(),
             "runs": ReportRun.objects.count(),
             "status": status,

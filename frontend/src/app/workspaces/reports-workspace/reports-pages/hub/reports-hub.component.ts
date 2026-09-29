@@ -53,7 +53,7 @@ export class ReportsHubComponent implements OnInit {
       },
       {
         label: 'Types of funds',
-        value: stats?.schemes ?? this.funds().length,
+        value: stats?.schemes ?? 0,
         hint: 'Distinct funding sources tagged on those projects.\nNHM, XV-FC, PM-ABHIM, State Fund, and others.',
       },
     ];
