@@ -1251,7 +1251,7 @@ export class ReportsInteractiveComponent {
     this.api.interactiveExport(this.queryPayload(sheet)).subscribe({
       next: (blob) => {
         const suffix = this.sheetByLabel() || 'Interactive';
-        const zip = this.splitByDistrict() || blob.type.includes('zip');
+        const zip = blob.type.includes('zip');
         const district =
           !zip && this.exportDistricts().length === 1 ? this.exportDistricts()[0] : '';
         const base = district ? `Interactive-${suffix}-${district}` : `Interactive-${suffix}`;
@@ -1261,9 +1261,17 @@ export class ReportsInteractiveComponent {
         this.api.saveBlob(blob, name);
         this.busy.set(false);
       },
-      error: (err) => {
+      error: async (err) => {
+        let message = '';
+        if (err?.error instanceof Blob) {
+          try {
+            message = JSON.parse(await err.error.text())?.error || '';
+          } catch {
+            message = '';
+          }
+        }
         this.busy.set(false);
-        this.error.set(err?.error?.error || 'Download failed.');
+        this.error.set(message || 'Download failed.');
       },
     });
   }
