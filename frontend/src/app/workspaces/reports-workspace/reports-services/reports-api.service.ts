@@ -46,6 +46,7 @@ export interface ReportProject {
   panchayat: string;
   ward_no?: string;
   location: string;
+  facility_type?: string;
   gps_location: string;
   latitude: string;
   longitude: string;

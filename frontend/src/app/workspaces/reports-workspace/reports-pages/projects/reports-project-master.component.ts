@@ -70,7 +70,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   protected get canDeleteProject(): boolean { return this.auth.isSu(); }
 
   protected toggleZoom(): void {
-  this.zoomed.update((isZoomed) => !isZoomed);
+    this.zoomed.update((isZoomed) => !isZoomed);
   }
 
   private searchTimer: ReturnType<typeof setTimeout> | null = null;

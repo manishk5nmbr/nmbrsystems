@@ -429,6 +429,7 @@ IMPORT_TEMPLATE_COLUMNS = [
     ("panchayat", "Panchayat"),
     ("ward", "Ward"),
     ("location", "Location"),
+    ("facility_type", "Facility Type"),
     ("project_name", "Name of Project"),
     ("fund", "Source of Fund"),
     ("aa_amount", "A. A Amount (Cr)"),
@@ -477,6 +478,7 @@ IMPORT_TEMPLATE_SAMPLE = {
     "panchayat": "Sample panchayat",
     "ward": "12",
     "location": "District Hospital",
+    "facility_type": "APHC",
     "fund": "PM-ABHIM",
     "project_name": "Sample APHC (replace this row)",
     "aa_amount": 1.25,
@@ -596,6 +598,7 @@ PROJECT_MASTER_KEYS = {
     "gps_location",
     "latitude",
     "longitude",
+    "facility_type",
     "fund",
     "project_group_name",
     "project_name",
@@ -801,6 +804,13 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
         "project",
         aliases=("source of fund",),
         require=("source",),
+    ),
+    ImportFieldSpec(
+        "facility_type",
+        "Facility Type",
+        "project",
+        aliases=("facility type",),
+        require=("facility", "type"),
     ),
     ImportFieldSpec(
         "project_group_name",
@@ -1635,6 +1645,7 @@ class ParsedRow:
     remarks: str
     expected_completion_raw: str
     sanction_raw: str = ""
+    facility_type_raw: str = ""
     revised_aa_raw: str = ""
     revised_aa_value: Decimal | None = None
     nit_publish_raw: str = ""
@@ -1782,6 +1793,7 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                     longitude_raw=col_text(raw, indices.get("longitude")),
                     project_name=project_name,
                     fund_raw=col_text(raw, indices.get("fund")),
+                    facility_type_raw=col_text(raw, indices.get("facility_type")),
                     aa_raw=aa_raw,
                     aa_value=aa_value,
                     agency_raw=col_text(raw, indices.get("agency")),

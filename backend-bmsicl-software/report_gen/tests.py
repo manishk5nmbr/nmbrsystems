@@ -328,6 +328,107 @@ class SchemeImportTests(TestCase):
         self.assertEqual(existing.id, reused.id)
 
 
+class ImportApplyFacilityTypeTests(TestCase):
+    def test_apply_uses_excel_facility_type_column(self):
+        FacilityType.objects.create(
+            code="CHC",
+            name_en="CHC",
+            major_project_class="CHC",
+            name_aliases=["Community Health Centre"],
+        )
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "All Projects"
+        ws.append(
+            [
+                "Sl. No.",
+                "District Name",
+                "Block",
+                "Location",
+                "Facility Type",
+                "Name of Project",
+                "Source of Fund",
+                "A. A Amount (Cr)",
+                "Current Status",
+            ]
+        )
+        ws.append(
+            [
+                1,
+                "Patna",
+                "Patna Sadar",
+                "Sample location",
+                "Community Health Centre",
+                "Building works near HWC campus",
+                "PM-ABHIM",
+                0.5,
+                "In Progress",
+            ]
+        )
+        with NamedTemporaryFile(suffix=".xlsx") as tmp:
+            wb.save(tmp.name)
+            parsed = parse_district_wise(tmp.name)
+            self.assertEqual(parsed[0].facility_type_raw, "Community Health Centre")
+            batch = create_import_batch(
+                path=Path(tmp.name),
+                as_on_date=date(2026, 9, 5),
+                user=None,
+                parsed_rows=parsed,
+            )
+            result = apply_import_batch(batch)
+
+        self.assertEqual(result["created"], 1)
+        project = Project.objects.get()
+        self.assertEqual(project.facility_type.code, "CHC")
+        self.assertEqual(project.facility_type.name_en, "CHC")
+        self.assertEqual(FacilityType.objects.count(), 1)
+
+    def test_apply_falls_back_to_classifier_when_facility_type_blank(self):
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "All Projects"
+        ws.append(
+            [
+                "Sl. No.",
+                "District Name",
+                "Block",
+                "Location",
+                "Facility Type",
+                "Name of Project",
+                "Source of Fund",
+                "A. A Amount (Cr)",
+                "Current Status",
+            ]
+        )
+        ws.append(
+            [
+                1,
+                "Patna",
+                "Patna Sadar",
+                "Sample location",
+                "",
+                "HWC Belaganj",
+                "PM-ABHIM",
+                0.5,
+                "In Progress",
+            ]
+        )
+        with NamedTemporaryFile(suffix=".xlsx") as tmp:
+            wb.save(tmp.name)
+            parsed = parse_district_wise(tmp.name)
+            batch = create_import_batch(
+                path=Path(tmp.name),
+                as_on_date=date(2026, 9, 5),
+                user=None,
+                parsed_rows=parsed,
+            )
+            result = apply_import_batch(batch)
+
+        self.assertEqual(result["created"], 1)
+        project = Project.objects.get()
+        self.assertEqual(project.facility_type.code, "HWC")
+
+
 class ImportApplyCreatesMastersTests(TestCase):
     def test_apply_creates_missing_district_scheme_block_and_agency(self):
         wb = Workbook()
@@ -2073,7 +2174,8 @@ class ColumnLayoutHelperTests(SimpleTestCase):
         )
         self.assertIn("fund_requirement_2026_12", keys)
         self.assertNotIn("region", keys)
-        self.assertNotIn("facility_type", keys)
+        self.assertIn("facility_type", keys)
+        self.assertEqual(keys[keys.index("location") + 1], "facility_type")
         self.assertNotIn("project_letter_date", keys)
         self.assertEqual(keys, [key for key, _label in master_register_pairs()])
 
@@ -2164,7 +2266,11 @@ class ColumnLayoutApiTests(TestCase):
         self.assertIn("fund_requirement_2026_12", master["column_keys"])
         self.assertNotIn("fund_requirement_2026_06", master["column_keys"])
         self.assertNotIn("project_letter_date", master["column_keys"])
-        self.assertNotIn("facility_type", master["column_keys"])
+        self.assertIn("facility_type", master["column_keys"])
+        self.assertEqual(
+            master["column_keys"][master["column_keys"].index("location") + 1],
+            "facility_type",
+        )
         interactive = next(
             item for item in payload["items"] if item["code"] == "interactive"
         )

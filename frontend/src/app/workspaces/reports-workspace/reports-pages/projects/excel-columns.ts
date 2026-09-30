@@ -64,6 +64,14 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
     group: 'details',
   },
   {
+    key: 'facility_type',
+    label: 'Facility Type',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'details',
+  },
+  {
     key: 'project_name',
     label: 'Name of Project',
     editable: false,

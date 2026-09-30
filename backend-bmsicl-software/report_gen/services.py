@@ -955,6 +955,7 @@ def _parsed_row_to_dict(row: ParsedRow) -> dict:
         "longitude_raw": row.longitude_raw,
         "project_name": row.project_name,
         "fund_raw": row.fund_raw,
+        "facility_type_raw": row.facility_type_raw,
         "aa_raw": row.aa_raw,
         "aa_value": _json_decimal(row.aa_value),
         "agency_raw": row.agency_raw,
@@ -1033,6 +1034,7 @@ def _parsed_row_from_dict(data: dict) -> ParsedRow:
         longitude_raw=data.get("longitude_raw") or "",
         project_name=data.get("project_name") or "",
         fund_raw=data.get("fund_raw") or "",
+        facility_type_raw=data.get("facility_type_raw") or "",
         aa_raw=data.get("aa_raw") or "",
         aa_value=_parse_decimal(data.get("aa_value")),
         agency_raw=data.get("agency_raw") or "",
@@ -1162,6 +1164,7 @@ class _LookupCache:
         self.districts_by_name: dict[str, District] = {}
         self.schemes_by_name: dict[str, Scheme] = {}
         self.facilities: dict[str, FacilityType] = {}
+        self.facilities_by_label: dict[str, FacilityType] = {}
         self.agencies: dict[str, Agency] = {}
         self.blocks: dict[tuple[int, str], Block] = {}
         self.constituencies: dict[tuple[int, str], Constituency] = {}
@@ -1188,7 +1191,10 @@ class _LookupCache:
         for scheme in Scheme.objects.all():
             self.schemes_by_name[_alias_key(scheme.code)] = scheme
             self.schemes_by_name[_alias_key(scheme.name_en)] = scheme
-        self.facilities = {item.code: item for item in FacilityType.objects.all()}
+        self.facilities = {}
+        self.facilities_by_label = {}
+        for item in FacilityType.objects.all():
+            self._index_facility(item)
         for agency in Agency.objects.all():
             self.agencies[_alias_key(agency.name)] = agency
         for block in Block.objects.all():
@@ -1265,11 +1271,22 @@ class _LookupCache:
         self.schemes_by_name[key] = obj
         return obj
 
+    def _index_facility(self, obj: FacilityType) -> None:
+        if not obj:
+            return
+        self.facilities[obj.code] = obj
+        for candidate in (obj.code, obj.name_en, *(obj.name_aliases or [])):
+            key = _alias_key(str(candidate))
+            if key:
+                self.facilities_by_label[key] = obj
+
     def get_or_create_facility(self, code: str, major: str = "") -> FacilityType | None:
         self.ensure_loaded()
         if not code:
             return None
-        cached = self.facilities.get(code)
+        cached = self.facilities.get(code) or self.facilities_by_label.get(
+            _alias_key(code)
+        )
         if cached:
             return cached
         obj = FacilityType.objects.filter(code__iexact=code).first()
@@ -1281,7 +1298,29 @@ class _LookupCache:
                     "major_project_class": (major or "")[:32],
                 },
             )
-        self.facilities[obj.code] = obj
+        self._index_facility(obj)
+        return obj
+
+    def resolve_facility_from_raw(self, raw: str) -> FacilityType | None:
+        """Match Excel Facility Type text; create when unknown (cleanup-style)."""
+        self.ensure_loaded()
+        text = re.sub(r"\s+", " ", (raw or "").strip())
+        if not text:
+            return None
+        key = _alias_key(text)
+        cached = self.facilities_by_label.get(key)
+        if cached:
+            return cached
+        obj = FacilityType.objects.filter(name_en__iexact=text).first()
+        if obj is None:
+            obj = FacilityType.objects.filter(code__iexact=text).first()
+        if obj is None:
+            code = re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-").upper()[:40]
+            obj, _created = FacilityType.objects.get_or_create(
+                code=code or "UNKNOWN",
+                defaults={"name_en": text[:120]},
+            )
+        self._index_facility(obj)
         return obj
 
     def resolve_agency(self, raw: str) -> Agency | None:
@@ -1698,8 +1737,12 @@ def _apply_rows(
     prepared: list[tuple[ParsedRow, str, int, dict, District | None]] = []
     for row in rows:
         district, natural_key = _row_identity(row, cache)
-        facility_code, major = classify_facility(row.project_name, row.location_raw)
-        facility = cache.get_or_create_facility(facility_code, major)
+        facility = cache.resolve_facility_from_raw(row.facility_type_raw)
+        if facility:
+            major = facility.major_project_class or ""
+        else:
+            facility_code, major = classify_facility(row.project_name, row.location_raw)
+            facility = cache.get_or_create_facility(facility_code, major)
         scheme = cache.get_or_create_scheme(row.fund_raw)
         block = cache.get_or_create_block(district, row.block_raw[:255])
         constituency = cache.get_or_create_constituency(

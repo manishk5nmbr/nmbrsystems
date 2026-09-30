@@ -2329,6 +2329,7 @@ MASTER_EXPORT_COLUMNS = [
     ("panchayat", "Panchayat"),
     ("ward_no", "Ward"),
     ("location", "Location"),
+    ("facility_type", "Facility Type"),
     ("project_name", "Name of Project"),
     ("fund", "Source of Fund"),
     ("aa_amount", "A. A Amount (Cr)"),

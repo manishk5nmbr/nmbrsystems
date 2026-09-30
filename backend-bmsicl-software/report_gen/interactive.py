@@ -51,7 +51,7 @@ DEFAULT_COLUMNS = [
     "current_status",
     "expected_completion",
 ]
-EXTRAS_AFTER = {"location": [("facility_type", "Facility Type")]}
+EXTRAS_AFTER = {}
 
 FILTER_TEXT = [
     ("district", "District Name", "details"),
