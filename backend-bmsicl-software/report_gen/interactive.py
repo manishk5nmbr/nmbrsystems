@@ -105,7 +105,6 @@ FILTER_DATE = [
 FILTER_MATCH = [
     ("project_name", "Name of Project", "search"),
     ("location", "Location", "search"),
-    ("aa_amount_comments", "A.A Comments", "search"),
     ("agreement_amount_comments", "Agreement Amount Comments", "search"),
 ]
 NUMBER_OPS = [
