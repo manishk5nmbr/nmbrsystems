@@ -1,4 +1,12 @@
-import { Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  HostListener,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
@@ -49,6 +57,7 @@ export class ReportsAbstractComponent {
 
   protected asOnDate = localIsoDate();
   protected readonly loading = signal(true);
+  protected readonly zoomed = signal(false);
   protected readonly error = signal('');
   protected readonly busy = signal(false);
   protected readonly sheetBusy = signal(false);
@@ -71,6 +80,10 @@ export class ReportsAbstractComponent {
   protected openFilter: string | null = null;
   protected filterSearch = '';
   protected filterPos = { top: 0, left: 0 };
+
+  protected toggleZoom(): void {
+    this.zoomed.update((isZoomed) => !isZoomed);
+  }
 
   protected readonly overviewSheets = computed(() =>
     this.sheets().filter((item) => item.kind !== 'district'),
@@ -391,7 +404,9 @@ export class ReportsAbstractComponent {
         this.loading.set(false);
       },
       error: (err) => {
-        this.error.set(err?.error?.error || 'Could not load Abstract Summary from Project metadata.');
+        this.error.set(
+          err?.error?.error || 'Could not load Abstract Summary from Project metadata.',
+        );
         this.loading.set(false);
       },
     });

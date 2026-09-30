@@ -96,6 +96,7 @@ export class ReportsPresentationsComponent {
   protected expandedSlideId: string | null = null;
 
   protected readonly step = signal(1);
+  protected readonly zoomed = signal(false);
   protected readonly homeTab = signal<'saved' | 'new'>('new');
   protected readonly metaLoading = signal(true);
   protected readonly setupLoading = signal(false);
@@ -118,7 +119,11 @@ export class ReportsPresentationsComponent {
   protected readonly filterOps = signal<[string, string][]>([]);
   protected readonly glanceColumns = signal<ReportColumn[]>([]);
   protected readonly kpiFields = signal<{ key: string; label: string; kind: string }[]>([]);
-  protected readonly defaultLogo = signal<{ logo_data_url: string; logo_name: string; logo_set: boolean }>({
+  protected readonly defaultLogo = signal<{
+    logo_data_url: string;
+    logo_name: string;
+    logo_set: boolean;
+  }>({
     logo_data_url: '',
     logo_name: '',
     logo_set: false,
@@ -162,6 +167,11 @@ export class ReportsPresentationsComponent {
     return `${projects} project${projects === 1 ? '' : 's'} match`;
   });
   protected readonly slides = computed(() => this.preview()?.slides || []);
+
+  protected toggleZoom(): void {
+    this.zoomed.update((isZoomed) => !isZoomed);
+  }
+
   protected readonly visiblePresets = computed(() => {
     const search = this.presetSearch().trim().toLowerCase();
     const items = this.presets();
@@ -312,8 +322,7 @@ export class ReportsPresentationsComponent {
   ): PresentationSettings {
     const defaults = this.starterSettings(template);
     const incoming: Partial<PresentationSettings> = raw || {};
-    const designKey =
-      incoming.design_template || defaults.design_template || 'classic_navy';
+    const designKey = incoming.design_template || defaults.design_template || 'classic_navy';
     const design = this.designTemplates().find((item) => item.key === designKey);
     const theme = this.mergeTheme(design?.theme, defaults.theme, incoming.theme);
     let slides = (incoming.slides || []).map((slide) => this.normalizeSlide(slide));
@@ -321,9 +330,7 @@ export class ReportsPresentationsComponent {
       slides = (defaults.slides || []).map((slide) => this.normalizeSlide(slide));
     }
     const slideCount =
-      incoming.slide_count && incoming.slide_count > 0
-        ? incoming.slide_count
-        : slides.length;
+      incoming.slide_count && incoming.slide_count > 0 ? incoming.slide_count : slides.length;
     slides = this.resizeSlides(slides, slideCount);
     return {
       ...defaults,
@@ -346,7 +353,9 @@ export class ReportsPresentationsComponent {
     const design = this.designTemplates()[0];
     const theme = this.mergeTheme(design?.theme);
     const defaultCols = this.glanceColumns().length
-      ? this.glanceColumns().slice(0, 9).map((col) => col.key)
+      ? this.glanceColumns()
+          .slice(0, 9)
+          .map((col) => col.key)
       : [];
     const kpiLeft = this.kpiFields()
       .slice(0, 6)
@@ -438,14 +447,12 @@ export class ReportsPresentationsComponent {
     return { type: 'live_filters', preset_id: null, columns: [], label: '' };
   }
 
-  private normalizeSlide(raw: Partial<PresentationSlideSpec> | null | undefined): PresentationSlideSpec {
+  private normalizeSlide(
+    raw: Partial<PresentationSlideSpec> | null | undefined,
+  ): PresentationSlideSpec {
     const data: Partial<PresentationSlideSpec> = raw || {};
     let layout = data.layout || 'full_table';
-    const allowed = new Set([
-      ...this.slideLayouts().map((item) => item.key),
-      'cover',
-      'thank_you',
-    ]);
+    const allowed = new Set([...this.slideLayouts().map((item) => item.key), 'cover', 'thank_you']);
     if (allowed.size && !allowed.has(layout)) {
       layout = 'full_table';
     }
@@ -513,6 +520,10 @@ export class ReportsPresentationsComponent {
       this.closeSave();
       return;
     }
+    if (this.zoomed()) {
+      this.zoomed.set(false);
+      return;
+    }
     this.openTextKey = null;
     this.deletingPresetId = null;
   }
@@ -574,6 +585,7 @@ export class ReportsPresentationsComponent {
   }
 
   protected goToSettingsFromPreview(): void {
+    this.zoomed.set(false);
     this.step.set(3);
   }
 
@@ -789,11 +801,19 @@ export class ReportsPresentationsComponent {
     source.columns = base.includes(key) ? base.filter((item) => item !== key) : [...base, key];
   }
 
-  protected isKpiSelected(slide: PresentationSlideSpec, side: 'kpi_left' | 'kpi_right', key: string): boolean {
+  protected isKpiSelected(
+    slide: PresentationSlideSpec,
+    side: 'kpi_left' | 'kpi_right',
+    key: string,
+  ): boolean {
     return (slide[side] || []).includes(key);
   }
 
-  protected toggleKpi(slide: PresentationSlideSpec, side: 'kpi_left' | 'kpi_right', key: string): void {
+  protected toggleKpi(
+    slide: PresentationSlideSpec,
+    side: 'kpi_left' | 'kpi_right',
+    key: string,
+  ): void {
     const current = [...(slide[side] || [])];
     slide[side] = current.includes(key)
       ? current.filter((item) => item !== key)
@@ -1034,9 +1054,7 @@ export class ReportsPresentationsComponent {
 
   protected toggleTextValue(facet: SetupFacet, value: string): void {
     const all = (facet.values || []).map((item) => item.value);
-    const current = this.textSelected[facet.key]
-      ? [...this.textSelected[facet.key]]
-      : [...all];
+    const current = this.textSelected[facet.key] ? [...this.textSelected[facet.key]] : [...all];
     const next = current.includes(value)
       ? current.filter((item) => item !== value)
       : [...current, value];
@@ -1214,8 +1232,7 @@ export class ReportsPresentationsComponent {
 
   protected openSave(): void {
     const active = this.activePreset();
-    this.saveTitle =
-      active?.title || this.settings.title || this.selectedTemplate()?.name || '';
+    this.saveTitle = active?.title || this.settings.title || this.selectedTemplate()?.name || '';
     this.saveDescription = active?.description || '';
     this.saveOpen.set(true);
   }

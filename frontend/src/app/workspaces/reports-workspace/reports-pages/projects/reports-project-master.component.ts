@@ -55,6 +55,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   protected filterPos = { top: 0, left: 0 };
 
   protected readonly loading = signal(false);
+  protected readonly zoomed = signal(false);
   protected readonly count = signal(0);
   protected readonly rows = signal<ReportProject[]>([]);
   protected readonly districts = signal<{ name: string; count: number }[]>([]);
@@ -67,6 +68,10 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     return this.auth.canAdd();
   }
   protected get canDeleteProject(): boolean { return this.auth.isSu(); }
+
+  protected toggleZoom(): void {
+  this.zoomed.update((isZoomed) => !isZoomed);
+  }
 
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 

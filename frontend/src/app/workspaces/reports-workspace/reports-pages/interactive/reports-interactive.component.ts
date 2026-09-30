@@ -1,4 +1,12 @@
-import { Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  HostListener,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -140,6 +148,7 @@ export class ReportsInteractiveComponent {
 
   protected asOnDate = localIsoDate();
   protected readonly step = signal<WizardStep>(1);
+  protected readonly zoomed = signal(false);
   protected readonly sheetBy = signal('district');
   protected readonly selectedKeys = signal<string[]>([]);
   protected readonly sheet = signal('');
@@ -184,6 +193,10 @@ export class ReportsInteractiveComponent {
   protected readonly saveAsNew = signal(false);
   protected readonly savingPreset = signal(false);
   protected textSelected: Record<string, string[]> = {};
+
+  protected toggleZoom(): void {
+    this.zoomed.update((isZoomed) => !isZoomed);
+  }
   protected numberRules: Record<string, RuleGroup<SetupRangeRule>> = {};
   protected dateRules: Record<string, RuleGroup<SetupRangeRule>> = {};
   protected textMatch: Record<string, RuleGroup<SetupTextRule>> = {};
@@ -202,7 +215,9 @@ export class ReportsInteractiveComponent {
   private setupSeq = 0;
 
   protected readonly grouped = computed(() => !!this.sheetBy());
-  protected readonly allChipLabel = computed(() => (this.grouped() ? 'All sheets' : 'All projects'));
+  protected readonly allChipLabel = computed(() =>
+    this.grouped() ? 'All sheets' : 'All projects',
+  );
   protected readonly activeSheet = computed(
     () => this.sheets().find((item) => item.code === this.sheet()) ?? null,
   );
@@ -376,7 +391,13 @@ export class ReportsInteractiveComponent {
     this.sheetByLabel.set(
       meta.sheet_by.find((item) => item.key === meta.defaults.sheet_by)?.label || 'District Name',
     );
-    this.filterOps.set(meta.filter_ops?.number || [['eq', '='], ['gte', '≥'], ['lte', '≤']]);
+    this.filterOps.set(
+      meta.filter_ops?.number || [
+        ['eq', '='],
+        ['gte', '≥'],
+        ['lte', '≤'],
+      ],
+    );
     if (meta.filter_ops?.text?.length) {
       this.textOps.set(meta.filter_ops.text);
     }
@@ -463,7 +484,9 @@ export class ReportsInteractiveComponent {
 
   protected selectGroup(groupId: string, on: boolean): void {
     const keys =
-      this.pickerGroups().find((group) => group.id === groupId)?.columns.map((col) => col.key) ?? [];
+      this.pickerGroups()
+        .find((group) => group.id === groupId)
+        ?.columns.map((col) => col.key) ?? [];
     this.selectedKeys.update((current) => {
       const rest = current.filter((key) => !keys.includes(key));
       return this.orderedKeys(on ? [...rest, ...keys] : rest);

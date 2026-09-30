@@ -22,8 +22,8 @@
     } @else {
       <h1>Presentations</h1>
       <p>
-        Build review PowerPoint decks from Project metadata. Choose a template, filter the
-        register, customize slide design and content, then download.
+        Build review PowerPoint decks from Project metadata. Choose a template, filter the register,
+        customize slide design and content, then download.
       </p>
     }
   </div>
@@ -49,7 +49,7 @@
   <p class="rg-error">{{ error() }}</p>
 }
 
-<section class="wizard gpms-card">
+<section class="wizard gpms-card" [class.wizard--zoomed]="step() === 4 && zoomed()">
   @if (metaLoading()) {
     <div class="wizard__wait">
       <app-spinner />
@@ -160,8 +160,8 @@
       <div class="wizard__body">
         <h2>Which deck template should we build?</h2>
         <p>
-          Each template is a slide recipe. After filters, you can turn slides on/off and choose
-          the fields that appear on each slide.
+          Each template is a slide recipe. After filters, you can turn slides on/off and choose the
+          fields that appear on each slide.
         </p>
         <div class="choice-grid" role="radiogroup" aria-label="Presentation template">
           @for (item of templates(); track item.key) {
@@ -202,9 +202,7 @@
       <div class="wizard__meta">
         <span class="pill" [class.pill--busy]="setupLoading()">
           {{
-            setupLoading() && !setup()
-              ? 'Counting projects…'
-              : setupSummary() || 'Choose filters'
+            setupLoading() && !setup() ? 'Counting projects…' : setupSummary() || 'Choose filters'
           }}
         </span>
         <span class="pill">{{ selectedTemplate()?.name || 'Template' }}</span>
@@ -224,7 +222,10 @@
             @if (group.id === 'details' || group.id === 'other') {
               <div class="filter-stack">
                 @for (facet of group.facets; track facet.key) {
-                  <article class="filter-card" [class.filter-card--open]="openTextKey === facet.key">
+                  <article
+                    class="filter-card"
+                    [class.filter-card--open]="openTextKey === facet.key"
+                  >
                     <button
                       type="button"
                       class="filter-card__head"
@@ -357,7 +358,12 @@
         <div class="settings-grid">
           <label>
             PPT title
-            <input type="text" [(ngModel)]="settings.title" maxlength="200" placeholder="Meeting title" />
+            <input
+              type="text"
+              [(ngModel)]="settings.title"
+              maxlength="200"
+              placeholder="Meeting title"
+            />
           </label>
           <label>
             Subtitle
@@ -384,7 +390,11 @@
           <div class="logo-field">
             <span>Logo</span>
             <div class="logo-field__row">
-              <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" (change)="onLogoSelected($event)" />
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                (change)="onLogoSelected($event)"
+              />
               @if (defaultLogo().logo_set && logoMode !== 'default') {
                 <button type="button" class="ghost" (click)="useDefaultLogo()">Use default</button>
               }
@@ -446,8 +456,16 @@
         <header><h3>Cover page layout</h3></header>
         <div class="choice-grid choice-grid--compact">
           @for (cover of coverLayouts(); track cover.key) {
-            <label class="choice-card choice-card--radio" [class.is-selected]="settings.cover_layout === cover.key">
-              <input type="radio" name="coverLayout" [(ngModel)]="settings.cover_layout" [value]="cover.key" />
+            <label
+              class="choice-card choice-card--radio"
+              [class.is-selected]="settings.cover_layout === cover.key"
+            >
+              <input
+                type="radio"
+                name="coverLayout"
+                [(ngModel)]="settings.cover_layout"
+                [value]="cover.key"
+              />
               <strong>{{ cover.name }}</strong>
               <p>{{ cover.description }}</p>
             </label>
@@ -535,7 +553,12 @@
                 [max]="maxSlides()"
               />
             </label>
-            <button type="button" class="ghost" (click)="addSlide()" [disabled]="(settings.slides || []).length >= maxSlides()">
+            <button
+              type="button"
+              class="ghost"
+              (click)="addSlide()"
+              [disabled]="(settings.slides || []).length >= maxSlides()"
+            >
               Add slide
             </button>
           </div>
@@ -568,7 +591,14 @@
                   <option value="thank_you">Thank you</option>
                 </select>
                 <div class="composer-slide__actions">
-                  <button type="button" class="ghost" (click)="moveSlide(i, -1)" [disabled]="i === 0">Up</button>
+                  <button
+                    type="button"
+                    class="ghost"
+                    (click)="moveSlide(i, -1)"
+                    [disabled]="i === 0"
+                  >
+                    Up
+                  </button>
                   <button
                     type="button"
                     class="ghost"
@@ -577,11 +607,7 @@
                   >
                     Down
                   </button>
-                  <button
-                    type="button"
-                    class="ghost"
-                    (click)="toggleSlideExpanded(slide.id)"
-                  >
+                  <button type="button" class="ghost" (click)="toggleSlideExpanded(slide.id)">
                     {{ expandedSlideId === slide.id ? 'Hide' : 'Edit' }}
                   </button>
                   <button
@@ -672,11 +698,20 @@
                   }
 
                   @if (layoutSlots(slide.layout) > 0) {
-                    <div class="source-grid" [class.source-grid--two]="layoutSlots(slide.layout) === 2">
+                    <div
+                      class="source-grid"
+                      [class.source-grid--two]="layoutSlots(slide.layout) === 2"
+                    >
                       @for (source of slide.sources || []; track $index; let s = $index) {
                         <fieldset class="source-card">
                           <legend>
-                            {{ layoutSlots(slide.layout) === 2 ? (s === 0 ? 'Left report' : 'Right report') : 'Report content' }}
+                            {{
+                              layoutSlots(slide.layout) === 2
+                                ? s === 0
+                                  ? 'Left report'
+                                  : 'Right report'
+                                : 'Report content'
+                            }}
                           </legend>
                           <label>
                             Source
@@ -713,7 +748,12 @@
                           }
                           <label>
                             Label on slide
-                            <input type="text" [(ngModel)]="source.label" maxlength="120" placeholder="Optional heading" />
+                            <input
+                              type="text"
+                              [(ngModel)]="source.label"
+                              maxlength="120"
+                              placeholder="Optional heading"
+                            />
                           </label>
                           @if (slide.layout === 'full_table' || slide.layout === 'two_column') {
                             <details class="source-cols">
@@ -740,8 +780,8 @@
                   @if (slide.layout === 'kpi_stack' || slide.layout === 'kpi_photo') {
                     @if (slide.layout === 'kpi_photo') {
                       <p class="slide-card__note">
-                        Choose one photo per project. It sits under the right-hand KPI fields.
-                        A project with no selection uses its latest progress photo.
+                        Choose one photo per project. It sits under the right-hand KPI fields. A
+                        project with no selection uses its latest progress photo.
                       </p>
                     }
                     <div class="kpi-pickers">
@@ -810,7 +850,9 @@
                         </div>
                         <div class="photo-composer__tools">
                           <p class="slide-card__note">
-                            {{ photoCatalogCount() }} photo{{ photoCatalogCount() === 1 ? '' : 's' }}
+                            {{ photoCatalogCount() }} photo{{
+                              photoCatalogCount() === 1 ? '' : 's'
+                            }}
                             · {{ (slide.photo_ids || []).length }} selected
                           </p>
                           <button type="button" class="ghost" (click)="clearSelectedPhotos(slide)">
@@ -935,10 +977,18 @@
                         </p>
                         @if ((slide.photo_mode || 'selected') === 'selected') {
                           <div class="composer-slide__actions">
-                            <button type="button" class="ghost" (click)="selectVisiblePhotos(slide)">
+                            <button
+                              type="button"
+                              class="ghost"
+                              (click)="selectVisiblePhotos(slide)"
+                            >
                               Select visible
                             </button>
-                            <button type="button" class="ghost" (click)="clearSelectedPhotos(slide)">
+                            <button
+                              type="button"
+                              class="ghost"
+                              (click)="clearSelectedPhotos(slide)"
+                            >
                               Clear selection
                             </button>
                           </div>
@@ -960,7 +1010,9 @@
                             <label
                               class="photo-pick"
                               [class.is-selected]="isPhotoSelected(slide, photo.id)"
-                              [class.is-locked]="(slide.photo_mode || 'selected') === 'from_filters'"
+                              [class.is-locked]="
+                                (slide.photo_mode || 'selected') === 'from_filters'
+                              "
                             >
                               @if ((slide.photo_mode || 'selected') === 'selected') {
                                 <input
@@ -1038,6 +1090,23 @@
             <app-btn (click)="download()" [loading]="busy()" [disabled]="!!deck.too_many">
               {{ busy() ? 'Preparing file…' : 'Download PowerPoint' }}
             </app-btn>
+            <button
+              type="button"
+              class="zoom-toggle"
+              [attr.aria-label]="zoomed() ? 'Close expanded preview' : 'Expand preview'"
+              [attr.title]="zoomed() ? 'Close expanded preview' : 'Expand preview'"
+              (click)="toggleZoom()"
+            >
+              @if (zoomed()) {
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8 3v5H3M16 3v5h5M8 21v-5H3m13 5v-5h5" />
+                </svg>
+              } @else {
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8 3H3v5m13-5h5v5M8 21H3v-5m13 5h5v-5" />
+                </svg>
+              }
+            </button>
           </div>
         </div>
         <div class="slide-list">
@@ -1186,7 +1255,9 @@
                       <img
                         class="kpi-photo"
                         [src]="slide.photo?.url | protectedSrc | async"
-                        [alt]="slide.photo?.caption || slide.photo?.project_name || 'Progress photo'"
+                        [alt]="
+                          slide.photo?.caption || slide.photo?.project_name || 'Progress photo'
+                        "
                       />
                     }
                   </div>

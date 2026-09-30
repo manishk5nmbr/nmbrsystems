@@ -71,7 +71,7 @@
   <p class="rg-error">{{ error() }}</p>
 }
 
-<div class="workbook">
+<div class="workbook" [class.workbook--zoomed]="zoomed()">
   <header class="toolbar">
     <div class="toolbar__title">
       <h1>{{ activeSheet()?.name || title() }}</h1>
@@ -148,7 +148,9 @@
                   <button
                     type="button"
                     class="sheet-head__label"
-                    (click)="sortBy(col.key, sort() === col.key && dir() === 'asc' ? 'desc' : 'asc')"
+                    (click)="
+                      sortBy(col.key, sort() === col.key && dir() === 'asc' ? 'desc' : 'asc')
+                    "
                   >
                     {{ col.label }}
                     @if (sort() === col.key) {
@@ -248,7 +250,29 @@
   }
 
   <footer class="status-bar">
-    <span>{{ rows().length }} of {{ sourceRows().length }} rows on {{ activeSheet()?.name || 'this report' }}</span>
-    <span class="status-bar__hint">Sort or filter by name · Download this report for the open tab</span>
+    <span
+      >{{ rows().length }} of {{ sourceRows().length }} rows on
+      {{ activeSheet()?.name || 'this report' }}</span
+    >
+    <button
+      type="button"
+      class="zoom-toggle"
+      [attr.aria-label]="zoomed() ? 'Close expanded report' : 'Expand report'"
+      [attr.title]="zoomed() ? 'Close expanded report' : 'Expand report'"
+      (click)="toggleZoom()"
+    >
+      @if (zoomed()) {
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 3v5H3M16 3v5h5M8 21v-5H3m13 5v-5h5" />
+        </svg>
+      } @else {
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 3H3v5m13-5h5v5M8 21H3v-5m13 5h5v-5" />
+        </svg>
+      }
+    </button>
+    <span class="status-bar__hint"
+      >Sort or filter by name · Download this report for the open tab</span
+    >
   </footer>
 </div>

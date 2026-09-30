@@ -1,3 +1,17 @@
+.wizard--zoomed {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 1rem;
+  box-sizing: border-box;
+  border-radius: 0;
+  overflow: auto;
+}
+
 .slide-list {
   display: flex;
   flex-direction: column;

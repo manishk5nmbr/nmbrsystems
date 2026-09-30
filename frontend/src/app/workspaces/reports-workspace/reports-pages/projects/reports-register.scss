@@ -17,6 +17,57 @@ app-reports-data-tabs {
   }
 }
 
+.workbook--zoomed {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0.75rem;
+  box-sizing: border-box;
+  border-radius: 0;
+}
+
+.zoom-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 1px solid var(--gpms-border);
+  border-radius: 8px;
+  background: var(--gpms-surface);
+  color: var(--gpms-text-muted);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--gpms-primary);
+    border-color: var(--gpms-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--gpms-primary);
+    outline-offset: 2px;
+  }
+
+  svg {
+    width: 1.15rem;
+    height: 1.15rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+  }
+}
+
+.workbook .status-bar .zoom-toggle {
+  flex: 0 0 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
 .edit-modal {
   position: fixed;
   inset: 0;
