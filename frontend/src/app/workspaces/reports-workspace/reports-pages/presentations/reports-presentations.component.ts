@@ -1,4 +1,4 @@
-import { AsyncPipe } from '@angular/common';
+import { AsyncPipe, NgTemplateOutlet } from '@angular/common';
 import { Component, HostListener, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Btn } from '../../../../shared/components/btn/btn';
@@ -26,15 +26,41 @@ import {
   SetupFacet,
   SetupFacetValue,
   SetupFilters,
+  SetupKeyword,
+  SetupRangeRule,
+  SetupRuleJoin,
+  SetupTextRule,
   localIsoDate,
 } from '../../reports-services/reports-api.service';
 
-const COLUMN_GROUPS = [
+// Filter step mirrors the Interactive Report (same backend filter engine).
+const FILTER_GROUPS = [
+  { id: 'search', label: 'Text search' },
   { id: 'details', label: 'Project details' },
-  { id: 'amount', label: 'Amounts & progress' },
+  { id: 'amount', label: 'Amounts' },
   { id: 'dates', label: 'Dates' },
-  { id: 'other', label: 'Other' },
+  { id: 'other', label: 'Status & other' },
 ] as const;
+const VALUELESS_OPS = new Set(['blank', 'not_blank']);
+const TWO_VALUE_OPS = new Set(['between', 'not_between']);
+/** Keep in sync with report_gen/interactive.py::MAX_CONDITIONS. */
+const MAX_CONDITIONS = 5;
+
+/** Several conditions on one field, joined by AND / OR (e.g. amount > 50 AND < 100). */
+interface RuleGroup<T> {
+  join: SetupRuleJoin;
+  conditions: T[];
+}
+const DEFAULT_TEXT_OPS: [string, string][] = [
+  ['contains', 'contains'],
+  ['not_contains', 'does not contain'],
+  ['starts_with', 'starts with'],
+  ['ends_with', 'ends with'],
+  ['equals', 'equals'],
+  ['blank', 'is blank'],
+  ['not_blank', 'has a value'],
+];
+const EMPTY_KEYWORD: Required<SetupKeyword> = { value: '', field: '', mode: 'all' };
 
 const DEFAULT_THEME: PresentationTheme = {
   title_color: '#1A365D',
@@ -65,7 +91,7 @@ const DEFAULT_SETTINGS: PresentationSettings = {
 
 @Component({
   selector: 'app-reports-presentations',
-  imports: [FormsModule, Btn, Spinner, ProtectedSrcPipe, AsyncPipe],
+  imports: [FormsModule, NgTemplateOutlet, Btn, Spinner, ProtectedSrcPipe, AsyncPipe],
   templateUrl: './reports-presentations.component.html',
   styleUrls: [
     '../r1/reports-r1.component.scss',
@@ -85,8 +111,11 @@ export class ReportsPresentationsComponent {
   protected openTextKey: string | null = null;
   protected textSearch = '';
   protected textSelected: Record<string, string[]> = {};
-  protected numberRules: Record<string, { op: string; value: string }> = {};
-  protected dateRules: Record<string, { op: string; value: string }> = {};
+  protected numberRules: Record<string, RuleGroup<SetupRangeRule>> = {};
+  protected dateRules: Record<string, RuleGroup<SetupRangeRule>> = {};
+  protected textMatch: Record<string, RuleGroup<SetupTextRule>> = {};
+  protected readonly maxConditions = MAX_CONDITIONS;
+  protected keyword: Required<SetupKeyword> = { ...EMPTY_KEYWORD };
   protected deletingPresetId: number | null = null;
   protected settings: PresentationSettings = {
     ...DEFAULT_SETTINGS,
@@ -117,6 +146,8 @@ export class ReportsPresentationsComponent {
   protected readonly presets = signal<PresentationPreset[]>([]);
   protected readonly activePreset = signal<PresentationPreset | null>(null);
   protected readonly filterOps = signal<[string, string][]>([]);
+  protected readonly textOps = signal<[string, string][]>(DEFAULT_TEXT_OPS);
+  protected readonly dataColumns = signal<ReportColumn[]>([]);
   protected readonly glanceColumns = signal<ReportColumn[]>([]);
   protected readonly kpiFields = signal<{ key: string; label: string; kind: string }[]>([]);
   protected readonly defaultLogo = signal<{
@@ -153,7 +184,7 @@ export class ReportsPresentationsComponent {
   );
   protected readonly filterGroups = computed(() => {
     const facets = this.setup()?.facets || [];
-    return COLUMN_GROUPS.map((group) => ({
+    return FILTER_GROUPS.map((group) => ({
       ...group,
       facets: facets.filter((facet) => facet.group === group.id),
     })).filter((group) => group.facets.length);
@@ -265,6 +296,10 @@ export class ReportsPresentationsComponent {
         ['lte', '≤'],
       ],
     );
+    if (meta.filter_ops?.text?.length) {
+      this.textOps.set(meta.filter_ops.text);
+    }
+    this.dataColumns.set(meta.columns || []);
     this.glanceColumns.set(meta.glance_columns || []);
     this.kpiFields.set(meta.kpi_fields || []);
     this.maxFlagship.set(meta.limits?.max_flagship_projects || 80);
@@ -960,21 +995,85 @@ export class ReportsPresentationsComponent {
     for (const [key, values] of Object.entries(this.textSelected)) {
       text[key] = values;
     }
-    const number: Record<string, { op: string; value: string }> = {};
-    for (const [key, rule] of Object.entries(this.numberRules)) {
-      const value = this.ruleText(rule.value);
-      if (value) {
-        number[key] = { op: rule.op, value };
+    const number: Record<string, SetupRangeRule> = {};
+    for (const [key, group] of Object.entries(this.numberRules)) {
+      const active = this.activeRangeGroup(group);
+      if (active) {
+        number[key] = active;
       }
     }
-    const date: Record<string, { op: string; value: string }> = {};
-    for (const [key, rule] of Object.entries(this.dateRules)) {
-      const value = this.ruleText(rule.value);
-      if (value) {
-        date[key] = { op: rule.op, value };
+    const date: Record<string, SetupRangeRule> = {};
+    for (const [key, group] of Object.entries(this.dateRules)) {
+      const active = this.activeRangeGroup(group);
+      if (active) {
+        date[key] = active;
       }
     }
-    return { text, number, date };
+    const text_match: Record<string, SetupTextRule> = {};
+    for (const [key, group] of Object.entries(this.textMatch)) {
+      const active = this.activeTextGroup(group);
+      if (active) {
+        text_match[key] = active;
+      }
+    }
+    const keyword = this.keyword.value.trim()
+      ? { ...this.keyword, value: this.keyword.value.trim() }
+      : null;
+    return { text, number, date, text_match, keyword };
+  }
+
+  /** Returns the condition as it should be sent, or null when it would not filter anything. */
+  private activeRangeRule(rule: SetupRangeRule): SetupRangeRule | null {
+    if (this.isValueless(rule.op)) {
+      return { op: rule.op, value: '' };
+    }
+    const value = this.ruleText(rule.value);
+    if (this.isTwoValue(rule.op)) {
+      const valueTo = this.ruleText(rule.value_to);
+      return value || valueTo ? { op: rule.op, value, value_to: valueTo } : null;
+    }
+    return value ? { op: rule.op, value } : null;
+  }
+
+  private activeTextRule(rule: SetupTextRule): SetupTextRule | null {
+    if (this.isValueless(rule.op)) {
+      return { op: rule.op, value: '' };
+    }
+    const value = this.ruleText(rule.value);
+    return value ? { op: rule.op, value } : null;
+  }
+
+  /** One complete condition is sent flat; several go as {first..., join, conditions}. */
+  private packConditions<T extends { op: string; value: string }>(
+    join: SetupRuleJoin,
+    active: T[],
+  ): (T & { join?: SetupRuleJoin; conditions?: T[] }) | null {
+    if (!active.length) {
+      return null;
+    }
+    return active.length === 1 ? active[0] : { ...active[0], join, conditions: active };
+  }
+
+  private activeRangeGroup(group: RuleGroup<SetupRangeRule>): SetupRangeRule | null {
+    const active = group.conditions
+      .map((rule) => this.activeRangeRule(rule))
+      .filter((rule): rule is SetupRangeRule => !!rule);
+    return this.packConditions(group.join, active);
+  }
+
+  private activeTextGroup(group: RuleGroup<SetupTextRule>): SetupTextRule | null {
+    const active = group.conditions
+      .map((rule) => this.activeTextRule(rule))
+      .filter((rule): rule is SetupTextRule => !!rule);
+    return this.packConditions(group.join, active);
+  }
+
+  protected isValueless(op: string | undefined): boolean {
+    return VALUELESS_OPS.has(op || '');
+  }
+
+  protected isTwoValue(op: string | undefined): boolean {
+    return TWO_VALUE_OPS.has(op || '');
   }
 
   private loadSetup(): void {
@@ -993,6 +1092,9 @@ export class ReportsPresentationsComponent {
           this.setup.set(res);
           if (res.ops?.length) {
             this.filterOps.set(res.ops);
+          }
+          if (res.text_ops?.length) {
+            this.textOps.set(res.text_ops);
           }
           this.setupLoading.set(false);
           this.error.set('');
@@ -1043,13 +1145,28 @@ export class ReportsPresentationsComponent {
 
   protected textSelectedCount(facet: SetupFacet): string {
     const mode = this.textFilterMode(facet.key);
-    if (mode === 'all') {
-      return 'All';
+    const picked =
+      mode === 'all'
+        ? 'All'
+        : mode === 'none'
+          ? 'None'
+          : `${this.textSelected[facet.key].length} selected`;
+    const summary = this.textRuleSummary(this.activeTextGroup(this.textGroup(facet.key)));
+    if (!summary) {
+      return picked;
     }
-    if (mode === 'none') {
-      return 'None';
+    return mode === 'all' ? summary : `${summary} · ${picked}`;
+  }
+
+  private textRuleSummary(rule: SetupTextRule | null): string {
+    if (!rule) {
+      return '';
     }
-    return `${this.textSelected[facet.key].length} selected`;
+    const parts = (rule.conditions?.length ? rule.conditions : [rule]).map((item) => {
+      const label = this.textOps().find((pair) => pair[0] === item.op)?.[1] || item.op;
+      return this.isValueless(item.op) ? label : `${label} “${item.value}”`;
+    });
+    return parts.join(` ${(rule.join || 'and').toUpperCase()} `);
   }
 
   protected toggleTextValue(facet: SetupFacet, value: string): void {
@@ -1092,46 +1209,179 @@ export class ReportsPresentationsComponent {
     this.onSetupFiltersChanged();
   }
 
-  protected numberRule(key: string): { op: string; value: string } {
-    return this.numberRules[key] || { op: 'gte', value: '' };
-  }
-
-  protected dateRule(key: string): { op: string; value: string } {
-    return this.dateRules[key] || { op: 'gte', value: '' };
-  }
-
   private ruleText(value: string | number | null | undefined): string {
     return value === null || value === undefined ? '' : String(value).trim();
   }
 
-  protected setNumberOp(key: string, op: string): void {
-    const current = this.numberRule(key);
-    this.numberRules[key] = { ...current, op };
-    this.onSetupFiltersChanged();
+  // ---- Amount / date conditions (several per field) ----
+
+  private rangeStore(facet: SetupFacet): Record<string, RuleGroup<SetupRangeRule>> {
+    return facet.type === 'number' ? this.numberRules : this.dateRules;
   }
 
-  protected setNumberValue(key: string, value: string): void {
-    const current = this.numberRule(key);
-    this.numberRules[key] = { op: current.op, value: this.ruleText(value) };
-    this.onSetupFiltersChanged();
+  protected rangeGroup(facet: SetupFacet): RuleGroup<SetupRangeRule> {
+    return (
+      this.rangeStore(facet)[facet.key] || { join: 'and', conditions: [{ op: 'gte', value: '' }] }
+    );
   }
 
-  protected setDateOp(key: string, op: string): void {
-    const current = this.dateRule(key);
-    this.dateRules[key] = { ...current, op };
-    this.onSetupFiltersChanged();
+  /** Apply an edit and refetch only when it changes what is actually filtered. */
+  private editRangeGroup(
+    facet: SetupFacet,
+    mutate: (group: RuleGroup<SetupRangeRule>) => RuleGroup<SetupRangeRule>,
+  ): void {
+    const current = this.rangeGroup(facet);
+    const next = mutate(current);
+    this.rangeStore(facet)[facet.key] = next;
+    const before = JSON.stringify(this.activeRangeGroup(current));
+    const after = JSON.stringify(this.activeRangeGroup(next));
+    if (before !== after) {
+      this.onSetupFiltersChanged();
+    }
   }
 
-  protected setDateValue(key: string, value: string): void {
-    const current = this.dateRule(key);
-    this.dateRules[key] = { op: current.op, value: this.ruleText(value) };
-    this.onSetupFiltersChanged();
+  private patchRangeCondition(
+    facet: SetupFacet,
+    index: number,
+    patch: Partial<SetupRangeRule>,
+  ): void {
+    this.editRangeGroup(facet, (group) => ({
+      ...group,
+      conditions: group.conditions.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)),
+    }));
+  }
+
+  protected setRangeOp(facet: SetupFacet, index: number, op: string): void {
+    this.patchRangeCondition(facet, index, { op });
+  }
+
+  protected setRangeValue(facet: SetupFacet, index: number, value: string | number | null): void {
+    this.patchRangeCondition(facet, index, { value: this.ruleText(value) });
+  }
+
+  protected setRangeValueTo(facet: SetupFacet, index: number, value: string | number | null): void {
+    this.patchRangeCondition(facet, index, { value_to: this.ruleText(value) });
+  }
+
+  protected setRangeJoin(facet: SetupFacet, join: SetupRuleJoin): void {
+    this.editRangeGroup(facet, (group) => ({ ...group, join }));
+  }
+
+  protected addRangeCondition(facet: SetupFacet): void {
+    this.editRangeGroup(facet, (group) => {
+      if (group.conditions.length >= MAX_CONDITIONS) {
+        return group;
+      }
+      // After a lower bound, suggest an upper bound (and vice versa) — the common range case.
+      const last = group.conditions[group.conditions.length - 1]?.op || '';
+      const op = last === 'gt' || last === 'gte' ? 'lte' : 'gte';
+      return { ...group, conditions: [...group.conditions, { op, value: '' }] };
+    });
+  }
+
+  protected removeRangeCondition(facet: SetupFacet, index: number): void {
+    this.editRangeGroup(facet, (group) => {
+      const conditions = group.conditions.filter((_rule, i) => i !== index);
+      return { ...group, conditions: conditions.length ? conditions : [{ op: 'gte', value: '' }] };
+    });
+  }
+
+  // ---- Text rule conditions (several per field) ----
+
+  protected textGroup(key: string): RuleGroup<SetupTextRule> {
+    return this.textMatch[key] || { join: 'and', conditions: [{ op: 'contains', value: '' }] };
+  }
+
+  private editTextGroup(
+    key: string,
+    mutate: (group: RuleGroup<SetupTextRule>) => RuleGroup<SetupTextRule>,
+  ): void {
+    const current = this.textGroup(key);
+    const next = mutate(current);
+    this.textMatch[key] = next;
+    const before = JSON.stringify(this.activeTextGroup(current));
+    const after = JSON.stringify(this.activeTextGroup(next));
+    if (before !== after) {
+      this.onSetupFiltersChanged();
+    }
+  }
+
+  private patchTextCondition(key: string, index: number, patch: Partial<SetupTextRule>): void {
+    this.editTextGroup(key, (group) => ({
+      ...group,
+      conditions: group.conditions.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)),
+    }));
+  }
+
+  protected setTextMatchOp(key: string, index: number, op: string): void {
+    this.patchTextCondition(key, index, { op });
+  }
+
+  protected setTextMatchValue(key: string, index: number, value: string): void {
+    this.patchTextCondition(key, index, { value: value ?? '' });
+  }
+
+  protected setTextJoin(key: string, join: SetupRuleJoin): void {
+    this.editTextGroup(key, (group) => ({ ...group, join }));
+  }
+
+  protected addTextCondition(key: string): void {
+    this.editTextGroup(key, (group) =>
+      group.conditions.length >= MAX_CONDITIONS
+        ? group
+        : { ...group, conditions: [...group.conditions, { op: 'contains', value: '' }] },
+    );
+  }
+
+  protected removeTextCondition(key: string, index: number): void {
+    this.editTextGroup(key, (group) => {
+      const conditions = group.conditions.filter((_rule, i) => i !== index);
+      return {
+        ...group,
+        conditions: conditions.length ? conditions : [{ op: 'contains', value: '' }],
+      };
+    });
+  }
+
+  protected clearTextMatch(key: string): void {
+    const had = !!this.activeTextGroup(this.textGroup(key));
+    delete this.textMatch[key];
+    if (had) {
+      this.onSetupFiltersChanged();
+    }
+  }
+
+  private toRuleGroup<T extends { op: string; value: string; value_to?: string }>(
+    rule: T & { join?: SetupRuleJoin; conditions?: T[] },
+  ): RuleGroup<T> {
+    const source = rule.conditions?.length ? rule.conditions : [rule];
+    return {
+      join: rule.join === 'or' ? 'or' : 'and',
+      conditions: source.map((item) => {
+        // Drop nested join/conditions so each row is a plain condition.
+        const plain = { ...item } as T & { join?: unknown; conditions?: unknown };
+        delete plain.join;
+        delete plain.conditions;
+        return plain;
+      }),
+    };
+  }
+
+  protected setKeyword(patch: Partial<SetupKeyword>): void {
+    const hadValue = !!this.keyword.value.trim();
+    this.keyword = { ...this.keyword, ...patch } as Required<SetupKeyword>;
+    // Changing scope/mode with an empty box filters nothing — skip the refetch.
+    if (hadValue || this.keyword.value.trim()) {
+      this.onSetupFiltersChanged();
+    }
   }
 
   protected clearSetupFilters(): void {
     this.textSelected = {};
     this.numberRules = {};
     this.dateRules = {};
+    this.textMatch = {};
+    this.keyword = { ...EMPTY_KEYWORD };
     this.openTextKey = null;
     this.textSearch = '';
     this.loadSetup();
@@ -1313,15 +1563,20 @@ export class ReportsPresentationsComponent {
     this.textSelected = {};
     this.numberRules = {};
     this.dateRules = {};
+    this.textMatch = {};
     for (const [key, values] of Object.entries(filters?.text || {})) {
       this.textSelected[key] = [...values];
     }
     for (const [key, rule] of Object.entries(filters?.number || {})) {
-      this.numberRules[key] = { ...rule };
+      this.numberRules[key] = this.toRuleGroup(rule);
     }
     for (const [key, rule] of Object.entries(filters?.date || {})) {
-      this.dateRules[key] = { ...rule };
+      this.dateRules[key] = this.toRuleGroup(rule);
     }
+    for (const [key, rule] of Object.entries(filters?.text_match || {})) {
+      this.textMatch[key] = this.toRuleGroup(rule);
+    }
+    this.keyword = { ...EMPTY_KEYWORD, ...(filters?.keyword || {}) } as Required<SetupKeyword>;
   }
 
   protected confirmDeletePreset(item: PresentationPreset, event: Event): void {

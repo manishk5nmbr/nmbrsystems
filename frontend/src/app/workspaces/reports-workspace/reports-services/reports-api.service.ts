@@ -574,7 +574,13 @@ export interface PresentationMeta {
   glance_columns?: ReportColumn[];
   kpi_fields?: { key: string; label: string; kind: string }[];
   block_options?: Record<string, { key: string; label: string; required?: boolean }[]>;
-  filter_ops?: { number: [string, string][]; date: [string, string][] };
+  /** Full column catalog, used by the keyword "Search in" picker. */
+  columns?: ReportColumn[];
+  filter_ops?: {
+    number: [string, string][];
+    date: [string, string][];
+    text?: [string, string][];
+  };
 }
 
 export interface PresentationSlideSource {
@@ -647,6 +653,7 @@ export interface PresentationSetup {
   max_sheets?: number;
   facets: SetupFacet[];
   ops: [string, string][];
+  text_ops?: [string, string][];
 }
 
 export interface PresentationSlide {

@@ -17,7 +17,8 @@ from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
 
 from .abstract import BUCKET_KEYS, bucket_key
-from .interactive import (NUMBER_OPS, _apply_setup_filters, _filter_count,
+from .interactive import (FILTER_OPS, TEXT_MATCH_OPS, _apply_setup_filters,
+                          _column_catalog, _filter_count,
                           _normalize_setup_filters, _project_rows,
                           build_interactive_preview, build_interactive_setup)
 from .parser import parse_date, parse_number
@@ -353,9 +354,6 @@ def build_presentation_setup(as_on_date=None, setup_filters=None, request=None):
     setup = build_interactive_setup("", as_on_date, setup_filters, request)
     for key in ("sheet_by", "sheet_count", "too_many", "message", "split_by_district"):
         setup.pop(key, None)
-    # Range / keyword / text-rule filters are Interactive Report only for now.
-    setup["ops"] = NUMBER_OPS
-    setup["facets"] = [facet for facet in setup["facets"] if facet["type"] != "match"]
     return setup
 
 
@@ -964,7 +962,8 @@ def presentation_meta(request=None):
         "kpi_fields": [
             {"key": key, "label": label, "kind": kind} for key, label, kind in KPI_FIELDS
         ],
-        "filter_ops": {"number": NUMBER_OPS, "date": NUMBER_OPS},
+        "columns": _column_catalog(),
+        "filter_ops": {"number": FILTER_OPS, "date": FILTER_OPS, "text": TEXT_MATCH_OPS},
     }
 
 
@@ -2062,6 +2061,8 @@ def serialize_preset(row):
             "text": filters.get("text") or {},
             "number": filters.get("number") or {},
             "date": filters.get("date") or {},
+            "text_match": filters.get("text_match") or {},
+            "keyword": filters.get("keyword") or None,
         },
         "settings": settings,
         "filter_count": _filter_count(filters),

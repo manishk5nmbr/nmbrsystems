@@ -193,8 +193,11 @@
     <div class="wizard__body">
       <h2>Narrow the register before slides are built</h2>
       <p>
-        Tick values in Project details. Amounts and dates use operators like
-        <strong>≥</strong> and <strong>≤</strong>.
+        Search by keyword, tick values in Project details (Excel-style), or add text rules like
+        <em>contains</em> / <em>starts with</em>. Amounts and dates take operators like
+        <strong>≥</strong>, <strong>≤</strong> or a <strong>between</strong> range. Use
+        <strong>+ Add condition</strong> to stack several conditions on one field (e.g. A.A amount
+        &gt; 50 <strong>AND</strong> &lt; 100).
       </p>
       @if (filterBlockedReason(); as reason) {
         <p class="wizard__callout wizard__callout--block" role="status">{{ reason }}</p>
@@ -214,12 +217,63 @@
           Loading filter values…
         </div>
       } @else {
+        <section class="keyword-panel">
+          <label class="keyword-panel__query">
+            Keyword search
+            <input
+              type="search"
+              name="keyword"
+              [ngModel]="keyword.value"
+              (ngModelChange)="setKeyword({ value: $event })"
+              placeholder='e.g. hospital "sadar block" -closed'
+            />
+          </label>
+          <label>
+            Search in
+            <select
+              name="keywordField"
+              [ngModel]="keyword.field"
+              (ngModelChange)="setKeyword({ field: $event })"
+            >
+              <option [ngValue]="''">All columns</option>
+              @for (col of dataColumns(); track col.key) {
+                <option [ngValue]="col.key">{{ col.label }}</option>
+              }
+            </select>
+          </label>
+          <label>
+            Match
+            <select
+              name="keywordMode"
+              [ngModel]="keyword.mode"
+              (ngModelChange)="setKeyword({ mode: $event })"
+            >
+              <option [ngValue]="'all'">All words</option>
+              <option [ngValue]="'any'">Any word</option>
+            </select>
+          </label>
+          <p class="keyword-panel__hint">
+            Case-insensitive. Use <code>"quotes"</code> for an exact phrase and
+            <code>-word</code> to exclude projects containing it.
+          </p>
+        </section>
         @for (group of filterGroups(); track group.id) {
           <section class="picker-group">
             <header>
               <h3>{{ group.label }}</h3>
             </header>
-            @if (group.id === 'details' || group.id === 'other') {
+            @if (group.id === 'search') {
+              <div class="compare-grid">
+                @for (facet of group.facets; track facet.key) {
+                  <div class="compare-row compare-row--text">
+                    <span class="compare-row__label">{{ facet.label }}</span>
+                    <ng-container
+                      *ngTemplateOutlet="textRules; context: { key: facet.key, label: facet.label }"
+                    />
+                  </div>
+                }
+              </div>
+            } @else if (group.id === 'details' || group.id === 'other') {
               <div class="filter-stack">
                 @for (facet of group.facets; track facet.key) {
                   <article
@@ -236,11 +290,20 @@
                     </button>
                     @if (openTextKey === facet.key) {
                       <div class="filter-card__body">
+                        <div class="filter-card__rule">
+                          <span>Rules</span>
+                          <ng-container
+                            *ngTemplateOutlet="textRules; context: { key: facet.key, label: facet.label }"
+                          />
+                          <button type="button" class="ghost" (click)="clearTextMatch(facet.key)">
+                            Clear rules
+                          </button>
+                        </div>
                         <div class="filter-card__tools">
                           <input
                             type="search"
                             [(ngModel)]="textSearch"
-                            [placeholder]="'Search ' + facet.label"
+                            [placeholder]="'Find values in the list below'"
                           />
                           <button type="button" class="ghost" (click)="selectMatchingText(facet)">
                             Select matching
@@ -286,41 +349,81 @@
             } @else {
               <div class="compare-grid">
                 @for (facet of group.facets; track facet.key) {
-                  <label class="compare-row">
-                    <span>{{ facet.label }}</span>
-                    <select
-                      [name]="'op-' + facet.key"
-                      [ngModel]="
-                        facet.type === 'number' ? numberRule(facet.key).op : dateRule(facet.key).op
-                      "
-                      (ngModelChange)="
-                        facet.type === 'number'
-                          ? setNumberOp(facet.key, $event)
-                          : setDateOp(facet.key, $event)
-                      "
-                    >
-                      @for (op of filterOps(); track op[0]) {
-                        <option [ngValue]="op[0]">{{ op[1] }}</option>
+                  @let range = rangeGroup(facet);
+                  <div class="compare-row">
+                    <span class="compare-row__label">{{ facet.label }}</span>
+                    <div class="conditions">
+                      @for (rule of range.conditions; track $index; let i = $index) {
+                        @if (i === 1) {
+                          <select
+                            class="condition-join"
+                            [attr.aria-label]="'Combine ' + facet.label + ' conditions'"
+                            [ngModel]="range.join"
+                            (ngModelChange)="setRangeJoin(facet, $event)"
+                          >
+                            <option [ngValue]="'and'">AND</option>
+                            <option [ngValue]="'or'">OR</option>
+                          </select>
+                        } @else if (i > 1) {
+                          <span class="condition-join condition-join--label">{{
+                            range.join === 'or' ? 'OR' : 'AND'
+                          }}</span>
+                        }
+                        <div class="condition">
+                          <select
+                            [attr.aria-label]="facet.label + ' operator ' + (i + 1)"
+                            [ngModel]="rule.op"
+                            (ngModelChange)="setRangeOp(facet, i, $event)"
+                          >
+                            @for (op of filterOps(); track op[0]) {
+                              <option [ngValue]="op[0]">{{ op[1] }}</option>
+                            }
+                          </select>
+                          @if (!isValueless(rule.op)) {
+                            <div
+                              class="condition__values"
+                              [class.condition__values--range]="isTwoValue(rule.op)"
+                            >
+                              <input
+                                [type]="facet.type === 'number' ? 'text' : 'date'"
+                                [attr.inputmode]="facet.type === 'number' ? 'decimal' : null"
+                                [attr.aria-label]="facet.label + (isTwoValue(rule.op) ? ' from' : ' value')"
+                                [ngModel]="rule.value"
+                                (ngModelChange)="setRangeValue(facet, i, $event)"
+                                [placeholder]="isTwoValue(rule.op) ? 'From' : 'Value'"
+                              />
+                              @if (isTwoValue(rule.op)) {
+                                <span class="condition__and">and</span>
+                                <input
+                                  [type]="facet.type === 'number' ? 'text' : 'date'"
+                                  [attr.inputmode]="facet.type === 'number' ? 'decimal' : null"
+                                  [attr.aria-label]="facet.label + ' to'"
+                                  [ngModel]="rule.value_to || ''"
+                                  (ngModelChange)="setRangeValueTo(facet, i, $event)"
+                                  placeholder="To"
+                                />
+                              }
+                            </div>
+                          }
+                          @if (range.conditions.length > 1) {
+                            <button
+                              type="button"
+                              class="condition__remove"
+                              [attr.aria-label]="'Remove ' + facet.label + ' condition ' + (i + 1)"
+                              (click)="removeRangeCondition(facet, i)"
+                            >
+                              ×
+                            </button>
+                          }
+                        </div>
                       }
-                    </select>
-                    @if (facet.type === 'number') {
-                      <input
-                        type="text"
-                        inputmode="decimal"
-                        [name]="'num-' + facet.key"
-                        [ngModel]="numberRule(facet.key).value"
-                        (ngModelChange)="setNumberValue(facet.key, $event)"
-                        placeholder="Value"
-                      />
-                    } @else {
-                      <input
-                        type="date"
-                        [name]="'date-' + facet.key"
-                        [ngModel]="dateRule(facet.key).value"
-                        (ngModelChange)="setDateValue(facet.key, $event)"
-                      />
-                    }
-                  </label>
+                      @if (range.conditions.length < maxConditions) {
+                        <button type="button" class="ghost condition-add" (click)="addRangeCondition(facet)">
+                          + Add condition
+                        </button>
+                      }
+                    </div>
+                  </div>
                 }
               </div>
             }
@@ -1293,3 +1396,64 @@
     </div>
   </div>
 }
+
+<!-- Text rule conditions for one field; shared by the Text search rows and the value-list cards. -->
+<ng-template #textRules let-key="key" let-label="label">
+  @let textRuleGroup = textGroup(key);
+  <div class="conditions">
+    @for (rule of textRuleGroup.conditions; track $index; let i = $index) {
+      @if (i === 1) {
+        <select
+          class="condition-join"
+          [attr.aria-label]="'Combine ' + label + ' rules'"
+          [ngModel]="textRuleGroup.join"
+          (ngModelChange)="setTextJoin(key, $event)"
+        >
+          <option [ngValue]="'and'">AND</option>
+          <option [ngValue]="'or'">OR</option>
+        </select>
+      } @else if (i > 1) {
+        <span class="condition-join condition-join--label">{{
+          textRuleGroup.join === 'or' ? 'OR' : 'AND'
+        }}</span>
+      }
+      <div class="condition">
+        <select
+          [attr.aria-label]="label + ' rule ' + (i + 1)"
+          [ngModel]="rule.op"
+          (ngModelChange)="setTextMatchOp(key, i, $event)"
+        >
+          @for (op of textOps(); track op[0]) {
+            <option [ngValue]="op[0]">{{ op[1] }}</option>
+          }
+        </select>
+        @if (!isValueless(rule.op)) {
+          <div class="condition__values">
+            <input
+              type="search"
+              [attr.aria-label]="label + ' text ' + (i + 1)"
+              [ngModel]="rule.value"
+              (ngModelChange)="setTextMatchValue(key, i, $event)"
+              [placeholder]="'Text in ' + label"
+            />
+          </div>
+        }
+        @if (textRuleGroup.conditions.length > 1) {
+          <button
+            type="button"
+            class="condition__remove"
+            [attr.aria-label]="'Remove ' + label + ' rule ' + (i + 1)"
+            (click)="removeTextCondition(key, i)"
+          >
+            ×
+          </button>
+        }
+      </div>
+    }
+    @if (textRuleGroup.conditions.length < maxConditions) {
+      <button type="button" class="ghost condition-add" (click)="addTextCondition(key)">
+        + Add condition
+      </button>
+    }
+  </div>
+</ng-template>
