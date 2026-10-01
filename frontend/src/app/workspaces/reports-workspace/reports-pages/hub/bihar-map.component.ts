@@ -146,7 +146,8 @@ export class BiharMapComponent {
       (row.in_progress ?? 0) +
       (row.tender ?? 0) +
       (row.not_started ?? 0) +
-      (row.held ?? 0);
+      (row.held ?? 0) +
+      (row.land_issue ?? 0);
     const remainder = Math.max(0, (row.projects ?? 0) - classified);
     return Math.max(row.unknowns ?? 0, remainder);
   }

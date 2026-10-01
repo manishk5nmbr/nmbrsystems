@@ -46,12 +46,8 @@
           <li>{{ district.tender }} tender / LoA</li>
           <li>{{ district.not_started }} not started</li>
           <li>{{ district.held }} held / dropped</li>
-          @if (district.land_issue) {
-            <li>{{ district.land_issue }} land issue</li>
-          }
-          @if (district.unknowns) {
-            <li>{{ district.unknowns }} unknowns</li>
-          }
+          <li>{{ district.land_issue }} land issue</li>
+          <li>{{ district.unknowns }} unknowns</li>  
         </ul>
         <span class="bihar-map__hint">Click to open Project metadata</span>
       </aside>
