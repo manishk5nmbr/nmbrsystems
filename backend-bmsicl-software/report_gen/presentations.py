@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
 from django.http import HttpResponse
+from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN
@@ -36,6 +37,8 @@ DATA_URL_RE = re.compile(
     r"^data:(image/(?:png|jpeg|jpg|gif|webp));base64,(.+)$", re.IGNORECASE
 )
 HEX_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
+# Image formats python-pptx can embed (pptx/parts/image.py::Image.ext); others are converted to PNG.
+PPTX_IMAGE_FORMATS = {"BMP", "GIF", "JPEG", "PNG", "TIFF", "WMF"}
 
 # Starter deck recipes (step 1). Settings step then customizes slides.
 TEMPLATES = [
@@ -1412,9 +1415,27 @@ def _logo_stream(data_url):
     if not match:
         return None
     try:
-        return BytesIO(base64.b64decode(match.group(2)))
+        payload = base64.b64decode(match.group(2))
     except Exception:
         return None
+    return _pptx_safe_image(payload)
+
+
+def _pptx_safe_image(payload):
+    """Return image bytes python-pptx can embed; e.g. WebP is re-encoded as PNG (keeps transparency)."""
+    try:
+        with Image.open(BytesIO(payload)) as image:
+            if image.format in PPTX_IMAGE_FORMATS:
+                return BytesIO(payload)
+            if image.mode not in ("RGB", "RGBA", "L", "LA", "P"):
+                image = image.convert("RGBA")
+            converted = BytesIO()
+            image.save(converted, format="PNG")
+    except Exception:
+        # Unreadable image: skip the logo rather than failing the whole export.
+        return None
+    converted.seek(0)
+    return converted
 
 
 def _add_picture_centered(slide, stream, top_in, height_in, slide_width_in=13.333):

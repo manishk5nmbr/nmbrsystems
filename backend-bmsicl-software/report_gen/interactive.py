@@ -132,6 +132,7 @@ TEXT_MATCH_OPS = [
 ]
 VALUELESS_OPS = {"blank", "not_blank"}
 TWO_VALUE_OPS = {"between", "not_between"}
+NEGATIVE_OPS = {"neq", "not_between"}
 # A field may carry several conditions (e.g. amount > 50 AND < 100) joined by AND / OR.
 MAX_CONDITIONS = 5
 CONDITION_JOINS = {"and", "or"}
@@ -532,7 +533,9 @@ def _range_matches(op, raw, parsed, low, high):
     if op == "not_blank":
         return raw != ""
     if parsed is None:
-        return False
+        # Like Excel: a blank/non-numeric cell is "not equal" to any value and
+        # "not between" any range, so negative ops keep it.
+        return op in NEGATIVE_OPS
     if op in TWO_VALUE_OPS:
         inside = (low is None or parsed >= low) and (high is None or parsed <= high)
         return inside if op == "between" else not inside

@@ -816,6 +816,27 @@ class ParseMixedValuesTests(SimpleTestCase):
         blank = _normalize_setup_filters({"number": {"aa_amount": {"op": "blank"}}})
         self.assertEqual(len(_apply_setup_filters(rows, blank)), 1)
 
+    def test_negative_ops_keep_blank_and_non_numeric_rows(self):
+        from report_gen.interactive import (
+            _apply_setup_filters,
+            _normalize_setup_filters,
+        )
+
+        rows = [{"aa_amount": value} for value in ("1", "5", "10", "", "N/A")]
+
+        def run(rule):
+            filters = _normalize_setup_filters({"number": {"aa_amount": rule}})
+            return [row["aa_amount"] for row in _apply_setup_filters(rows, filters)]
+
+        self.assertEqual(run({"op": "neq", "value": "5"}), ["1", "10", "", "N/A"])
+        self.assertEqual(
+            run({"op": "not_between", "value": "4", "value_to": "6"}),
+            ["1", "10", "", "N/A"],
+        )
+        # Positive comparisons still exclude cells that aren't numbers.
+        self.assertEqual(run({"op": "eq", "value": "5"}), ["5"])
+        self.assertEqual(run({"op": "gt", "value": "3"}), ["5", "10"])
+
     def test_multiple_conditions_on_one_field(self):
         from report_gen.interactive import (
             _apply_setup_filters,
