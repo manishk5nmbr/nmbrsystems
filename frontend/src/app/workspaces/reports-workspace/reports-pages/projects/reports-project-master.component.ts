@@ -1,6 +1,7 @@
 import { Component, HostListener, computed, effect, inject, OnDestroy, OnInit, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { ProtectedFileService } from '../../../../shared/components/protected-file/protected-file.service';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
 import { Btn } from '../../../../shared/components/btn/btn';
@@ -32,8 +33,14 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly columnOrder = inject(ReportsColumnOrderService);
   private readonly scope = inject(DistrictScopeService);
+  private scopeSeen = false;
   private readonly reloadOnScope = effect(() => {
     this.scope.revision();
+    // First run happens on page open, where ngOnInit already loads.
+    if (!this.scopeSeen) {
+      this.scopeSeen = true;
+      return;
+    }
     untracked(() => this.load());
   });
 
@@ -53,6 +60,10 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   protected openFilter: string | null = null;
   protected filterSearch = '';
   protected filterPos = { top: 0, left: 0 };
+  protected readonly facetValues = signal<string[]>([]);
+  protected readonly facetLoading = signal(false);
+  private loadSub: Subscription | null = null;
+  private facetSub: Subscription | null = null;
 
   protected readonly loading = signal(false);
   protected readonly zoomed = signal(false);
@@ -121,6 +132,12 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     if (this.searchTimer) {
       clearTimeout(this.searchTimer);
     }
+    this.loadSub?.unsubscribe();
+    this.facetSub?.unsubscribe();
+  }
+
+  protected get hasColumnFilters(): boolean {
+    return Object.keys(this.columnFilters()).length > 0;
   }
 
   protected onSearchInput(): void {
@@ -220,7 +237,8 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
 
   protected filterValues(key: string): string[] {
     const search = this.filterSearch.trim().toLowerCase();
-    return [...new Set(this.rows().map((row) => this.cell(row, key)))].filter(
+    // Options come from the server (all matching projects), not the current page.
+    return this.facetValues().filter(
       (value) => !search || (value || '(blanks)').toLowerCase().includes(search),
     ).sort((a, b) => a.localeCompare(b));
   }
@@ -231,6 +249,19 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     this.filterPos = { top: rect.bottom + 8, left: Math.max(8, Math.min(rect.left, window.innerWidth - 288)) };
     this.openFilter = key;
+    this.loadFacet(key);
+  }
+  private loadFacet(key: string): void {
+    this.facetSub?.unsubscribe();
+    this.facetValues.set([]);
+    this.facetLoading.set(true);
+    this.facetSub = this.api.projectMasterFacet(key, this.listQuery()).subscribe({
+      next: (res) => {
+        this.facetValues.set(res.values || []);
+        this.facetLoading.set(false);
+      },
+      error: () => this.facetLoading.set(false),
+    });
   }
   protected isFilterValueActive(key: string, value: string): boolean {
     return (this.columnFilters()[key] || '').split(MULTI_SEP).includes(value || BLANK);
@@ -245,9 +276,10 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
       return updated;
     });
     this.page = 1;
-    this.load();
+    this.pageInput = 1;
+    this.writeQuery();
   }
-  protected clearColumnFilter(key: string): void { this.columnFilters.update((filters) => { const next = { ...filters }; delete next[key]; return next; }); this.page = 1; this.load(); }
+  protected clearColumnFilter(key: string): void { this.columnFilters.update((filters) => { const next = { ...filters }; delete next[key]; return next; }); this.page = 1; this.pageInput = 1; this.writeQuery(); }
   protected deleteProject(row: ReportProject, event: Event): void {
     event.stopPropagation();
     const reason = window.prompt(`Why should “${row.project_name}” be deleted?`);
@@ -305,7 +337,6 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
         this.createDraft = emptyMasterDraft();
         this.page = 1;
         this.writeQuery();
-        this.load();
       },
       error: (err) => {
         this.creating.set(false);
@@ -363,30 +394,48 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   }
 
   private writeQuery(): void {
+    const queryParams: Record<string, string | number | null> = {
+      district: this.district || null,
+      q: this.q || null,
+      page: this.page > 1 ? this.page : null,
+      sort: this.sort || null,
+      dir: this.sort && this.dir === 'desc' ? 'desc' : null,
+    };
+    // The router ignores navigation to the same URL, so reload directly then.
+    const current = this.route.snapshot.queryParamMap;
+    const unchanged = Object.entries(queryParams).every(
+      ([key, value]) => current.get(key) === (value === null ? null : String(value)),
+    );
+    if (unchanged) {
+      this.load();
+      return;
+    }
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
-        district: this.district || null,
-        q: this.q || null,
-        page: this.page > 1 ? this.page : null,
-        sort: this.sort || null,
-        dir: this.sort && this.dir === 'desc' ? 'desc' : null,
-      },
+      queryParams,
       queryParamsHandling: 'merge',
     });
   }
 
+  private listQuery() {
+    return {
+      q: this.q || undefined,
+      district: this.district || undefined,
+      filters: Object.keys(this.columnFilters()).length ? JSON.stringify(Object.fromEntries(Object.entries(this.columnFilters()).map(([key, value]) => [key, value.split(MULTI_SEP).map((item) => item === BLANK ? '' : item)]))) : undefined,
+    };
+  }
+
   private load(): void {
     this.loading.set(true);
-    this.api
+    // Cancel an in-flight request so an older response cannot overwrite a newer one.
+    this.loadSub?.unsubscribe();
+    this.loadSub = this.api
       .projectMaster({
-        q: this.q || undefined,
-        district: this.district || undefined,
+        ...this.listQuery(),
         limit: PAGE_SIZE,
         offset: (this.page - 1) * PAGE_SIZE,
         sort: this.sort || undefined,
         dir: this.sort ? this.dir : undefined,
-        filters: Object.keys(this.columnFilters()).length ? JSON.stringify(Object.fromEntries(Object.entries(this.columnFilters()).map(([key, value]) => [key, value.split(MULTI_SEP).map((item) => item === BLANK ? '' : item)]))) : undefined,
       })
       .subscribe({
         next: (res) => {
