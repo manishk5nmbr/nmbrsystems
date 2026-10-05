@@ -874,6 +874,13 @@ export class ReportsApiService {
     });
   }
 
+  projectMasterFacet(facet: string, query: ProjectListParams = {}) {
+    return this.http.get<{ facet: string; values: string[] }>(
+      `${this.apiUrl}/project-master/`,
+      { params: this.params({ ...query, facet }), withCredentials: true },
+    );
+  }
+
   createProjectMaster(payload: Record<string, string>) {
     return this.http.post<{ project: ReportProject }>(
       `${this.apiUrl}/project-master/create/`,

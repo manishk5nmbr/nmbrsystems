@@ -485,3 +485,12 @@ td.open-col {
     cursor: not-allowed;
   }
 }
+
+.filter-menu__loading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--gpms-text-muted, #64748b);
+}

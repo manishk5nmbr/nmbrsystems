@@ -82,7 +82,7 @@ def _forecast_fund(month: date):
     return _projection_fund(month)
 
 
-def _annotate_latest_subset(qs, as_on_date=None):
+def _annotate_latest_subset(qs, as_on_date=None, only=None):
     aa = ("-approval_date", "-id")
     rev = ("-letter_date", "-id")
     tender = ("-nit_publish_date", "-id")
@@ -217,6 +217,11 @@ def _annotate_latest_subset(qs, as_on_date=None):
         )
     for key, month in FUND_REQUIREMENT_MONTHS.items():
         annotations[key] = _forecast_fund(month)
+    if only is not None:
+        # Only the lifecycle subqueries the caller needs (filters/sort/facets).
+        annotations = {
+            name: expr for name, expr in annotations.items() if name in only
+        }
     return qs.annotate(**annotations)
 
 
@@ -281,6 +286,42 @@ SORT_FIELDS = {
     "updated_date": "updated_date",
 }
 SORT_FIELDS.update({key: key for key in FUND_REQUIREMENT_MONTHS})
+
+# Grid columns built from more than one lifecycle annotation.
+_COLUMN_ANNOTATIONS = {
+    "loa_issued": ("loa_issued", "lc_loa_issued_note"),
+    "current_status": ("latest_physical_remarks", "latest_work"),
+    "difference_physical_pct": ("latest_physical", "previous_physical"),
+    "difference_financial_pct": ("latest_financial", "previous_financial"),
+}
+FILTER_KEYS = set(SORT_FIELDS) | set(_COLUMN_ANNOTATIONS)
+
+
+def _needed_annotations(keys):
+    """Annotation names required to serialize the given grid columns."""
+    names = set()
+    for key in keys:
+        if key:
+            names.update(_COLUMN_ANNOTATIONS.get(key, (SORT_FIELDS.get(key, key),)))
+    return names
+
+
+def _parse_filters(request):
+    try:
+        filters = json.loads(request.GET.get("filters") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(filters, dict):
+        return {}
+    return {
+        key: {str(value) for value in values}
+        for key, values in filters.items()
+        if key in FILTER_KEYS and isinstance(values, list) and values
+    }
+
+
+def _matches(row, filters):
+    return all(str(row.get(key, "")) in values for key, values in filters.items())
 
 
 def _amount(value):
@@ -539,21 +580,24 @@ def project_master_list(request):
     if district:
         qs = _apply_district_filter(qs, district)
     qs = _search_master(qs, request)
-    qs = _annotate_latest_subset(qs)
-    qs = _sort_master(qs, request)
-    try:
-        filters = json.loads(request.GET.get("filters") or "{}")
-    except (TypeError, ValueError):
-        filters = {}
-    filters = {key: {str(value) for value in values} for key, values in filters.items()
-               if key in SORT_FIELDS and isinstance(values, list) and values}
-    all_rows = [_serialize_master(row, sl_no=index + 1, request=request)
-                for index, row in enumerate(qs)]
-    if filters:
-        all_rows = [row for row in all_rows if all(
-            str(row.get(key, "")) in values for key, values in filters.items()
-        )]
-    total = len(all_rows)
+    filters = _parse_filters(request)
+
+    facet = (request.GET.get("facet") or "").strip()
+    if facet:
+        if facet not in FILTER_KEYS:
+            return JsonResponse({"error": "Unknown filter column."}, status=400)
+        # Excel-style: options respect every other column filter, not this one.
+        others = {key: values for key, values in filters.items() if key != facet}
+        scan = _annotate_latest_subset(
+            qs, only=_needed_annotations([*others, facet])
+        )
+        values = set()
+        for row in scan:
+            data = _serialize_master(row, request=request)
+            if _matches(data, others):
+                values.add(str(data.get(facet, "")))
+        return JsonResponse({"facet": facet, "values": sorted(values, key=str.lower)})
+
     try:
         limit = parse_int(request.GET.get("limit")) or 50
     except (TypeError, ValueError):
@@ -564,7 +608,37 @@ def project_master_list(request):
         offset = 0
     limit = min(max(limit, 1), 200)
     offset = max(offset, 0)
-    page = all_rows[offset : offset + limit]
+    if filters:
+        # Match on serialized values (same as before), but only annotate the
+        # columns the filters/sort need; full rows are built for one page only.
+        needed = _needed_annotations([*filters, request.GET.get("sort") or ""])
+        scan = _sort_master(_annotate_latest_subset(qs, only=needed), request)
+        matched = []
+        for index, row in enumerate(scan):
+            if _matches(_serialize_master(row, request=request), filters):
+                matched.append((index + 1, row.pk))
+        total = len(matched)
+        page_ids = matched[offset : offset + limit]
+        by_id = {
+            row.pk: row
+            for row in _annotate_latest_subset(
+                qs.filter(pk__in=[pk for _, pk in page_ids])
+            )
+        }
+        page = [
+            _serialize_master(by_id[pk], sl_no=sl_no, request=request)
+            for sl_no, pk in page_ids
+            if pk in by_id
+        ]
+    else:
+        total = qs.count()
+        page_rows = _sort_master(_annotate_latest_subset(qs), request)[
+            offset : offset + limit
+        ]
+        page = [
+            _serialize_master(row, sl_no=offset + index + 1, request=request)
+            for index, row in enumerate(page_rows)
+        ]
     districts = [
         {"name": row["district__name_en"] or "Unassigned", "count": row["count"]}
         for row in chip_qs.values("district__name_en")

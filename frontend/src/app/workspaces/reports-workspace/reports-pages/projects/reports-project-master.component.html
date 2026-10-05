@@ -19,7 +19,7 @@
     </label>
     <div class="toolbar__meta">
       <span class="pill">{{ rangeLabel }}</span>
-      @if (district || q) {
+      @if (district || q || hasColumnFilters) {
         <button type="button" class="ghost" (click)="clearAll()">Clear all</button>
       }
 
@@ -205,6 +205,9 @@
       <div class="filter-menu__search"><input type="search" [(ngModel)]="filterSearch" placeholder="Search values…" /></div>
       <div class="filter-menu__list" role="listbox" aria-multiselectable="true">
         <button type="button" class="all" (click)="clearColumnFilter(key)">Show all</button>
+        @if (facetLoading()) {
+          <div class="filter-menu__loading"><app-spinner /> Loading values…</div>
+        }
         @for (value of filterValues(key); track value || '(blank)') {
           <button type="button" class="clip" role="option" [attr.aria-selected]="isFilterValueActive(key, value)" [class.active]="isFilterValueActive(key, value)" [title]="value || '(Blanks)'" (click)="toggleFilterValue(key, value)">
             <span>{{ isFilterValueActive(key, value) ? '✓' : '' }}</span>{{ value || '(Blanks)' }}
