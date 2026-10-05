@@ -25,7 +25,7 @@ from .parser import parse_date, parse_number
 
 MAX_FLAGSHIP_PROJECTS = 80
 MAX_TABLE_ROWS = 15
-MIN_TABLE_ROWS = 4
+MIN_TABLE_ROWS = 7
 MAX_SLIDES = 60
 MAX_LOGO_BYTES = 800_000
 MAX_PHOTOS_PER_SLIDE = 6
@@ -686,7 +686,7 @@ def _slide_spec(raw=None, **defaults):
         "layout": layout,
         "rows_limit": _clamp_int(
             data.get("rows_limit"),
-            defaults.get("rows_limit", 10),
+            defaults.get("rows_limit", MIN_TABLE_ROWS),
             MIN_TABLE_ROWS,
             MAX_TABLE_ROWS,
         ),
@@ -788,7 +788,7 @@ def _default_settings(template_key="custom_deck"):
         "include_thank_you": True,
         "include_summary": True,
         "include_project_kpi": template_key == "flagship_review",
-        "rows_per_table_slide": 8,
+        "rows_per_table_slide": MIN_TABLE_ROWS,
         "max_slides": 0,
         "glance_columns": list(DEFAULT_GLANCE_KEYS),
         "kpi_left": list(DEFAULT_KPI_LEFT),
@@ -814,7 +814,7 @@ def _migrate_legacy_settings(data, template_key):
                 layout="full_table",
                 title="Project — At a glance",
                 sources=[{"type": source}],
-                rows_limit=data.get("rows_per_table_slide", 8),
+                rows_limit=data.get("rows_per_table_slide", MIN_TABLE_ROWS),
                 id="summary",
             )
         )

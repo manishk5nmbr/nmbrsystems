@@ -641,7 +641,7 @@ export interface PresentationSettings {
   include_thank_you?: boolean;
   include_summary?: boolean;
   include_project_kpi?: boolean;
-  rows_per_table_slide?: number;
+  rows_limit?: number;
   max_slides?: number;
   glance_columns?: string[];
   kpi_left?: string[];

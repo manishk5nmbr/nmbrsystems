@@ -490,6 +490,26 @@
               [max]="maxFlagship()"
             />
           </label>
+          <label>
+            Rows Per Page
+            <input
+              type="number"
+              [(ngModel)]="settings.rows_limit"
+              min="7"
+              max="15"
+            />
+          </label>
+          
+          <label>
+            Logo height (inches)
+            <input
+              type="number"
+              [(ngModel)]="settings.logo_height_in"
+              [min]="minLogoHeight()"
+              [max]="maxLogoHeight()"
+              step="0.1"
+            />
+          </label>
           <div class="logo-field">
             <span>Logo</span>
             <div class="logo-field__row">
@@ -521,16 +541,6 @@
               <p class="slide-card__note">{{ settings.logo_name }}</p>
             }
           </div>
-          <label>
-            Logo height (inches)
-            <input
-              type="number"
-              [(ngModel)]="settings.logo_height_in"
-              [min]="minLogoHeight()"
-              [max]="maxLogoHeight()"
-              step="0.1"
-            />
-          </label>
         </div>
       </section>
 

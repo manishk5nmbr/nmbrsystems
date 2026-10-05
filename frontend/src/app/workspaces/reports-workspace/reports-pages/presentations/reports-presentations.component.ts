@@ -33,6 +33,8 @@ import {
   localIsoDate,
 } from '../../reports-services/reports-api.service';
 
+const DEFAULT_ROW_COUNT = 7;
+
 // Filter step mirrors the Interactive Report (same backend filter engine).
 const FILTER_GROUPS = [
   { id: 'search', label: 'Text search' },
@@ -79,6 +81,7 @@ const DEFAULT_SETTINGS: PresentationSettings = {
   subtitle: '',
   design_template: 'classic_navy',
   cover_layout: 'centered',
+  rows_limit: DEFAULT_ROW_COUNT,
   logo_data_url: '',
   logo_name: '',
   logo_height_in: 1.1,
@@ -303,7 +306,7 @@ export class ReportsPresentationsComponent {
     this.glanceColumns.set(meta.glance_columns || []);
     this.kpiFields.set(meta.kpi_fields || []);
     this.maxFlagship.set(meta.limits?.max_flagship_projects || 80);
-    this.minTableRows.set(meta.limits?.min_table_rows || 4);
+    this.minTableRows.set(meta.limits?.min_table_rows || 7);
     this.maxTableRows.set(meta.limits?.max_table_rows || 15);
     this.maxSlides.set(meta.limits?.max_slides || 40);
     this.maxLogoBytes.set(meta.limits?.max_logo_bytes || 800_000);
@@ -407,6 +410,7 @@ export class ReportsPresentationsComponent {
       slides,
       slide_count: slides.length,
       max_projects: 40,
+      rows_limit:DEFAULT_ROW_COUNT,
     };
   }
 
@@ -486,6 +490,7 @@ export class ReportsPresentationsComponent {
     raw: Partial<PresentationSlideSpec> | null | undefined,
   ): PresentationSlideSpec {
     const data: Partial<PresentationSlideSpec> = raw || {};
+    data.rows_limit = this.settings.rows_limit;
     let layout = data.layout || 'full_table';
     const allowed = new Set([...this.slideLayouts().map((item) => item.key), 'cover', 'thank_you']);
     if (allowed.size && !allowed.has(layout)) {
@@ -511,7 +516,7 @@ export class ReportsPresentationsComponent {
       enabled: data.enabled !== false,
       title: data.title || 'Slide',
       layout,
-      rows_limit: data.rows_limit || 8,
+      rows_limit: data.rows_limit || DEFAULT_ROW_COUNT,
       sources,
       kpi_left: [...(data.kpi_left || [])],
       kpi_right: [...(data.kpi_right || [])],
