@@ -1,0 +1,86 @@
+<section class="audit-page">
+  <header class="page-header">
+    <div>
+      <h1>Record Audit</h1>
+      <p>Review changes made to records.</p>
+    </div>
+
+    <span class="result-count">{{ count }} records</span>
+  </header>
+
+  <form class="filters" (ngSubmit)="load()">
+    <label>
+      <span>Table</span>
+      <input
+        type="text"
+        name="table"
+        [(ngModel)]="filters.table"
+        placeholder="e.g. customer"
+      />
+    </label>
+
+    <label>
+      <span>Record ID</span>
+      <input
+        type="number"
+        name="record_id"
+        [(ngModel)]="filters.record_id"
+        placeholder="Any"
+      />
+    </label>
+
+    <label>
+      <span>Action</span>
+      <input
+        type="text"
+        name="action"
+        [(ngModel)]="filters.action"
+        placeholder="e.g. update"
+      />
+    </label>
+
+    <label>
+      <span>Limit</span>
+      <select name="limit" [(ngModel)]="filters.limit">
+        <option [ngValue]="50">50</option>
+        <option [ngValue]="100">100</option>
+        <option [ngValue]="200">200</option>
+      </select>
+    </label>
+
+    <div class="filter-actions">
+      <button type="submit" [disabled]="loading">
+        {{ loading ? 'Loading…' : 'Apply filters' }}
+      </button>
+      <button type="button" class="secondary" (click)="clearFilters()">
+        Clear
+      </button>
+    </div>
+  </form>
+
+  <p class="error" *ngIf="error">{{ error }}</p>
+
+  <div class="loading" *ngIf="loading">Loading audit records…</div>
+
+  <div class="table-wrapper" *ngIf="!loading && items.length">
+    <table>
+      <thead>
+        <tr>
+          <th *ngFor="let column of columns">{{ column }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let item of items">
+          <td *ngFor="let column of columns">
+            {{ formatValue(item[column]) }}
+          </td>
+        </tr>
+        
+      </tbody>
+    </table>
+  </div>
+
+  <p class="empty-state" *ngIf="!loading && !error && !items.length">
+    No audit records found.
+  </p>
+</section>

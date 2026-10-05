@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { adminGuard, reportsModuleGuard, suGuard } from '../gpms-workspace/gpms-services/auth.guard';
+import { RecordAuditComponent } from './reports-pages/audit/record-audit.component';
 
 export const REPORTS_ROUTES: Routes = [
   {
@@ -196,6 +197,10 @@ export const REPORTS_ROUTES: Routes = [
         (m) => m.ReportsAccessControlComponent,
       ),
     canActivate: [adminGuard],
+  },
+  {
+    path: 'auditlog',
+    component: RecordAuditComponent,
   },
   { path: 'generate', redirectTo: 'generate/R1', pathMatch: 'full' },
   { path: 'generate/ABS', redirectTo: '/reports/abstract', pathMatch: 'full' },
