@@ -279,6 +279,7 @@
                   <article
                     class="filter-card"
                     [class.filter-card--open]="openTextKey === facet.key"
+                    (click)="$event.stopPropagation()"
                   >
                     <button
                       type="button"

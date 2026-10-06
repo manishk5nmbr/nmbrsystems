@@ -557,6 +557,11 @@ export class ReportsPresentationsComponent {
     return next.slice(0, target);
   }
 
+  @HostListener('document:click')
+  protected closeFilterPanel(): void {
+    this.openTextKey = null;
+  }
+
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     if (this.saveOpen()) {

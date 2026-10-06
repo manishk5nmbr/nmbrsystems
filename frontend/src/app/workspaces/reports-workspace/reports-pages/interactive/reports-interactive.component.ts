@@ -422,6 +422,7 @@ export class ReportsInteractiveComponent {
   @HostListener('document:click')
   protected closeMenus(): void {
     this.openFilter = null;
+    this.openTextKey = null;
   }
 
   @HostListener('document:keydown.escape')
