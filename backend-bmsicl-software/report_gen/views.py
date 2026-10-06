@@ -3989,31 +3989,65 @@ def tender_agency_picker(request):
         }
     )
 
-
 @login_required
 @require_GET
 def record_audit_list(request):
     from authentication.access import is_state_level
-
+    from django.core.paginator import Paginator, EmptyPage
     from .audit import RecordAudit, serialize_audit
 
     if not is_state_level(request.user):
         return JsonResponse({"error": "Admin access required"}, status=403)
+
     qs = RecordAudit.objects.select_related("actor", "restored_by")
+
     table = (request.GET.get("table") or "").strip()
     if table:
         qs = qs.filter(table_name=table)
+
     record_id = parse_int(request.GET.get("record_id"))
     if record_id:
         qs = qs.filter(record_id=record_id)
+
     action = (request.GET.get("action") or "").strip()
     if action:
         qs = qs.filter(action=action)
+
+    # Pagination
+    page = parse_int(request.GET.get("page")) or 1
     limit = parse_int(request.GET.get("limit")) or 50
     limit = min(max(limit, 1), 200)
-    items = [serialize_audit(row) for row in qs[:limit]]
-    return JsonResponse({"items": items, "count": qs.count()})
 
+    # Optional: newest records first
+    qs = qs.order_by("-id")
+
+    paginator = Paginator(qs, limit)
+
+    try:
+        page_obj = paginator.page(page)
+    except EmptyPage:
+        return JsonResponse({
+            "items": [],
+            "count": paginator.count,
+            "page": page,
+            "limit": limit,
+            "total_pages": paginator.num_pages,
+        })
+
+    items = [
+        serialize_audit(row)
+        for row in page_obj.object_list
+    ]
+
+    return JsonResponse({
+        "items": items,
+        "count": paginator.count,
+        "page": page_obj.number,
+        "limit": limit,
+        "total_pages": paginator.num_pages,
+        "has_next": page_obj.has_next(),
+        "has_previous": page_obj.has_previous(),
+    })
 
 @login_required
 @csrf_exempt

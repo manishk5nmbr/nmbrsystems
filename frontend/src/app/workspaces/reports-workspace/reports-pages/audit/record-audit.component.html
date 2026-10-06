@@ -5,10 +5,10 @@
       <p>Review changes made to records.</p>
     </div>
 
-    <span class="result-count">{{ count }} records</span>
+    <span class="result-count">Records : {{ count() }} </span>
   </header>
 
-  <form class="filters" (ngSubmit)="load()">
+  <form class="filters" (ngSubmit)="applyFilters()">
     <label>
       <span>Table</span>
       <input
@@ -48,39 +48,77 @@
       </select>
     </label>
 
-    <div class="filter-actions">
-      <button type="submit" [disabled]="loading">
-        {{ loading ? 'Loading…' : 'Apply filters' }}
+    <span class="filter-actions"> 
+      <button type="submit">
+        {{ loading() ? 'Loading…' : 'Apply filters' }}
       </button>
       <button type="button" class="secondary" (click)="clearFilters()">
         Clear
       </button>
-    </div>
+    </span>
   </form>
 
-  <p class="error" *ngIf="error">{{ error }}</p>
+  @if(errorMessage()){
+    <p class="error">{{ errorMessage() }}</p>
+  }
 
-  <div class="loading" *ngIf="loading">Loading audit records…</div>
+  @if(loading()) {
+    <div class="loading">
+        <app-spinner />
+        Loading audit records…
+    </div>
+  }
 
-  <div class="table-wrapper" *ngIf="!loading && items.length">
-    <table>
-      <thead>
-        <tr>
-          <th *ngFor="let column of columns">{{ column }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr *ngFor="let item of items">
-          <td *ngFor="let column of columns">
-            {{ formatValue(item[column]) }}
-          </td>
-        </tr>
-        
-      </tbody>
-    </table>
-  </div>
+  @if(!loading() && items().length > 0) {
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            @for(column of columns(); track column){
+              <th>{{ formatColumn(column) }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for(item of items(); track item.id) {
+          <tr>
+            @for(column of columns(); track column) {
+              <td>
+                {{ formatValue(item[column]) }}
+              </td>
+            }
+          </tr>
+        }
+          
+        </tbody>
+      </table>
+    </div>
 
-  <p class="empty-state" *ngIf="!loading && !error && !items.length">
-    No audit records found.
-  </p>
+    <!-- pagination -->
+    <div class="pagination">
+      <button
+        type="button"
+        [disabled]="currentPage() === 1 || loading()"
+        (click)="previousPage()">
+        Previous
+      </button>
+
+      <span>
+        Page {{ currentPage() }} of {{ totalPages }}
+      </span>
+
+      <button
+        type="button"
+        [disabled]="currentPage() === totalPages || loading()"
+        (click)="nextPage()">
+        Next
+      </button>
+    </div>
+  }
+
+  @if(!loading() && !errorMessage() && items().length === 0) {
+    <p class="empty-state">
+      No audit records found.
+    </p>
+  }
 </section>

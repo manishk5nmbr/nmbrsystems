@@ -199,7 +199,7 @@ export const REPORTS_ROUTES: Routes = [
     canActivate: [adminGuard],
   },
   {
-    path: 'auditlog',
+    path: 'activity-log',
     component: RecordAuditComponent,
   },
   { path: 'generate', redirectTo: 'generate/R1', pathMatch: 'full' },

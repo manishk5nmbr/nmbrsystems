@@ -2,6 +2,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
+import { tap } from 'rxjs/operators';
 import { API_ORIGIN } from '../../../shared/api-origin';
 
 export interface RecordAudit {
@@ -19,10 +20,26 @@ export interface RecordAuditResponse {
 }
 
 export interface RecordAuditFilters {
-  table?: string;
-  record_id?: number;
-  action?: string;
-  limit?: number;
+  table?: string | undefined;
+  record_id?: number | undefined;
+  action?: string | undefined;
+  limit?: number | undefined;
+  page?: number | undefined;
+}
+
+export interface RecordAudit {
+  id: number;
+  table_name: string;
+  model_label: string;
+  record_id: number;
+  action: string;
+  snapshot: any;
+  actor_id: number | null;
+  actor_name: string;
+  created_on: string;
+  restored_on: string | null;
+  restored_by_id: number | null;
+  restored_by_name: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -47,16 +64,21 @@ export class ReportAuditService {
       params = params.set('limit', filters.limit);
     }
 
+    if (filters.page) {
+      params = params.set('page', filters.page);
+    }
+
     return this.http.get<RecordAuditResponse>(
-      '${apiUrl}',
-      { params }
+      this.apiUrl,
+      { params,withCredentials: true },
     );
   }
 
   restoreAudit(auditId: number): Observable<RestoreAuditResponse> {
     return this.http.post<RestoreAuditResponse>(
-      `${this.apiUrl}/${auditId}/restore/`,
-      {}
+      `${this.apiUrl}${auditId}/restore/`,
+      {},
+      { withCredentials: true },
     );
   }
 }

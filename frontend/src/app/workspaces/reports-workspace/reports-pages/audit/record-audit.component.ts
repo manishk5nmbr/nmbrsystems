@@ -1,6 +1,7 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Spinner } from '../../../../shared/components/spinner/spinner';
 import {
   RecordAudit,
   RecordAuditFilters,
@@ -11,11 +12,7 @@ import {
 
 @Component({
   selector: 'app-record-audit',
-  standalone: true,
-  imports: [
-    CommonModule,
-    FormsModule
-  ],
+  imports: [CommonModule, FormsModule, Spinner],
   templateUrl: './record-audit.component.html',
   styleUrls: ['./record-audit.component.scss']
 })
@@ -28,11 +25,12 @@ export class RecordAuditComponent implements OnInit {
     limit: 50,
   };
 
-  items: RecordAudit[] = [];
-  columns: string[] = [];
-  count = 0;
-  loading = false;
-  error = '';
+  items = signal<RecordAudit[]>([]);
+  columns = signal<string[]>([]);
+  count = signal(0);
+  loading = signal(false);
+  errorMessage = signal('');
+  currentPage = signal(1);
 
   constructor(private reportAuditService: ReportAuditService) {}
 
@@ -41,22 +39,32 @@ export class RecordAuditComponent implements OnInit {
   }
 
   load(): void {
-    this.loading = true;
-    this.error = '';
+    this.loading.set(true);
+    this.errorMessage.set('');
 
-    this.reportAuditService.list(this.filters).subscribe({
+    const requestFilters = {
+      ...this.filters,
+      page: this.currentPage()
+    };
+
+    this.reportAuditService.list(requestFilters).subscribe({
       next: (response: RecordAuditResponse) => {
-        this.items = response.items ?? [];
-        this.count = response.count ?? 0;
-        this.columns = this.items.length ? Object.keys(this.items[0]) : [];
-        this.loading = false;
+
+        const items = response.items ?? [];
+        this.items.set(items);
+        this.count.set(response.count ?? 0);
+        this.columns.set(items.length ? Object.keys(items[0]) : []);
+        this.loading.set(false);
       },
-      error: () => {
-        this.error = 'Could not load the audit records.';
-        this.items = [];
-        this.columns = [];
-        this.count = 0;
-        this.loading = false;
+      error: (error) => {
+        this.errorMessage.set(
+          error?.error?.message || 'Could not load the audit records.'
+        );
+        
+        this.items.set([]);
+        this.columns.set([]);
+        this.count.set(0);
+        this.loading.set(false);
       },
     });
   }
@@ -85,6 +93,36 @@ export class RecordAuditComponent implements OnInit {
     });
   }
 
+  formatValue(value: unknown): string {
+    if (value == null) {
+      return '';
+    }
+
+    return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  }
+
+  formatColumn(column: string): string {
+    return column.replace(/_/g, ' ').toUpperCase();
+  }
+
+  get totalPages(): number {
+    return Math.ceil(this.count() / (this.filters.limit ?? 50));
+  }
+
+  nextPage(): void {
+    if (this.currentPage() < this.totalPages) {
+      this.currentPage.update((page) => page + 1);
+      this.load();
+    }
+  }
+
+  previousPage(): void {
+    if (this.currentPage() > 1) {
+      this.currentPage.update((page) => page - 1);
+      this.load();
+    }
+  }
+
   clearFilters(): void {
     this.filters = {
       table: '',
@@ -92,14 +130,13 @@ export class RecordAuditComponent implements OnInit {
       action: '',
       limit: 50,
     };
+
+    this.currentPage.set(1);
     this.load();
   }
 
-  formatValue(value: unknown): string {
-    if (value == null) {
-      return '';
-    }
-
-    return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  applyFilters(): void {
+    this.currentPage.set(1);
+    this.load();
   }
 }

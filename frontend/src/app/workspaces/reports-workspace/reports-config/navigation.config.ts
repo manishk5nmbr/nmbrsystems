@@ -69,8 +69,8 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
     ],
   },
   {
-    label: 'Audit log',
-    route: '/reports/auditlog',
+    label: 'Activity log',
+    route: '/reports/activity-log',
     icon: 'audit',
     group: 'Audit',
     module: 'audit',
