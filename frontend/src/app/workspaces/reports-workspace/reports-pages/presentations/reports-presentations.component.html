@@ -900,31 +900,103 @@
                     <div class="kpi-pickers">
                       <div>
                         <h4>Left fields</h4>
+                        @if (slide.layout === 'kpi_photo') {
+                          <p class="slide-card__note">
+                            Check indicators to include them. Selected indicators are numbered in PPT
+                            order; drag them or use the arrow buttons to rearrange them.
+                          </p>
+                        }
                         <div class="picker-grid">
-                          @for (field of kpiFields(); track field.key) {
-                            <label class="check-card">
+                          @for (field of orderedKpiFields(slide, 'kpi_left'); track field.key) {
+                            <div
+                              class="check-card kpi-indicator"
+                              [class.kpi-indicator--selected]="isKpiSelected(slide, 'kpi_left', field.key)"
+                              [attr.draggable]="isKpiSelected(slide, 'kpi_left', field.key)"
+                              (dragstart)="onKpiDragStart(slide, 'kpi_left', field.key, $event)"
+                              (dragover)="onKpiDragOver(slide, 'kpi_left', field.key, $event)"
+                              (drop)="onKpiDrop(slide, 'kpi_left', field.key, $event)"
+                              (dragend)="onKpiDragEnd()"
+                            >
+                              <label>
                               <input
                                 type="checkbox"
                                 [checked]="isKpiSelected(slide, 'kpi_left', field.key)"
                                 (change)="toggleKpi(slide, 'kpi_left', field.key)"
                               />
                               <span>{{ field.label }}</span>
-                            </label>
+                              </label>
+                              @if (kpiPosition(slide, 'kpi_left', field.key); as position) {
+                                <span class="kpi-indicator__order" [attr.aria-label]="'PPT position ' + position">
+                                  {{ position }}
+                                </span>
+                                <span class="kpi-indicator__actions">
+                                  <button
+                                    type="button"
+                                    [disabled]="position === 1"
+                                    [attr.aria-label]="'Move ' + field.label + ' up'"
+                                    (click)="moveKpi(slide, 'kpi_left', field.key, -1)"
+                                  >
+                                    ↑
+                                  </button>
+                                  <button
+                                    type="button"
+                                    [disabled]="position === (slide.kpi_left || []).length"
+                                    [attr.aria-label]="'Move ' + field.label + ' down'"
+                                    (click)="moveKpi(slide, 'kpi_left', field.key, 1)"
+                                  >
+                                    ↓
+                                  </button>
+                                </span>
+                              }
+                            </div>
                           }
                         </div>
                       </div>
                       <div>
                         <h4>Right fields</h4>
                         <div class="picker-grid">
-                          @for (field of kpiFields(); track field.key) {
-                            <label class="check-card">
+                          @for (field of orderedKpiFields(slide, 'kpi_right'); track field.key) {
+                            <div
+                              class="check-card kpi-indicator"
+                              [class.kpi-indicator--selected]="isKpiSelected(slide, 'kpi_right', field.key)"
+                              [attr.draggable]="isKpiSelected(slide, 'kpi_right', field.key)"
+                              (dragstart)="onKpiDragStart(slide, 'kpi_right', field.key, $event)"
+                              (dragover)="onKpiDragOver(slide, 'kpi_right', field.key, $event)"
+                              (drop)="onKpiDrop(slide, 'kpi_right', field.key, $event)"
+                              (dragend)="onKpiDragEnd()"
+                            >
+                              <label>
                               <input
                                 type="checkbox"
                                 [checked]="isKpiSelected(slide, 'kpi_right', field.key)"
                                 (change)="toggleKpi(slide, 'kpi_right', field.key)"
                               />
                               <span>{{ field.label }}</span>
-                            </label>
+                              </label>
+                              @if (kpiPosition(slide, 'kpi_right', field.key); as position) {
+                                <span class="kpi-indicator__order" [attr.aria-label]="'PPT position ' + position">
+                                  {{ position }}
+                                </span>
+                                <span class="kpi-indicator__actions">
+                                  <button
+                                    type="button"
+                                    [disabled]="position === 1"
+                                    [attr.aria-label]="'Move ' + field.label + ' up'"
+                                    (click)="moveKpi(slide, 'kpi_right', field.key, -1)"
+                                  >
+                                    ↑
+                                  </button>
+                                  <button
+                                    type="button"
+                                    [disabled]="position === (slide.kpi_right || []).length"
+                                    [attr.aria-label]="'Move ' + field.label + ' down'"
+                                    (click)="moveKpi(slide, 'kpi_right', field.key, 1)"
+                                  >
+                                    ↓
+                                  </button>
+                                </span>
+                              }
+                            </div>
                           }
                         </div>
                       </div>

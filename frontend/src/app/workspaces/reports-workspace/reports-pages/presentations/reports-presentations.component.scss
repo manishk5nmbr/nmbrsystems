@@ -402,6 +402,61 @@
   }
 }
 
+.kpi-indicator {
+  align-items: center;
+
+  label {
+    display: flex;
+    flex: 1 1 8rem;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+    cursor: pointer;
+  }
+
+  &--selected {
+    border-color: var(--gpms-primary);
+    cursor: grab;
+  }
+}
+
+.kpi-indicator__order {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 1.35rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 999px;
+  background: var(--gpms-primary);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.kpi-indicator__actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 0.15rem;
+
+  button {
+    width: 1.45rem;
+    height: 1.45rem;
+    padding: 0;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: 4px;
+    background: #fff;
+    color: var(--gpms-text);
+    cursor: pointer;
+    font: inherit;
+    line-height: 1;
+
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.4;
+    }
+  }
+}
+
 .photo-composer {
   display: flex;
   flex-direction: column;

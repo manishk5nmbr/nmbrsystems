@@ -1076,3 +1076,33 @@
   gap: 0.65rem;
   margin-left: auto;
 }
+
+.summary-toggle {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--gpms-border-strong, var(--gpms-border));
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--gpms-surface, #fff);
+}
+
+.summary-toggle__btn {
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--gpms-text-muted);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &--active {
+    background: var(--gpms-primary);
+    color: #fff;
+  }
+
+  &:not(:last-child) {
+    border-right: 1px solid var(--gpms-border-strong, var(--gpms-border));
+  }
+}

@@ -182,6 +182,7 @@ export class ReportsInteractiveComponent {
   protected readonly setupLoading = signal(false);
   protected readonly setup = signal<InteractiveSetup | null>(null);
   protected readonly splitByDistrict = signal(false);
+  protected readonly includeDistrictSummary = signal(false);
   protected readonly exportDistricts = signal<string[]>([]);
   protected readonly filterOps = signal<[string, string][]>([]);
   protected readonly textOps = signal<[string, string][]>(DEFAULT_TEXT_OPS);
@@ -1042,6 +1043,10 @@ export class ReportsInteractiveComponent {
     return this.sheetBy() === 'block' || this.sheetBy() === 'constituency';
   }
 
+  protected setIncludeDistrictSummary(value: boolean): void {
+    this.includeDistrictSummary.set(value);
+  }
+
   private queryPayload(sheet = this.sheet()) {
     const sortKey = this.sort();
     return {
@@ -1053,6 +1058,7 @@ export class ReportsInteractiveComponent {
       setup_filters: this.buildSetupFilters(),
       sort: sortKey || STATUS_PRIORITY_SORT_KEY,
       dir: sortKey && sortKey !== STATUS_PRIORITY_SORT_KEY ? this.dir() : 'asc',
+      include_district_summary: this.includeDistrictSummary(),
     };
   }
 

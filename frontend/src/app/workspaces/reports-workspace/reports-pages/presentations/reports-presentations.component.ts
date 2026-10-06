@@ -126,6 +126,9 @@ export class ReportsPresentationsComponent {
     slides: [],
   };
   protected expandedSlideId: string | null = null;
+  private kpiDrag:
+    | { slideId: string; side: 'kpi_left' | 'kpi_right'; index: number }
+    | null = null;
 
   protected readonly step = signal(1);
   protected readonly zoomed = signal(false);
@@ -858,6 +861,105 @@ export class ReportsPresentationsComponent {
     slide[side] = current.includes(key)
       ? current.filter((item) => item !== key)
       : [...current, key];
+  }
+
+  /**
+   * Selected indicators are shown first, in the exact order used by the PPT.
+   * Unselected indicators remain available below them for quick inclusion.
+   */
+  protected orderedKpiFields(
+    slide: PresentationSlideSpec,
+    side: 'kpi_left' | 'kpi_right',
+  ): { key: string; label: string; kind: string }[] {
+    const fields = this.kpiFields();
+    const lookup = new Map(fields.map((field) => [field.key, field]));
+    const selected = (slide[side] || [])
+      .map((key) => lookup.get(key))
+      .filter((field): field is { key: string; label: string; kind: string } => !!field);
+    const selectedKeys = new Set(selected.map((field) => field.key));
+    return [...selected, ...fields.filter((field) => !selectedKeys.has(field.key))];
+  }
+
+  protected kpiPosition(
+    slide: PresentationSlideSpec,
+    side: 'kpi_left' | 'kpi_right',
+    key: string,
+  ): number | null {
+    const index = (slide[side] || []).indexOf(key);
+    return index < 0 ? null : index + 1;
+  }
+
+  protected moveKpi(
+    slide: PresentationSlideSpec,
+    side: 'kpi_left' | 'kpi_right',
+    key: string,
+    delta: number,
+  ): void {
+    const fields = [...(slide[side] || [])];
+    const index = fields.indexOf(key);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= fields.length) {
+      return;
+    }
+    [fields[index], fields[target]] = [fields[target], fields[index]];
+    slide[side] = fields;
+  }
+
+  protected onKpiDragStart(
+    slide: PresentationSlideSpec,
+    side: 'kpi_left' | 'kpi_right',
+    key: string,
+    event: DragEvent,
+  ): void {
+    const index = (slide[side] || []).indexOf(key);
+    if (index < 0) {
+      event.preventDefault();
+      return;
+    }
+    this.kpiDrag = { slideId: slide.id, side, index };
+    event.dataTransfer?.setData('text/plain', key);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+    }
+  }
+
+  protected onKpiDragOver(
+    slide: PresentationSlideSpec,
+    side: 'kpi_left' | 'kpi_right',
+    key: string,
+    event: DragEvent,
+  ): void {
+    const target = (slide[side] || []).indexOf(key);
+    if (!this.kpiDrag || this.kpiDrag.slideId !== slide.id || this.kpiDrag.side !== side || target < 0) {
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'move';
+    }
+  }
+
+  protected onKpiDrop(
+    slide: PresentationSlideSpec,
+    side: 'kpi_left' | 'kpi_right',
+    key: string,
+    event: DragEvent,
+  ): void {
+    event.preventDefault();
+    const dragged = this.kpiDrag;
+    this.kpiDrag = null;
+    const target = (slide[side] || []).indexOf(key);
+    if (!dragged || dragged.slideId !== slide.id || dragged.side !== side || target < 0 || dragged.index === target) {
+      return;
+    }
+    const fields = [...(slide[side] || [])];
+    const [moved] = fields.splice(dragged.index, 1);
+    fields.splice(target, 0, moved);
+    slide[side] = fields;
+  }
+
+  protected onKpiDragEnd(): void {
+    this.kpiDrag = null;
   }
 
   protected moveSlide(index: number, delta: number): void {

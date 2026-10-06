@@ -61,9 +61,45 @@
       As-on date
       <input type="date" name="asOn" [(ngModel)]="asOnDate" (ngModelChange)="onAsOnChange()" />
     </label>
-    <app-btn (click)="download()" [loading]="busy()">
-      {{ busy() ? 'Preparing Excel…' : 'Download all Excel' }}
-    </app-btn>
+    <div
+      class="download-menu"
+      [class.download-menu--open]="downloadMenuOpen()"
+      [attr.aria-expanded]="downloadMenuOpen()"
+    >
+      <app-btn (click)="toggleDownloadMenu($event)" [loading]="busy()">
+        {{ busy() ? 'Preparing Excel…' : 'Download ▾' }}
+      </app-btn>
+      @if (downloadMenuOpen()) {
+        <div class="download-menu__dropdown" role="menu" (click)="$event.stopPropagation()">
+          <button type="button" role="menuitem" (click)="downloadFromMenu('all')">
+            Download All Excel
+          </button>
+          <button type="button" role="menuitem" (click)="downloadFromMenu('PROJECTS')">
+            Project Summary
+          </button>
+          <button type="button" role="menuitem" (click)="downloadFromMenu('SCHEMES')">
+            Scheme Summary
+          </button>
+          <button type="button" role="menuitem" (click)="downloadFromMenu('TYPE_SCHEME')">
+            Facility Type > Scheme
+          </button>
+          <button type="button" role="menuitem" (click)="downloadFromMenu('SCHEME_TYPE')">
+            Scheme > Facility Type
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            (click)="downloadFromMenu('district')"
+            [disabled]="!selectedDistrictSheet()"
+          >
+            District Summary
+          </button>
+          <button type="button" role="menuitem" (click)="downloadFromMenu('DISTRICTS')">
+            All District Summary
+          </button>
+        </div>
+      }
+    </div>
   </div>
 </section>
 
@@ -81,6 +117,26 @@
       <span class="pill">{{ activeSheet()?.sanctioned || 0 }} sanctioned</span>
       <span class="pill pill--accent">{{ activeSheet()?.completed || 0 }} completed</span>
       <span class="pill">{{ rows().length }} rows</span>
+      @if (isNestedSheet()) {
+        <div class="leaf-toggle" role="group" aria-label="Leaf rows">
+          <button
+            type="button"
+            class="leaf-toggle__btn"
+            [class.leaf-toggle__btn--active]="includeLeaf()"
+            (click)="setIncludeLeaf(true)"
+          >
+            With leaf
+          </button>
+          <button
+            type="button"
+            class="leaf-toggle__btn"
+            [class.leaf-toggle__btn--active]="!includeLeaf()"
+            (click)="setIncludeLeaf(false)"
+          >
+            Without leaf
+          </button>
+        </div>
+      }
       @if (filterCount()) {
         <span class="pill pill--accent">{{ filterCount() }} filter</span>
         <button type="button" class="ghost" (click)="clearAll()">Clear all</button>
@@ -106,7 +162,7 @@
         (click)="selectSheet(item.code)"
       >
         {{ item.name }}
-        <span class="chip__count">{{ item.sanctioned }}</span>
+        <span class="chip__count">{{ item.row_count }}</span>
       </button>
     }
   </div>
@@ -182,14 +238,14 @@
             <td class="sheet-empty" [attr.colspan]="displayColumns().length">
               {{
                 filterCount()
-                  ? 'No rows match this name filter.'
+                  ? 'No rows match this filter.'
                   : 'No projects to summarise. Import Project metadata first.'
               }}
             </td>
           </tr>
         } @else {
-          @for (row of rows(); track row.sheet_code + '-' + row.name + '-' + row.sl_no) {
-            <tr [class.is-total]="isTotal(row)">
+          @for (row of rows(); track rowTrack(row)) {
+            <tr [class.is-total]="isEmphasis(row)" [class.is-subtotal]="isSubtotal(row)">
               @for (col of displayColumns(); track col.key) {
                 <td
                   [class.wrap]="wrap(col.key)"
@@ -272,7 +328,7 @@
       }
     </button>
     <span class="status-bar__hint"
-      >Sort or filter by name · Download this report for the open tab</span
+      >Sort or filter label columns · Download this report for the open tab</span
     >
   </footer>
 </div>

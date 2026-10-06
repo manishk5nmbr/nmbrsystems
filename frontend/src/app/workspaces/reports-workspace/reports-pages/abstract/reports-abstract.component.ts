@@ -25,8 +25,12 @@ import { DistrictScopeService } from '../../reports-services/district-scope.serv
 
 const CODE = 'ABS';
 const NAME_KEY = 'name';
+const PROJECT_KEY = 'project';
+const SCHEME_KEY = 'scheme';
 const BLANK = '__blank__';
 const MULTI_SEP = '||';
+const NESTED_KINDS = new Set(['type_scheme', 'scheme_type']);
+const FILTER_KEYS = new Set([NAME_KEY, PROJECT_KEY, SCHEME_KEY]);
 const COUNT_KEYS = new Set([
   'approved',
   'complete',
@@ -39,7 +43,16 @@ const COUNT_KEYS = new Set([
   'other',
 ]);
 const MONEY_KEYS = new Set(['total_cost', 'unit_cost']);
-const WRAP_KEYS = new Set(['name', 'other_remark']);
+const WRAP_KEYS = new Set(['name', 'project', 'scheme', 'other_remark']);
+
+type DownloadAction =
+  | 'all'
+  | 'PROJECTS'
+  | 'SCHEMES'
+  | 'TYPE_SCHEME'
+  | 'SCHEME_TYPE'
+  | 'DISTRICTS'
+  | 'district';
 
 @Component({
   selector: 'app-reports-abstract',
@@ -71,15 +84,18 @@ export class ReportsAbstractComponent {
   protected readonly statusMap = signal<AbstractStatusMap[]>([]);
   protected readonly costColumns = signal<ReportColumn[]>([]);
   protected readonly countColumns = signal<ReportColumn[]>([]);
+  protected readonly nestedColumns = signal<ReportColumn[]>([]);
   protected readonly sheets = signal<ReportSheet[]>([]);
   protected readonly allRows = signal<ReportPreviewRow[]>([]);
   protected readonly sheet = signal('PROJECTS');
+  protected readonly includeLeaf = signal(true);
   protected readonly sort = signal('');
   protected readonly dir = signal<'asc' | 'desc'>('asc');
   protected readonly columnFilters = signal<Record<string, string>>({});
   protected openFilter: string | null = null;
   protected filterSearch = '';
   protected filterPos = { top: 0, left: 0 };
+  protected readonly downloadMenuOpen = signal(false);
 
   protected toggleZoom(): void {
     this.zoomed.update((isZoomed) => !isZoomed);
@@ -94,8 +110,21 @@ export class ReportsAbstractComponent {
   protected readonly activeSheet = computed(
     () => this.sheets().find((item) => item.code === this.sheet()) ?? this.sheets()[0] ?? null,
   );
+  protected readonly selectedDistrictSheet = computed(() => {
+    const current = this.activeSheet();
+    return current?.kind === 'district' ? current : null;
+  });
+  protected readonly isNestedSheet = computed(() =>
+    NESTED_KINDS.has(this.activeSheet()?.kind || ''),
+  );
   protected readonly hasCost = computed(() => this.activeSheet()?.has_cost !== false);
   protected readonly displayColumns = computed(() => {
+    if (this.isNestedSheet()) {
+      const nested = this.nestedColumns();
+      if (nested.length) {
+        return nested;
+      }
+    }
     const cols = this.hasCost() ? this.costColumns() : this.countColumns();
     if (cols.length) {
       return cols;
@@ -104,7 +133,11 @@ export class ReportsAbstractComponent {
   });
   protected readonly sourceRows = computed(() => {
     const code = this.activeSheet()?.code || this.sheet();
-    return this.allRows().filter((row) => row.sheet_code === code);
+    let rows = this.allRows().filter((row) => row.sheet_code === code);
+    if (this.isNestedSheet() && !this.includeLeaf()) {
+      rows = rows.filter((row) => !row['is_leaf']);
+    }
+    return rows;
   });
   protected readonly filterCount = computed(() => Object.keys(this.columnFilters()).length);
   protected readonly rows = computed(() => {
@@ -114,22 +147,28 @@ export class ReportsAbstractComponent {
     const source = this.sourceRows();
     const total = source.filter((row) => this.isTotal(row));
     let list = source.filter((row) => !this.isTotal(row));
-    const nameFilter = filters[NAME_KEY];
-    if (nameFilter) {
-      const allowed = nameFilter.split(MULTI_SEP);
+    for (const key of FILTER_KEYS) {
+      const raw = filters[key];
+      if (!raw) {
+        continue;
+      }
+      const allowed = raw.split(MULTI_SEP);
       list = list.filter((row) => {
-        const value = this.cell(row, NAME_KEY);
+        if (this.isSubtotal(row)) {
+          return false;
+        }
+        const value = this.cell(row, key);
         return allowed.includes(value === '' ? BLANK : value);
       });
     }
-    if (sortKey === NAME_KEY) {
+    if (FILTER_KEYS.has(sortKey)) {
       list = [...list].sort((a, b) => {
-        const cmp = compareMixedText(this.cell(a, NAME_KEY), this.cell(b, NAME_KEY));
+        const cmp = compareMixedText(this.cell(a, sortKey), this.cell(b, sortKey));
         return dir === 'desc' ? -cmp : cmp;
       });
     }
     const numbered = list.map((row, index) => ({ ...row, sl_no: index + 1 }) as ReportPreviewRow);
-    return nameFilter ? numbered : [...numbered, ...total];
+    return this.filterCount() ? numbered : [...numbered, ...total];
   });
 
   protected onAsOnChange(): void {
@@ -144,22 +183,63 @@ export class ReportsAbstractComponent {
     this.clearAll();
   }
 
+  protected setIncludeLeaf(value: boolean): void {
+    this.includeLeaf.set(value);
+  }
+
   @HostListener('document:click')
   protected closeMenus(): void {
     this.openFilter = null;
+    this.downloadMenuOpen.set(false);
   }
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     this.openFilter = null;
+    this.downloadMenuOpen.set(false);
+  }
+
+  protected toggleDownloadMenu(event: Event): void {
+    event.stopPropagation();
+    if (this.busy()) {
+      return;
+    }
+    this.openFilter = null;
+    this.downloadMenuOpen.update((open) => !open);
   }
 
   protected canFilter(key: string): boolean {
-    return key === NAME_KEY;
+    return FILTER_KEYS.has(key);
   }
 
   protected isTotal(row: ReportPreviewRow): boolean {
-    return Boolean(row['is_total']) || row.name === 'Total';
+    return (
+      Boolean(row['is_total']) ||
+      row.name === 'Total' ||
+      row[PROJECT_KEY] === 'Total' ||
+      row[SCHEME_KEY] === 'Total'
+    );
+  }
+
+  protected isSubtotal(row: ReportPreviewRow): boolean {
+    return Boolean(row['is_subtotal']);
+  }
+
+  protected isEmphasis(row: ReportPreviewRow): boolean {
+    return this.isTotal(row) || this.isSubtotal(row);
+  }
+
+  protected rowTrack(row: ReportPreviewRow): string {
+    return [
+      row.sheet_code,
+      row[PROJECT_KEY] ?? '',
+      row[SCHEME_KEY] ?? '',
+      row.name ?? '',
+      row['is_leaf'] ?? 0,
+      row['is_subtotal'] ?? 0,
+      row['is_total'] ?? 0,
+      row.sl_no,
+    ].join('|');
   }
 
   protected wrap(key: string): boolean {
@@ -167,7 +247,7 @@ export class ReportsAbstractComponent {
   }
 
   protected center(key: string): boolean {
-    return key !== 'name' && key !== 'other_remark';
+    return !WRAP_KEYS.has(key);
   }
 
   protected cell(row: ReportPreviewRow, key: string): string {
@@ -199,7 +279,7 @@ export class ReportsAbstractComponent {
     const seen = new Set<string>();
     const values: string[] = [];
     for (const row of this.sourceRows()) {
-      if (this.isTotal(row)) {
+      if (this.isTotal(row) || this.isSubtotal(row)) {
         continue;
       }
       const value = this.cell(row, key);
@@ -242,6 +322,7 @@ export class ReportsAbstractComponent {
   protected toggleFilter(key: string, event: Event): void {
     event.stopPropagation();
     this.filterSearch = '';
+    this.downloadMenuOpen.set(false);
     if (this.openFilter === key) {
       this.openFilter = null;
       return;
@@ -274,7 +355,7 @@ export class ReportsAbstractComponent {
   }
 
   protected sortBy(key: string, dir: 'asc' | 'desc'): void {
-    if (key !== NAME_KEY) {
+    if (!FILTER_KEYS.has(key)) {
       return;
     }
     this.sort.set(key);
@@ -338,6 +419,7 @@ export class ReportsAbstractComponent {
         as_on_date: this.asOnDate,
         sheet: current.code,
         filters: this.columnFilters(),
+        include_leaf: this.isNestedSheet() ? this.includeLeaf() : true,
       })
       .subscribe({
         next: (blob) => {
@@ -352,6 +434,30 @@ export class ReportsAbstractComponent {
           this.error.set(err?.error?.error || 'Could not download this report.');
         },
       });
+  }
+
+  protected downloadFromMenu(action: DownloadAction): void {
+    this.downloadMenuOpen.set(false);
+    if (action === 'all') {
+      this.download();
+      return;
+    }
+    if (action === 'district') {
+      const district = this.selectedDistrictSheet();
+      if (!district?.code) {
+        return;
+      }
+      this.downloadBySheet(district.code, district.name || 'District Summary');
+      return;
+    }
+    const labels: Record<Exclude<DownloadAction, 'all' | 'district'>, string> = {
+      PROJECTS: 'Project Summary',
+      SCHEMES: 'Scheme Summary',
+      TYPE_SCHEME: 'Facility Type > Scheme',
+      SCHEME_TYPE: 'Scheme > Facility Type',
+      DISTRICTS: 'All District Summary',
+    };
+    this.downloadBySheet(action, labels[action]);
   }
 
   protected download(): void {
@@ -380,6 +486,32 @@ export class ReportsAbstractComponent {
     });
   }
 
+  private downloadBySheet(code: string, label: string): void {
+    if (this.busy() || !code) {
+      return;
+    }
+    this.busy.set(true);
+    this.error.set('');
+    const nested = code === 'TYPE_SCHEME' || code === 'SCHEME_TYPE';
+    this.api
+      .exportFilteredPreview(CODE, {
+        as_on_date: this.asOnDate,
+        sheet: code,
+        filters: {},
+        include_leaf: nested ? this.includeLeaf() : true,
+      })
+      .subscribe({
+        next: (blob) => {
+          this.api.saveBlob(blob, excelFilename(`Abstract Summary - ${label}`, this.asOnDate));
+          this.busy.set(false);
+        },
+        error: (err) => {
+          this.busy.set(false);
+          this.error.set(err?.error?.error || 'Could not download this report.');
+        },
+      });
+  }
+
   private load(): void {
     this.loading.set(true);
     this.error.set('');
@@ -395,6 +527,7 @@ export class ReportsAbstractComponent {
         this.statusMap.set(res.status_map || []);
         this.costColumns.set(res.columns || []);
         this.countColumns.set(res.count_columns || []);
+        this.nestedColumns.set(res.nested_columns || []);
         this.sheets.set(res.sheets || []);
         this.allRows.set(res.rows || []);
         const current = this.sheet();
