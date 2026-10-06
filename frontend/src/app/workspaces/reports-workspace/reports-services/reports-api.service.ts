@@ -351,6 +351,7 @@ export interface ReportPreview {
   sheet_by_label?: string;
   columns: ReportColumn[];
   count_columns?: ReportColumn[];
+  nested_columns?: ReportColumn[];
   legend?: AbstractLegendItem[];
   status_map?: AbstractStatusMap[];
   grouping?: string;
@@ -460,6 +461,7 @@ export interface InteractiveQuery {
   setup_filters?: SetupFilters;
   sort?: string;
   dir?: string;
+  include_district_summary?: boolean;
 }
 
 export interface InteractivePresetPayload {
@@ -641,7 +643,7 @@ export interface PresentationSettings {
   include_thank_you?: boolean;
   include_summary?: boolean;
   include_project_kpi?: boolean;
-  rows_per_table_slide?: number;
+  rows_limit?: number;
   max_slides?: number;
   glance_columns?: string[];
   kpi_left?: string[];
@@ -1060,6 +1062,7 @@ export class ReportsApiService {
       filters?: Record<string, string>;
       sort?: string;
       dir?: string;
+      include_leaf?: boolean;
     },
   ) {
     return this.http.post(`${this.apiUrl}/preview/${code}/export/`, payload, {

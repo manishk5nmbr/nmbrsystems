@@ -2472,8 +2472,17 @@ def preview_export(request, code):
         from .abstract import export_abstract_preview
 
         try:
+            include_leaf = payload.get("include_leaf")
+            if include_leaf is None:
+                include_leaf = True
+            else:
+                include_leaf = parse_bool(include_leaf, True)
             return export_abstract_preview(
-                as_on, sheet, request, payload.get("filters")
+                as_on,
+                sheet,
+                request,
+                payload.get("filters"),
+                include_leaf=include_leaf,
             )
         except ValueError as exc:
             return JsonResponse({"error": str(exc)}, status=400)
@@ -2574,12 +2583,27 @@ def interactive_export(request):
         payload.get("sort") or "",
         payload.get("dir") or "asc",
     )
-    return interactive_export_response(
-        preview,
-        rows,
-        as_on,
-        current_sheet=sheet,
-    )
+    include_summary = payload.get("include_district_summary")
+    if include_summary is None:
+        include_summary = False
+    else:
+        include_summary = parse_bool(include_summary, False)
+    try:
+        return interactive_export_response(
+            preview,
+            rows,
+            as_on,
+            current_sheet=sheet,
+            include_district_summary=bool(include_summary),
+            request=request,
+        )
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except Exception:
+        return JsonResponse(
+            {"error": "Could not build the Interactive Excel download."},
+            status=500,
+        )
 
 
 def _serialize_preset_row(row):

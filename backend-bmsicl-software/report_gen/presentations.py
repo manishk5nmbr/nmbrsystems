@@ -25,7 +25,7 @@ from .parser import parse_date, parse_number
 
 MAX_FLAGSHIP_PROJECTS = 80
 MAX_TABLE_ROWS = 15
-MIN_TABLE_ROWS = 4
+MIN_TABLE_ROWS = 7
 MAX_SLIDES = 60
 MAX_LOGO_BYTES = 800_000
 MAX_PHOTOS_PER_SLIDE = 6
@@ -193,18 +193,46 @@ CONTENT_SOURCES = [
 GLANCE_COLUMNS = [
     ("sl_no", "Sl. No."),
     ("district", "District"),
+    ("constituency", "Vidhan Sabha"),
+    ("subdivision", "Sub Division"),
+    ("block", "Block"),
+    ("panchayat", "Panchayat"),
+    ("ward_no", "Ward"),
+    ("location", "Location"),
     ("project_name", "Name of Project"),
     ("agency", "Agency"),
     ("work_order_date", "Work Order"),
+    ("duration_tentative", "Duration In Month"),
     ("completion_date", "WO Completion"),
     ("expected_completion", "Expected Completion"),
-    ("aa_amount", "A.A. (Cr)"),
-    ("agreement_amount", "Agreement (Cr)"),
+    ("actual_completion_date", "Actual Completion"),
+    ("aa_amount", "A.A. Amount"),
+    ("agreement_amount", "Agreement Amount"),
     ("physical_pct", "Physical %"),
-    ("expenditure", "Financial (Cr)"),
+    ("financial_pct", "Financial %"),
+    ("expenditure", "Expenditure"),
     ("status_label", "Status"),
     ("fund", "Source of Fund"),
     ("facility_type", "Facility type"),
+    ("project_group_name", "Project Group"),
+    ("major_project_class", "Major project class"),
+    ("revised_aa_amount", "Revised A.A."),
+    ("nit_publish_date", "NIT Date"),
+    ("tec_completed", "TEC Date"),
+    ("financial_complete", "Financial Date"),
+    ("agency", "Name of Agency"),
+    ("loa_issued", "LoA Issued"),
+    ("loa_issued_note", "LoA Note"),
+    ("agreement_amount", "Agreement Amount"),
+    ("revised_amount", "Revised Amount"),
+    ("start_date", "Start Date"),
+    ("bill_submitted_date", "Bill Date"),
+    ("expenditure", "Financial Payment"),
+    ("status_label", "Status"),
+    ("remarks", "Remarks"),
+    ("land_issue_details", "Land Issues"),
+    ("previous_physical_pct", "Previous Physical %"),
+    ("previous_financial_pct", "Previous Financial %"),
 ]
 DEFAULT_GLANCE_KEYS = [
     "sl_no",
@@ -218,20 +246,42 @@ DEFAULT_GLANCE_KEYS = [
     "expenditure",
 ]
 KPI_FIELDS = [
-    ("physical_pct", "Physical Progress (%)", "pct"),
-    ("financial_pct", "Financial Progress (%)", "pct"),
-    ("expenditure", "Financial Payment (Cr)", "amount"),
-    ("expected_completion", "Expected Completion", "date"),
-    ("status_label", "Status", "text"),
-    ("remarks", "Remarks", "text"),
+    ("district","District","text"),
+    ("constituency", "Vidhan Sabha","text"),
+    ("subdivision", "Sub Division","text"),
+    ("block", "Block","text"),
+    ("panchayat", "Panchayat","text"),
+    ("ward_no", "Ward", "text"),
+    ("location", "Location","text"),
     ("facility_type", "Facility type", "text"),
-    ("agency", "Name of Agency", "text"),
+    ("project_group_name", "Project Group","text"),
+    ("major_project_class", "Major project class","text"),
+    ("fund", "Source of Fund", "text"),
     ("aa_amount", "Administrative Approval (Cr)", "amount"),
     ("revised_aa_amount", "Revised A.A. (Cr)", "amount"),
+    ("nit_publish_date", "NIT Publish Date", "date"),
+    ("tec_completed", "TEC Completed", "date"),
+    ("financial_complete", "Financial Complete", "date"),
+    ("agency", "Name of Agency", "text"),
+    ("loa_issued", "LoA Issued", "text"),
+    ("loa_issued_note", "LoA Issued","text"),
     ("agreement_amount", "Agreement Amount (Cr)", "amount"),
+    ("revised_amount", "Revised Amount (In Cr.)", "amount"),
     ("work_order_date", "Work Order Date", "date"),
+    ("duration_tentative", "Duration In Month", "amount"),
     ("completion_date", "Date of Completion (WO)", "date"),
-    ("fund", "Source of Fund", "text"),
+    ("start_date", "Date of Start", "date"),
+    ("expected_completion", "Expected date of Completion", "date"),
+    ("actual_completion_date", "Actual Date of Completion", "date"),
+    ("physical_pct", "Physical Progress (%)", "pct"),
+    ("financial_pct", "Financial Progress (%)", "pct"),
+    ("bill_submitted_date", "Date of Bill Submitted", "date"),
+    ("expenditure", "Financial Payment (Cr)", "amount"),
+    ("status_label", "Status", "text"),
+    ("remarks", "Remarks", "text"),
+    ("land_issue_details", "Land Issue Details", "text"),
+    ("previous_physical_pct", "Previous Physical (%)", "amount"),
+    ("previous_financial_pct", "Previous Financial (%)", "amount"),
 ]
 DEFAULT_KPI_LEFT = [
     "physical_pct",
@@ -686,7 +736,7 @@ def _slide_spec(raw=None, **defaults):
         "layout": layout,
         "rows_limit": _clamp_int(
             data.get("rows_limit"),
-            defaults.get("rows_limit", 10),
+            defaults.get("rows_limit", MIN_TABLE_ROWS),
             MIN_TABLE_ROWS,
             MAX_TABLE_ROWS,
         ),
@@ -788,7 +838,7 @@ def _default_settings(template_key="custom_deck"):
         "include_thank_you": True,
         "include_summary": True,
         "include_project_kpi": template_key == "flagship_review",
-        "rows_per_table_slide": 8,
+        "rows_per_table_slide": MIN_TABLE_ROWS,
         "max_slides": 0,
         "glance_columns": list(DEFAULT_GLANCE_KEYS),
         "kpi_left": list(DEFAULT_KPI_LEFT),
@@ -814,7 +864,7 @@ def _migrate_legacy_settings(data, template_key):
                 layout="full_table",
                 title="Project — At a glance",
                 sources=[{"type": source}],
-                rows_limit=data.get("rows_per_table_slide", 8),
+                rows_limit=data.get("rows_per_table_slide", MIN_TABLE_ROWS),
                 id="summary",
             )
         )
@@ -1244,7 +1294,7 @@ def build_presentation_preview(
                     if project_id in project_ids:
                         photos_by_project[project_id] = photo
             for row in projects:
-                name = _cell(row, "project_name") or "Project"
+                name = _cell(row, "project_name") +", "+ _cell(row,"district") or "Project"
                 slides.append(
                     {
                         "type": "kpi",

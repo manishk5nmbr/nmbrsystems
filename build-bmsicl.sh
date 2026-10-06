@@ -9,10 +9,12 @@ set -eu
 DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 
 # Host env (or these defaults) override BMSICL/.env baked into the API image.
-DOMAIN="${DOMAIN:-https://52.140.112.148}"
-DOMAIN_SUFFIX="${DOMAIN_SUFFIX:-52.140.112.148}"
-ALLOWED_HOSTS="${ALLOWED_HOSTS:-52.140.112.148,localhost,127.0.0.1}"
-ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-https://52.140.112.148,http://52.140.112.148}"
+# DOMAIN is used in emailed links (login / reset-password), so it points at the public hostname.
+# The raw IP stays in ALLOWED_HOSTS/ORIGINS so https://52.140.112.148 keeps working.
+DOMAIN="${DOMAIN:-https://hioms.nmbrsystems.com}"
+DOMAIN_SUFFIX="${DOMAIN_SUFFIX:-hioms.nmbrsystems.com}"
+ALLOWED_HOSTS="${ALLOWED_HOSTS:-hioms.nmbrsystems.com,52.140.112.148,localhost,127.0.0.1}"
+ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-https://hioms.nmbrsystems.com,https://52.140.112.148,http://52.140.112.148}"
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-5432}"
 DB_NAME="${DB_NAME:-bmsicl}"

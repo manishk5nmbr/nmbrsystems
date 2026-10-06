@@ -36,8 +36,36 @@
         <input type="date" name="asOn" [(ngModel)]="asOnDate" (ngModelChange)="onAsOnChange()" />
       </label>
       @if (step() === 4) {
+        <div class="summary-toggle" role="group" aria-label="District summary sheets">
+          <button
+            type="button"
+            class="summary-toggle__btn"
+            [class.summary-toggle__btn--active]="includeDistrictSummary()"
+            (click)="setIncludeDistrictSummary(true)"
+          >
+            With summary
+          </button>
+          <button
+            type="button"
+            class="summary-toggle__btn"
+            [class.summary-toggle__btn--active]="!includeDistrictSummary()"
+            (click)="setIncludeDistrictSummary(false)"
+          >
+            Without summary
+          </button>
+        </div>
         <app-btn (click)="download(false)" [loading]="busy()">
-          {{ busy() ? 'Preparing file…' : splitByDistrict() ? 'Download ZIP' : 'Download Excel' }}
+          {{
+            busy()
+              ? 'Preparing file…'
+              : splitByDistrict()
+                ? includeDistrictSummary()
+                  ? 'Download ZIP (with summary)'
+                  : 'Download ZIP'
+                : includeDistrictSummary()
+                  ? 'Download Excel (with summary)'
+                  : 'Download Excel'
+          }}
         </app-btn>
       }
       <app-btn variant="secondary" (click)="openSave()" [disabled]="!selectedCount()">
@@ -631,6 +659,8 @@
         @if (splitByDistrict()) {
           · ZIP by district
         }
+        ·
+        {{ includeDistrictSummary() ? 'with district summary sheets' : 'without district summary' }}
       </p>
       <button type="button" class="ghost" (click)="changeSetup()">Change setup</button>
     </div>

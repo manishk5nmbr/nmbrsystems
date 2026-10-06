@@ -899,7 +899,133 @@ def build_interactive_preview(sheet_by, columns, as_on_date=None, setup_filters=
     }
 
 
-def interactive_workbook_bytes(preview, rows, current_sheet=""):
+def _district_summary_rows_by_name(rows, as_on_date=None, request=None):
+    """Abstract-style project-type rollups per district for the filtered project set."""
+    from collections import defaultdict
+
+    from .abstract import (_aa_cr, _grouped_rows, _type_sort_key, bucket_key,
+                           project_type_label, status_label)
+    from .master_grid import master_report_qs
+
+    project_ids = []
+    seen = set()
+    for row in rows or []:
+        pk = row.get("id")
+        if pk in (None, "") or pk in seen:
+            continue
+        try:
+            pk = int(pk)
+        except (TypeError, ValueError):
+            continue
+        seen.add(pk)
+        project_ids.append(pk)
+    if not project_ids:
+        return {}
+
+    by_district_type = defaultdict(lambda: defaultdict(list))
+    qs = master_report_qs(request, as_on_date=as_on_date).filter(pk__in=project_ids)
+    qs = qs.select_related("district", "facility_type", "scheme")
+    for project in qs:
+        district = (
+            project.district.name_en
+            if project.district_id and project.district
+            else BLANK_SHEET
+        )
+        status = project.status or ""
+        fact = {
+            "type": project_type_label(project),
+            "major_class": project.major_project_class or "",
+            "bucket": bucket_key(status),
+            "status_label": status_label(status),
+            "aa_cr": _aa_cr(project),
+        }
+        by_district_type[district][fact["type"]].append(fact)
+
+    summaries = {}
+    for district, by_type in by_district_type.items():
+        code = f"SUM:{district}"
+        title = f"Summary of {district}"
+        summaries[district] = _grouped_rows(by_type, code, title, _type_sort_key)
+    return summaries
+
+
+def _summary_rows_for_district(summaries, district):
+    if not summaries:
+        return []
+    if district in summaries:
+        return summaries[district]
+    needle = (district or "").strip().casefold()
+    for name, rows in summaries.items():
+        if (name or "").strip().casefold() == needle:
+            return rows
+    return []
+
+
+def _write_district_summary_sheet(workbook, used_titles, district, summary_rows, as_on_date):
+    from .abstract import (COST_COLUMNS, NAME_LABELS, _date_suffix,
+                           _write_summary_sheet)
+
+    if not summary_rows:
+        return False
+    # Use the Abstract cost columns as-is (do not apply ABS column-layout hiding),
+    # so interactive summary sheets cannot end up with zero columns.
+    _write_summary_sheet(
+        workbook,
+        used_titles,
+        f"{district} Summary",
+        f"Summary of {district}{_date_suffix(as_on_date)}",
+        list(COST_COLUMNS),
+        NAME_LABELS["PROJECTS"],
+        summary_rows,
+    )
+    return True
+
+
+def _write_detail_sheet(workbook, used_titles, meta, sheet_rows, headers, last_col):
+    title = _safe_sheet_title(meta.get("name") or BLANK_SHEET, used_titles)
+    ws = workbook.create_sheet(title)
+    ws.merge_cells(f"A1:{last_col}1")
+    heading = ws["A1"]
+    heading.value = meta.get("name") or title
+    heading.font = Font(bold=True, size=12, color="1F4E79")
+    heading.fill = TITLE_FILL
+    heading.alignment = CENTER_WRAP
+    for col in range(1, len(headers) + 1):
+        cell = ws.cell(1, col)
+        cell.fill = TITLE_FILL
+        cell.alignment = CENTER_WRAP
+    ws.row_dimensions[1].height = 24
+    for col, (_key, label) in enumerate(headers, 1):
+        cell = ws.cell(2, col, label)
+        _header_style(cell)
+        ws.column_dimensions[get_column_letter(col)].width = 18
+    ws.row_dimensions[2].height = 30
+    for index, row in enumerate(sheet_rows, 1):
+        excel_row = 2 + index
+        for col, (key, _label) in enumerate(headers, 1):
+            value = row.get(key, "")
+            if key == "sl_no":
+                value = index
+            if value is None:
+                value = ""
+            cell = ws.cell(excel_row, col, value)
+            _data_style(cell)
+        ws.row_dimensions[excel_row].height = 22
+    ws.freeze_panes = "A3"
+    ws.auto_filter.ref = f"A2:{last_col}{max(2, 2 + len(sheet_rows))}"
+    ws.sheet_view.showGridLines = False
+    return True
+
+
+def interactive_workbook_bytes(
+    preview,
+    rows,
+    current_sheet="",
+    include_district_summary=False,
+    as_on_date=None,
+    request=None,
+    force_district_summary="",
+):
     columns = [
         col
         for col in preview.get("columns") or []
@@ -931,44 +1057,79 @@ def interactive_workbook_bytes(preview, rows, current_sheet=""):
             }
         ]
 
+    sheet_by = preview.get("sheet_by") or ""
+    summaries = {}
+    if include_district_summary:
+        summaries = _district_summary_rows_by_name(rows, as_on_date, request)
+
     wrote = False
-    for meta in sheets:
-        sheet_rows = by_code.get(meta.get("code") or "all") or []
-        if not sheet_rows:
-            continue
-        title = _safe_sheet_title(meta.get("name") or BLANK_SHEET, used_titles)
-        ws = workbook.create_sheet(title)
-        wrote = True
-        ws.merge_cells(f"A1:{last_col}1")
-        heading = ws["A1"]
-        heading.value = meta.get("name") or title
-        heading.font = Font(bold=True, size=12, color="1F4E79")
-        heading.fill = TITLE_FILL
-        heading.alignment = CENTER_WRAP
-        for col in range(1, len(headers) + 1):
-            cell = ws.cell(1, col)
-            cell.fill = TITLE_FILL
-            cell.alignment = CENTER_WRAP
-        ws.row_dimensions[1].height = 24
-        for col, (_key, label) in enumerate(headers, 1):
-            cell = ws.cell(2, col, label)
-            _header_style(cell)
-            ws.column_dimensions[get_column_letter(col)].width = 18
-        ws.row_dimensions[2].height = 30
-        for index, row in enumerate(sheet_rows, 1):
-            excel_row = 2 + index
-            for col, (key, _label) in enumerate(headers, 1):
-                value = row.get(key, "")
-                if key == "sl_no":
-                    value = index
-                if value is None:
-                    value = ""
-                cell = ws.cell(excel_row, col, value)
-                _data_style(cell)
-            ws.row_dimensions[excel_row].height = 22
-        ws.freeze_panes = "A3"
-        ws.auto_filter.ref = f"A2:{last_col}{max(2, 2 + len(sheet_rows))}"
-        ws.sheet_view.showGridLines = False
+    # ZIP-per-district parts: one forced district summary, then that district's detail sheets.
+    if include_district_summary and force_district_summary:
+        wrote = (
+            _write_district_summary_sheet(
+                workbook,
+                used_titles,
+                force_district_summary,
+                _summary_rows_for_district(summaries, force_district_summary),
+                as_on_date,
+            )
+            or wrote
+        )
+        for meta in sheets:
+            sheet_rows = by_code.get(meta.get("code") or "all") or []
+            if not sheet_rows:
+                continue
+            wrote = (
+                _write_detail_sheet(
+                    workbook, used_titles, meta, sheet_rows, headers, last_col
+                )
+                or wrote
+            )
+    elif include_district_summary and sheet_by == "district":
+        for meta in sheets:
+            sheet_rows = by_code.get(meta.get("code") or "all") or []
+            if not sheet_rows:
+                continue
+            district = (meta.get("name") or "").strip() or BLANK_SHEET
+            wrote = (
+                _write_district_summary_sheet(
+                    workbook,
+                    used_titles,
+                    district,
+                    _summary_rows_for_district(summaries, district),
+                    as_on_date,
+                )
+                or wrote
+            )
+            wrote = (
+                _write_detail_sheet(
+                    workbook, used_titles, meta, sheet_rows, headers, last_col
+                )
+                or wrote
+            )
+    else:
+        if include_district_summary:
+            for district in sorted(summaries):
+                wrote = (
+                    _write_district_summary_sheet(
+                        workbook,
+                        used_titles,
+                        district,
+                        _summary_rows_for_district(summaries, district),
+                        as_on_date,
+                    )
+                    or wrote
+                )
+        for meta in sheets:
+            sheet_rows = by_code.get(meta.get("code") or "all") or []
+            if not sheet_rows:
+                continue
+            wrote = (
+                _write_detail_sheet(
+                    workbook, used_titles, meta, sheet_rows, headers, last_col
+                )
+                or wrote
+            )
 
     if not wrote:
         ws = workbook.create_sheet("No data")
@@ -980,8 +1141,25 @@ def interactive_workbook_bytes(preview, rows, current_sheet=""):
     return buffer.getvalue()
 
 
-def interactive_xlsx_response(preview, rows, filename, current_sheet=""):
-    payload = interactive_workbook_bytes(preview, rows, current_sheet=current_sheet)
+def interactive_xlsx_response(
+    preview,
+    rows,
+    filename,
+    current_sheet="",
+    include_district_summary=False,
+    as_on_date=None,
+    request=None,
+    force_district_summary="",
+):
+    payload = interactive_workbook_bytes(
+        preview,
+        rows,
+        current_sheet=current_sheet,
+        include_district_summary=include_district_summary,
+        as_on_date=as_on_date,
+        request=request,
+        force_district_summary=force_district_summary,
+    )
     response = HttpResponse(
         payload,
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -1000,7 +1178,14 @@ def interactive_zip_response(files, filename):
     return response
 
 
-def interactive_export_response(preview, rows, as_on_date, current_sheet=""):
+def interactive_export_response(
+    preview,
+    rows,
+    as_on_date,
+    current_sheet="",
+    include_district_summary=False,
+    request=None,
+):
     sheet_by = preview.get("sheet_by") or ""
     label = preview.get("sheet_by_label") or "Interactive"
     districts = sorted(
@@ -1045,7 +1230,14 @@ def interactive_export_response(preview, rows, as_on_date, current_sheet=""):
             files.append(
                 (
                     interactive_filename(as_on_date, label, district),
-                    interactive_workbook_bytes(part, numbered),
+                    interactive_workbook_bytes(
+                        part,
+                        numbered,
+                        include_district_summary=include_district_summary,
+                        as_on_date=as_on_date,
+                        request=request,
+                        force_district_summary=district if include_district_summary else "",
+                    ),
                 )
             )
         if len(files) == 1:
@@ -1065,7 +1257,14 @@ def interactive_export_response(preview, rows, as_on_date, current_sheet=""):
     )
     filename = interactive_filename(as_on_date, label, district)
     return interactive_xlsx_response(
-        preview, rows, filename, current_sheet=current_sheet
+        preview,
+        rows,
+        filename,
+        current_sheet=current_sheet,
+        include_district_summary=include_district_summary,
+        as_on_date=as_on_date,
+        request=request,
+        force_district_summary=district if include_district_summary and district else "",
     )
 
 

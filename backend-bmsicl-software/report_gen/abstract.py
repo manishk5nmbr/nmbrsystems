@@ -167,7 +167,10 @@ MAJOR_CLASS_ORDER = {code: index for index, (code, _name) in enumerate(R1_SHEETS
 GROUPING_RULE = (
     "Name of Project uses Project Group if it is set, otherwise Facility type, "
     "otherwise the major-project class, otherwise Unassigned. Scheme rows use "
-    "Source of Fund. District rows use District Name."
+    "Source of Fund. District rows use District Name. Facility Type > Scheme and "
+    "Scheme > Facility Type sheets keep both Project and Scheme columns: leaf "
+    "rows are each pair; subtotals roll up the first level and list the second "
+    "level values in the other column. Without leaf hides the pair rows."
 )
 COST_RULE = (
     "Total Cost is the sum of A.A. Amount (crore). Unit Cost is that total "
@@ -184,9 +187,10 @@ AS_ON_RULE = (
 ABS_HOW = (
     "Portfolio counters from Project master plus the latest lifecycle subset "
     "row per table. Projects with Project master count_in_rollups turned off "
-    "are left out. Rows are grouped by project type, scheme, or district. Status buckets "
-    "follow Project master Status. Costs are summed from the latest "
-    "Administrative Approval amount — nothing is stored."
+    "are left out. Rows are grouped by project type, scheme, district, or "
+    "project type crossed with scheme. Status buckets follow Project master "
+    "Status. Costs are summed from the latest Administrative Approval amount "
+    "— nothing is stored."
 )
 ABS_SIGNIFICANCE = (
     "Single-page leadership abstract: how many works are sanctioned, what "
@@ -197,14 +201,12 @@ ABS_SIGNIFICANCE = (
 ABS_DEFINITION = {
     "code": ABS_CODE,
     "name": ABS_NAME,
-    "source": "Project master, rolled up by type, scheme, and district",
+    "source": "Project master, rolled up by type, scheme, type×scheme, and district",
     "how": ABS_HOW,
     "significance": ABS_SIGNIFICANCE,
 }
 
-COST_COLUMNS = [
-    ("sl_no", "Sr. No."),
-    ("name", "Name"),
+METRIC_COLUMNS = [
     ("approved", "Nos of Project Approved"),
     ("total_cost", "Total Cost (Approx)"),
     ("unit_cost", "Unit Cost (In Cr)"),
@@ -217,6 +219,19 @@ COST_COLUMNS = [
     ("loa", "LOA/Ag."),
     ("other", "Other"),
     ("other_remark", "Other's Remark"),
+]
+
+COST_COLUMNS = [
+    ("sl_no", "Sr. No."),
+    ("name", "Name"),
+    *METRIC_COLUMNS,
+]
+
+NESTED_COST_COLUMNS = [
+    ("sl_no", "Sr. No."),
+    ("project", "Project"),
+    ("scheme", "Scheme / Source of Fund"),
+    *METRIC_COLUMNS,
 ]
 
 COUNT_COLUMNS = [
@@ -257,9 +272,13 @@ NAME_LABELS = {
     "DISTRICTS": "Name of District",
 }
 
+NESTED_SHEET_CODES = {"TYPE_SCHEME", "SCHEME_TYPE"}
+
 COST_WIDTHS = {
     "sl_no": 10,
     "name": 36,
+    "project": 28,
+    "scheme": 28,
     "approved": 16,
     "total_cost": 16,
     "unit_cost": 16,
@@ -273,6 +292,8 @@ COST_WIDTHS = {
     "other": 12,
     "other_remark": 28,
 }
+
+LABEL_KEYS = frozenset({"name", "project", "scheme", "other_remark"})
 
 
 def bucket_key(status: str) -> str:
@@ -409,6 +430,34 @@ def _row(
         "sl_no": sl_no,
         "name": name,
         "is_total": 1 if is_total else 0,
+        "is_subtotal": 0,
+        "is_leaf": 0,
+        **rolled,
+    }
+
+
+def _nested_row(
+    *,
+    sheet_code: str,
+    sheet_name: str,
+    sl_no,
+    project: str,
+    scheme: str,
+    rolled: dict,
+    is_total: bool = False,
+    is_subtotal: bool = False,
+    is_leaf: bool = False,
+):
+    return {
+        "id": 0,
+        "sheet_code": sheet_code,
+        "sheet_name": sheet_name,
+        "sl_no": sl_no,
+        "project": project,
+        "scheme": scheme,
+        "is_total": 1 if is_total else 0,
+        "is_subtotal": 1 if is_subtotal else 0,
+        "is_leaf": 1 if is_leaf else 0,
         **rolled,
     }
 
@@ -418,7 +467,7 @@ def _total_rolled(rows: list[dict]) -> dict:
     total_aa = Decimal("0")
     approved = 0
     for row in rows:
-        if row.get("is_total"):
+        if row.get("is_total") or row.get("is_subtotal"):
             continue
         approved += int(row.get("approved") or 0)
         cost = row.get("total_cost")
@@ -437,7 +486,11 @@ def _total_rolled(rows: list[dict]) -> dict:
 
 
 def _sheet_meta(code, name, rows, *, has_cost, kind):
-    data = [row for row in rows if not row.get("is_total")]
+    data = [
+        row
+        for row in rows
+        if not row.get("is_total") and not row.get("is_subtotal")
+    ]
     completed = sum(int(row.get("complete") or 0) for row in data)
     sanctioned = sum(int(row.get("approved") or 0) for row in data)
     return {
@@ -450,6 +503,90 @@ def _sheet_meta(code, name, rows, *, has_cost, kind):
         "progress": max(sanctioned - completed, 0),
         "row_count": len(data),
     }
+
+
+def _scheme_sort_key(label: str, _items=None):
+    return (label == UNASSIGNED, label.lower())
+
+
+def _nested_grouped_rows(
+    nested: dict[str, dict[str, list]],
+    sheet_code: str,
+    sheet_name: str,
+    *,
+    primary_field: str,
+    secondary_field: str,
+    primary_sort_key,
+    secondary_sort_key,
+):
+    rows = []
+    primary_labels = sorted(
+        nested,
+        key=lambda label: primary_sort_key(
+            label, [fact for group in nested[label].values() for fact in group]
+        ),
+    )
+    for primary in primary_labels:
+        secondary_map = nested[primary]
+        secondary_labels = sorted(
+            secondary_map,
+            key=lambda label: secondary_sort_key(label, secondary_map[label]),
+        )
+        group_facts = []
+        for secondary in secondary_labels:
+            facts = secondary_map[secondary]
+            group_facts.extend(facts)
+            values = {
+                primary_field: primary,
+                secondary_field: secondary,
+            }
+            rows.append(
+                _nested_row(
+                    sheet_code=sheet_code,
+                    sheet_name=sheet_name,
+                    sl_no=0,
+                    project=values.get("project", ""),
+                    scheme=values.get("scheme", ""),
+                    rolled=_roll_facts(facts),
+                    is_leaf=True,
+                )
+            )
+        # Keep both label columns filled on subtotals (used by Without leaf view).
+        subtotal_values = {
+            primary_field: primary,
+            secondary_field: " / ".join(secondary_labels),
+        }
+        rows.append(
+            _nested_row(
+                sheet_code=sheet_code,
+                sheet_name=sheet_name,
+                sl_no=0,
+                project=subtotal_values.get("project", ""),
+                scheme=subtotal_values.get("scheme", ""),
+                rolled=_roll_facts(group_facts),
+                is_subtotal=True,
+            )
+        )
+    total_values = {primary_field: "Total", secondary_field: ""}
+    rows.append(
+        _nested_row(
+            sheet_code=sheet_code,
+            sheet_name=sheet_name,
+            sl_no=0,
+            project=total_values.get("project", ""),
+            scheme=total_values.get("scheme", ""),
+            rolled=_total_rolled(rows),
+            is_total=True,
+        )
+    )
+    index = 0
+    for row in rows:
+        if row.get("is_total"):
+            row["sl_no"] = 0
+            continue
+        index += 1
+        row["sl_no"] = index
+    return rows
 
 
 def _collect_facts(as_on_date=None, request=None):
@@ -508,18 +645,40 @@ def build_abstract_preview(as_on_date=None, request=None):
     by_scheme = defaultdict(list)
     by_district = defaultdict(list)
     by_district_type = defaultdict(lambda: defaultdict(list))
+    by_type_scheme = defaultdict(lambda: defaultdict(list))
+    by_scheme_type = defaultdict(lambda: defaultdict(list))
     for fact in facts:
         by_type[fact["type"]].append(fact)
         by_scheme[fact["scheme"]].append(fact)
         by_district[fact["district"]].append(fact)
         by_district_type[fact["district"]][fact["type"]].append(fact)
+        by_type_scheme[fact["type"]][fact["scheme"]].append(fact)
+        by_scheme_type[fact["scheme"]][fact["type"]].append(fact)
 
     project_rows = _grouped_rows(by_type, "PROJECTS", "Project Summary", _type_sort_key)
     scheme_rows = _grouped_rows(
         by_scheme,
         "SCHEMES",
         "Scheme / Source of Fund",
-        lambda label, _items: (label == UNASSIGNED, label.lower()),
+        _scheme_sort_key,
+    )
+    type_scheme_rows = _nested_grouped_rows(
+        by_type_scheme,
+        "TYPE_SCHEME",
+        "Facility Type > Scheme",
+        primary_field="project",
+        secondary_field="scheme",
+        primary_sort_key=_type_sort_key,
+        secondary_sort_key=_scheme_sort_key,
+    )
+    scheme_type_rows = _nested_grouped_rows(
+        by_scheme_type,
+        "SCHEME_TYPE",
+        "Scheme > Facility Type",
+        primary_field="scheme",
+        secondary_field="project",
+        primary_sort_key=_scheme_sort_key,
+        secondary_sort_key=_type_sort_key,
     )
 
     district_order = []
@@ -588,6 +747,20 @@ def build_abstract_preview(as_on_date=None, request=None):
             kind="schemes",
         ),
         _sheet_meta(
+            "TYPE_SCHEME",
+            "Facility Type > Scheme",
+            type_scheme_rows,
+            has_cost=True,
+            kind="type_scheme",
+        ),
+        _sheet_meta(
+            "SCHEME_TYPE",
+            "Scheme > Facility Type",
+            scheme_type_rows,
+            has_cost=True,
+            kind="scheme_type",
+        ),
+        _sheet_meta(
             "DISTRICTS",
             "District Summary",
             district_rows,
@@ -596,8 +769,19 @@ def build_abstract_preview(as_on_date=None, request=None):
         ),
         *district_sheets,
     ]
-    rows = project_rows + scheme_rows + district_rows + district_detail_rows
-    data_rows = [row for row in rows if not row.get("is_total")]
+    rows = (
+        project_rows
+        + scheme_rows
+        + type_scheme_rows
+        + scheme_type_rows
+        + district_rows
+        + district_detail_rows
+    )
+    data_rows = [
+        row
+        for row in rows
+        if not row.get("is_total") and not row.get("is_subtotal")
+    ]
     return {
         "code": ABS_CODE,
         "name": ABS_NAME,
@@ -611,6 +795,7 @@ def build_abstract_preview(as_on_date=None, request=None):
         "sheet_axis": "abstract",
         "columns": _ordered_abs_columns(COST_COLUMNS),
         "count_columns": _ordered_abs_columns(COUNT_COLUMNS),
+        "nested_columns": _ordered_abs_columns(NESTED_COST_COLUMNS),
         "sheets": sheets,
         "rows": rows,
         "total": len(data_rows),
@@ -686,20 +871,21 @@ def _write_legend(ws):
 
 def _write_header(ws, columns, title, name_label, last_col):
     _style_title(ws, last_col, title)
-    cost_keys = {key for key, _label in columns}
-    has_cost = "total_cost" in cost_keys
-    bucket_start = 6 if has_cost else 4
-    bucket_end = len(columns) - 1
+    bucket_indexes = [
+        index for index, (key, _label) in enumerate(columns, 1) if key in BUCKET_KEYS
+    ]
+    bucket_start = bucket_indexes[0] if bucket_indexes else 0
+    bucket_end = bucket_indexes[-1] if bucket_indexes else -1
     for col, (key, label) in enumerate(columns, 1):
         if key == "other_remark" or key not in BUCKET_KEYS:
-            display = name_label if key == "name" else label
+            display = name_label if key == "name" and name_label else label
             ws.merge_cells(start_row=2, start_column=col, end_row=3, end_column=col)
             cell = ws.cell(2, col, display)
             _header_style(cell)
             ws.cell(3, col).fill = HEADER_FILL
             ws.cell(3, col).border = THIN
             continue
-    if bucket_end >= bucket_start:
+    if bucket_end >= bucket_start > 0:
         ws.merge_cells(
             start_row=2,
             start_column=bucket_start,
@@ -723,7 +909,7 @@ def _write_header(ws, columns, title, name_label, last_col):
 def _write_rows(ws, columns, rows):
     for index, row in enumerate(rows):
         excel_row = 4 + index
-        bold = bool(row.get("is_total"))
+        bold = bool(row.get("is_total") or row.get("is_subtotal"))
         for col, (key, _label) in enumerate(columns, 1):
             value = row.get(key, "")
             if key == "sl_no" and row.get("is_total"):
@@ -732,7 +918,7 @@ def _write_rows(ws, columns, rows):
                 value = ""
             cell = ws.cell(excel_row, col, value)
             _data_style(cell)
-            if key in {"name", "other_remark"}:
+            if key in LABEL_KEYS:
                 cell.alignment = Alignment(
                     wrap_text=True, horizontal="left", vertical="center"
                 )
@@ -780,6 +966,20 @@ def _write_overview_sheets(wb, used, pack, suffix, sheet_code=None):
             f"Summary of Different Scheme / Source of Fund{suffix}",
             COST_COLUMNS,
             NAME_LABELS["SCHEMES"],
+        ),
+        (
+            "TYPE_SCHEME",
+            "Facility Type Scheme",
+            f"Summary of Facility Type > Scheme{suffix}",
+            NESTED_COST_COLUMNS,
+            "",
+        ),
+        (
+            "SCHEME_TYPE",
+            "Scheme Facility Type",
+            f"Summary of Scheme > Facility Type{suffix}",
+            NESTED_COST_COLUMNS,
+            "",
         ),
         (
             "DISTRICTS",
@@ -844,32 +1044,71 @@ def _xlsx_download(wb, filename):
     return response
 
 
-def _name_filter_values(filters):
+def _multi_filter_values(filters, key):
     if not isinstance(filters, dict):
         return None
-    raw = str(filters.get("name") or "").strip()
+    raw = str(filters.get(key) or "").strip()
     if not raw:
         return None
     return {item for item in raw.split("||") if item}
 
 
-def _filter_abstract_pack(pack, filters):
-    allowed = _name_filter_values(filters)
+def _name_filter_values(filters):
+    return _multi_filter_values(filters, "name")
+
+
+def _row_matches_multi(row, key, allowed):
     if not allowed:
+        return True
+    value = str(row.get(key) or "").strip()
+    encoded = "__blank__" if value == "" else value
+    return encoded in allowed
+
+
+def _apply_include_leaf(pack, include_leaf=True):
+    if include_leaf:
         return pack
-    rows = []
-    for row in pack.get("rows") or []:
-        if row.get("is_total") or (row.get("name") or "") == "Total":
-            continue
-        value = str(row.get("name") or "").strip()
-        encoded = "__blank__" if value == "" else value
-        if encoded in allowed:
-            rows.append(row)
+    rows = [row for row in pack.get("rows") or [] if not row.get("is_leaf")]
     return {**pack, "rows": rows}
 
 
-def export_abstract_preview(as_on_date=None, sheet_code=None, request=None, filters=None):
-    pack = _filter_abstract_pack(build_abstract_preview(as_on_date, request), filters)
+def _filter_abstract_pack(pack, filters):
+    name_allowed = _multi_filter_values(filters, "name")
+    project_allowed = _multi_filter_values(filters, "project")
+    scheme_allowed = _multi_filter_values(filters, "scheme")
+    if not name_allowed and not project_allowed and not scheme_allowed:
+        return pack
+    rows = []
+    for row in pack.get("rows") or []:
+        if (
+            row.get("is_total")
+            or row.get("is_subtotal")
+            or (row.get("name") or "") == "Total"
+            or (row.get("project") or "") == "Total"
+            or (row.get("scheme") or "") == "Total"
+        ):
+            continue
+        if name_allowed and not _row_matches_multi(row, "name", name_allowed):
+            continue
+        if project_allowed and not _row_matches_multi(row, "project", project_allowed):
+            continue
+        if scheme_allowed and not _row_matches_multi(row, "scheme", scheme_allowed):
+            continue
+        rows.append(row)
+    return {**pack, "rows": rows}
+
+
+def export_abstract_preview(
+    as_on_date=None,
+    sheet_code=None,
+    request=None,
+    filters=None,
+    include_leaf=True,
+):
+    pack = build_abstract_preview(as_on_date, request)
+    if (sheet_code or "").strip() in NESTED_SHEET_CODES or not sheet_code:
+        pack = _apply_include_leaf(pack, include_leaf)
+    pack = _filter_abstract_pack(pack, filters)
     wb = build_abstract_workbook(pack, as_on_date, sheet_code)
     meta = next(
         (

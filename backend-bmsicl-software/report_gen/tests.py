@@ -1377,6 +1377,57 @@ class AbstractSummaryTests(TestCase):
         untouched = _filter_abstract_pack(pack, {})
         self.assertEqual(untouched["rows"], pack["rows"])
 
+    def test_nested_type_scheme_and_scheme_type_sheets(self):
+        from report_gen.abstract import build_abstract_preview
+
+        pack = build_abstract_preview(date(2026, 9, 7))
+        codes = {item["code"] for item in pack["sheets"]}
+        self.assertIn("TYPE_SCHEME", codes)
+        self.assertIn("SCHEME_TYPE", codes)
+        nested_keys = {col["key"] for col in pack["nested_columns"]}
+        self.assertEqual({"project", "scheme"} - nested_keys, set())
+
+        type_scheme = [
+            row for row in pack["rows"] if row["sheet_code"] == "TYPE_SCHEME"
+        ]
+        leaves = [row for row in type_scheme if row.get("is_leaf")]
+        subtotals = [row for row in type_scheme if row.get("is_subtotal")]
+        total = next(row for row in type_scheme if row.get("is_total"))
+        self.assertEqual(len(leaves), 2)
+        by_pair = {(row["project"], row["scheme"]): row for row in leaves}
+        self.assertEqual(by_pair[("HWC", "NHM")]["approved"], 2)
+        self.assertEqual(by_pair[("GMCH (GoI)", "NHM")]["approved"], 1)
+        hwc_sub = next(row for row in subtotals if row["project"] == "HWC")
+        self.assertEqual(hwc_sub["scheme"], "NHM")
+        self.assertEqual(hwc_sub["approved"], 2)
+        self.assertEqual(
+            sum(row["approved"] for row in leaves),
+            total["approved"],
+        )
+        self.assertEqual(total["project"], "Total")
+
+        scheme_type = [
+            row for row in pack["rows"] if row["sheet_code"] == "SCHEME_TYPE"
+        ]
+        scheme_leaves = [row for row in scheme_type if row.get("is_leaf")]
+        scheme_total = next(row for row in scheme_type if row.get("is_total"))
+        self.assertEqual(len(scheme_leaves), 2)
+        self.assertEqual(scheme_total["scheme"], "Total")
+        self.assertEqual(scheme_total["approved"], 3)
+
+    def test_nested_sheet_excel_export(self):
+        from report_gen.abstract import (build_abstract_preview,
+                                         build_abstract_workbook)
+
+        pack = build_abstract_preview(date(2026, 9, 7))
+        wb = build_abstract_workbook(pack, date(2026, 9, 7), "TYPE_SCHEME")
+        self.assertEqual(wb.sheetnames, ["Facility Type Scheme"])
+        ws = wb["Facility Type Scheme"]
+        self.assertEqual(ws["B2"].value, "Project")
+        self.assertEqual(ws["C2"].value, "Scheme / Source of Fund")
+        scheme_wb = build_abstract_workbook(pack, date(2026, 9, 7), "SCHEME_TYPE")
+        self.assertEqual(scheme_wb.sheetnames, ["Scheme Facility Type"])
+
 
 class GeoHeaderMappingTests(SimpleTestCase):
     def test_new_place_headers_map_uniquely(self):
