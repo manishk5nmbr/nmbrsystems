@@ -22,7 +22,7 @@ from .schema_models import (
     ProjectBill,
     ProjectBillPayment,
     ProjectConsultant,
-q    ProjectConsultantAllocation,
+    ProjectConsultantAllocation,
     ProjectDpr,
     ProjectEvent,
     ProjectIssue,
