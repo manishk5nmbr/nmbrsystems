@@ -1,6 +1,6 @@
 import { Component, effect, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { concatMap, from, map, of, switchMap, toArray } from 'rxjs';
+import { concatMap, forkJoin, from, map, of, switchMap, toArray } from 'rxjs';
 import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
 import { Btn } from '../../../../shared/components/btn/btn';
 import {
@@ -25,6 +25,7 @@ import {
   UnitOption,
   IssueCategoryOption,
   LifecycleRecord,
+  ProjectConsultantAllocation,
   ProjectLifecycleBundle,
   ReportsApiService,
   TenderAgencyOption,
@@ -1367,6 +1368,13 @@ export class ProjectLifecycle {
   protected readonly saving = signal(false);
   protected readonly error = signal('');
   protected readonly bundle = signal<ProjectLifecycleBundle | null>(null);
+  protected readonly allocationRows = signal<ProjectConsultantAllocation[]>([]);
+  protected readonly allocationCanDecide = signal(false);
+  protected readonly allocationLoading = signal(false);
+  protected readonly allocationSavingId = signal<number | null>(null);
+  protected readonly allocationError = signal('');
+  protected readonly allocationNotice = signal('');
+  protected readonly allocationReasons = signal<Record<number, string>>({});
   protected readonly dialog = signal<{
     module: LifecycleModuleDef;
     row: LifecycleRecord | null;
@@ -1404,6 +1412,73 @@ export class ProjectLifecycle {
 
   protected canAdd(): boolean {
     return !!this.bundle()?.can_add && this.auth.canAdd();
+  }
+
+  protected hasAllocationReason(allocationId: number): boolean {
+    return !!this.allocationReasons()[allocationId]?.trim();
+  }
+
+  protected setAllocationReason(allocationId: number, reason: string): void {
+    this.allocationReasons.update((current) => ({ ...current, [allocationId]: reason }));
+  }
+
+  protected allocationDate(value: string | null): string {
+    if (!value) {
+      return '—';
+    }
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  }
+
+  protected decideAllocation(
+    allocation: ProjectConsultantAllocation,
+    decision: 'ACCEPTED' | 'DENIED',
+  ): void {
+    const projectId = this.projectId();
+    if (!projectId || this.allocationSavingId()) {
+      return;
+    }
+    const reason = this.allocationReasons()[allocation.id] || '';
+    if (decision === 'DENIED' && !reason.trim()) {
+      this.allocationError.set('Enter a reason before denying this allocation.');
+      return;
+    }
+    this.allocationSavingId.set(allocation.id);
+    this.allocationError.set('');
+    this.allocationNotice.set('');
+    this.api
+      .decideProjectConsultantAllocation(
+        projectId,
+        allocation.id,
+        decision,
+        decision === 'DENIED' ? reason.trim() : '',
+      )
+      .subscribe({
+        next: (response) => {
+          this.allocationReasons.update((current) => {
+            const next = { ...current };
+            delete next[allocation.id];
+            return next;
+          });
+          if (response.reassignment_error) {
+            this.allocationError.set(response.reassignment_error);
+          } else {
+            this.allocationNotice.set(
+              response.reassignment
+                ? `Denied and reassigned to ${response.reassignment.consultant_name}.`
+                : `Allocation ${decision.toLowerCase()}.`,
+            );
+          }
+          this.loadAllocationRows(projectId);
+        },
+        error: (err) => {
+          this.allocationSavingId.set(null);
+          this.allocationError.set(
+            err?.error?.error || 'Could not save the allocation decision.',
+          );
+        },
+        complete: () => this.allocationSavingId.set(null),
+      });
   }
 
   protected fieldsIn(module: LifecycleModuleDef, group: string): LifecycleField[] {
@@ -1569,6 +1644,23 @@ export class ProjectLifecycle {
           this.saving.set(false);
           this.savingModule.set(null);
           this.error.set(err?.error?.error || err?.error?.message || 'Could not save this record.');
+        },
+      });
+  }
+
+  private loadAllocationRows(projectId: number): void {
+      this.allocationLoading.set(true);
+      this.api.projectConsultantAllocations(projectId).subscribe({
+        next: (response) => {
+          this.allocationRows.set(response.items || []);
+          this.allocationCanDecide.set(response.can_decide);
+          this.allocationLoading.set(false);
+        },
+        error: (err) => {
+          this.allocationLoading.set(false);
+          this.allocationError.set(
+            err?.error?.error || 'Could not refresh consultant allocation history.',
+          );
         },
       });
   }
@@ -2019,10 +2111,17 @@ export class ProjectLifecycle {
   private load(projectId: number): void {
     this.loading.set(true);
     this.error.set('');
-    this.api.projectLifecycle(projectId).subscribe({
-      next: (res) => {
+    forkJoin({
+      lifecycle: this.api.projectLifecycle(projectId),
+      allocations: this.api.projectConsultantAllocations(projectId),
+    }).subscribe({
+      next: ({ lifecycle, allocations }) => {
+        const res = lifecycle;
         this.bundle.set(res);
         this.agencies.set(res.agencies || []);
+        this.allocationRows.set(allocations.items || []);
+        this.allocationCanDecide.set(allocations.can_decide);
+        this.allocationError.set('');
         this.hydrateSingleEditors(res);
         this.loading.set(false);
         const pending = this.pendingOpen();

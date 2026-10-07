@@ -7,29 +7,62 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from core_app.view_helpers import parse_date_value
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from core_app.view_helpers import parse_date_value
-
 from .activity import record_activity
 from .classify import classify_facility
-from .models import (DEFAULT_AGENCY_TYPES, DEFAULT_CONSULTANT_TYPES,
-                     DEFAULT_COUNTRY_CODE, ActivityEvent, ActivitySource,
-                     AdministrativeApproval, AdministrativeRevision, Agency,
-                     AgencyStatus, AgencyStatusEvent, AgencyType, Block,
-                     Constituency, ConsultantMaster, ConsultantType, Country,
-                     District, FacilityType, FinancialProgress, ImportBatch,
-                     ImportBatchStatus, ImportIssue, IssueCategory,
-                     IssueSeverity, Panchayat, PhysicalProgress, Project,
-                     ProjectBill, ProjectBillPayment, ProjectIssue,
-                     ProjectMilestone, Scheme, Subdivision, SupplementaryDetail,
-                     TechnicalRevision, TenderDetail)
+from .models import (
+    DEFAULT_AGENCY_TYPES,
+    DEFAULT_CONSULTANT_TYPES,
+    DEFAULT_COUNTRY_CODE,
+    ActivityEvent,
+    ActivitySource,
+    AdministrativeApproval,
+    AdministrativeRevision,
+    Agency,
+    AgencyStatus,
+    AgencyStatusEvent,
+    AgencyType,
+    Block,
+    Constituency,
+    ConsultantMaster,
+    ConsultantType,
+    Country,
+    District,
+    FacilityType,
+    FinancialProgress,
+    ImportBatch,
+    ImportBatchStatus,
+    ImportIssue,
+    IssueCategory,
+    IssueSeverity,
+    Panchayat,
+    PhysicalProgress,
+    Project,
+    ProjectBill,
+    ProjectBillPayment,
+    ProjectIssue,
+    ProjectMilestone,
+    Scheme,
+    Subdivision,
+    SupplementaryDetail,
+    TechnicalRevision,
+    TenderDetail,
+)
 from .official_geo import district_key, suggest_block, suggest_constituency
-from .parser import (ParsedMonthlyFundRequirement, ParsedRow, parse_date,
-                     parse_district_wise, parse_month, parse_number, slug)
+from .parser import (
+    ParsedMonthlyFundRequirement,
+    ParsedRow,
+    parse_date,
+    parse_district_wise,
+    parse_month,
+    parse_number,
+    slug,
+)
 from .seeds import COUNTRIES, DISTRICTS, FACILITY_TYPES, SCHEMES
 
 OFFICIAL_DISTRICT_KEYS = {name.casefold() for name, _, _ in DISTRICTS}
@@ -494,6 +527,41 @@ def apply_consultant_profile(consultant: ConsultantMaster, body: dict, *, user=N
             consultant.is_active = raw
         else:
             consultant.is_active = str(raw).lower() in {"1", "true", "yes", "on"}
+
+    raw_serial = body.get("serial_number", consultant.serial_number)
+
+    if raw_serial in (None, ""):
+        serial_number = None
+    else:
+        try:
+            serial_number = int(raw_serial)
+        except (TypeError, ValueError):
+            raise ConsultantProfileError("Serial number must be a positive integer")
+
+        if serial_number < 1:
+            raise ConsultantProfileError("Serial number must be a positive integer")
+
+    if consultant.consultant_type.name.casefold() == "design consultant":
+        if serial_number is None:
+            raise ConsultantProfileError(
+                "Serial number is required for Design Consultants"
+            )
+
+        duplicates = ConsultantMaster.objects.filter(
+            consultant_type=consultant.consultant_type,
+            serial_number=serial_number,
+        )
+        if not creating:
+            duplicates = duplicates.exclude(pk=consultant.pk)
+
+        if duplicates.exists():
+            raise ConsultantProfileError(
+                "That serial number is already used for this consultant type",
+                409,
+            )
+
+    consultant.serial_number = serial_number
+
     if creating:
         consultant.created_by = (
             user if getattr(user, "is_authenticated", False) else None
@@ -859,7 +927,9 @@ def _collect_import_issues(
         if constituency_name:
             ckey = (district_id, constituency_name.lower())
             if ckey not in constituency_cache:
-                constituency_cache[ckey] = find_constituency(district, constituency_name)
+                constituency_cache[ckey] = find_constituency(
+                    district, constituency_name
+                )
             if constituency_cache[ckey] is None:
                 skey = (district_label.lower(), constituency_name.lower())
                 if skey not in constituency_suggest_cache:
@@ -1731,6 +1801,8 @@ def _apply_rows(
     cache: _LookupCache,
     prior_rows: list[ParsedRow] | None = None,
 ) -> dict:
+    from .consultant_allocation import allocate_next_design_consultant
+
     cache.ensure_loaded()
     cache.seed_collision_counts(prior_rows or [])
     skipped = 0
@@ -1824,6 +1896,10 @@ def _apply_rows(
     if to_create:
         Project.objects.bulk_create(to_create, batch_size=200)
         for project in to_create:
+            allocate_next_design_consultant(
+                project,
+                created_by=batch.imported_by,
+            )
             cache.index_project(project)
     if to_update:
         Project.objects.bulk_update(to_update, PROJECT_UPDATE_FIELDS, batch_size=200)

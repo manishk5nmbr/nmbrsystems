@@ -26,6 +26,18 @@ from report_gen.subset_copy import fill_lifecycle_subset_tables
 from report_gen.views import _unused_master_qs
 
 
+def _create_allocation_test_consultant():
+    consultant_type, _ = ConsultantType.objects.get_or_create(
+        name="Design Consultant",
+        defaults={"is_active": True},
+    )
+    return ConsultantMaster.objects.create(
+        name="Stage Three Allocation Test Consultant",
+        consultant_type=consultant_type,
+        serial_number=98765,
+    )
+
+
 class ParseMergedCellsTests(SimpleTestCase):
     def test_vertical_merges_copy_value_to_every_row(self):
         wb = Workbook()
@@ -329,6 +341,9 @@ class SchemeImportTests(TestCase):
 
 
 class ImportApplyFacilityTypeTests(TestCase):
+    def setUp(self):
+        _create_allocation_test_consultant()
+
     def test_apply_uses_excel_facility_type_column(self):
         FacilityType.objects.create(
             code="CHC",
@@ -376,9 +391,19 @@ class ImportApplyFacilityTypeTests(TestCase):
                 parsed_rows=parsed,
             )
             result = apply_import_batch(batch)
+            repeated_batch = create_import_batch(
+                path=Path(tmp.name),
+                as_on_date=date(2026, 9, 5),
+                user=None,
+                parsed_rows=parsed,
+            )
+            repeated_result = apply_import_batch(repeated_batch)
 
         self.assertEqual(result["created"], 1)
+        self.assertEqual(repeated_result["created"], 0)
+        self.assertEqual(repeated_result["updated"], 1)
         project = Project.objects.get()
+        self.assertEqual(project.projectconsultantallocation_rows.count(), 1)
         self.assertEqual(project.facility_type.code, "CHC")
         self.assertEqual(project.facility_type.name_en, "CHC")
         self.assertEqual(FacilityType.objects.count(), 1)
@@ -430,6 +455,9 @@ class ImportApplyFacilityTypeTests(TestCase):
 
 
 class ImportApplyCreatesMastersTests(TestCase):
+    def setUp(self):
+        _create_allocation_test_consultant()
+
     def test_apply_creates_missing_district_scheme_block_and_agency(self):
         wb = Workbook()
         ws = wb.active
@@ -962,6 +990,9 @@ class ParseMixedValuesTests(SimpleTestCase):
 
 
 class ImportTemplateTests(TestCase):
+    def setUp(self):
+        _create_allocation_test_consultant()
+
     def test_sample_workbook_parses_form_fields_and_skips_notes(self):
         from report_gen.parser import (build_import_template_bytes,
                                        parse_district_wise)
@@ -1073,6 +1104,7 @@ class InteractivePresetTests(TestCase):
     def setUp(self):
         from authentication.models import User
 
+        _create_allocation_test_consultant()
         self.user = User.objects.create_user(
             username="saver",
             email="saver@example.com",
@@ -2138,7 +2170,6 @@ class ConsultantMasterNamesTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(created.status_code, 400)
-
 
 class ColumnLayoutHelperTests(SimpleTestCase):
     def test_apply_column_items_pins_sl_no_then_saved_then_new(self):
@@ -4242,6 +4273,7 @@ class ProjectMasterCrudTests(TestCase):
     def setUp(self):
         from authentication.models import User
 
+        _create_allocation_test_consultant()
         self.district = District.objects.create(name_en="Master CRUD District")
         self.user = User.objects.create_user(
             username="master-crud-su",
@@ -4278,6 +4310,7 @@ class ProjectMasterCrudTests(TestCase):
         self.assertEqual(created.project_letter_date.isoformat(), "2026-04-01")
         self.assertEqual(created.ward_no, "12")
         self.assertEqual(created.project_name, "New Master HWC")
+        self.assertEqual(created.projectconsultantallocation_rows.count(), 1)
 
         updated = self.client.post(
             f"/api/app/report-gen/project-master/{project_id}/",
@@ -4302,6 +4335,10 @@ class ProjectMasterCrudTests(TestCase):
         self.assertEqual(
             Project.objects.get(pk=project_id).project_name, "Renamed Master HWC"
         )
+        self.assertEqual(
+            Project.objects.get(pk=project_id).projectconsultantallocation_rows.count(),
+            1,
+        )
 
         denied = self.client.post(
             f"/api/app/report-gen/project-master/{project_id}/delete/",
@@ -4317,6 +4354,22 @@ class ProjectMasterCrudTests(TestCase):
         )
         self.assertEqual(removed.status_code, 200, removed.content)
         self.assertFalse(Project.objects.filter(pk=project_id).exists())
+
+    def test_creation_fails_without_an_active_design_consultant(self):
+        ConsultantMaster.objects.all().delete()
+
+        response = self.client.post(
+            "/api/app/report-gen/project-master/create/",
+            {
+                "district": "Master CRUD District",
+                "project_name": "Project Without Consultant",
+            },
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertIn("No active Design Consultants", response.json()["error"])
+        self.assertFalse(Project.objects.exists())
 
 
 class FileStoragePathTests(SimpleTestCase):

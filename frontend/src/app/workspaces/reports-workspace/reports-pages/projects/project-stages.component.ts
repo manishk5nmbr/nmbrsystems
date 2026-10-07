@@ -24,6 +24,7 @@ import { ProtectedSrcPipe } from '../../../../shared/components/protected-file/p
 import { AsyncPipe } from '@angular/common';
 import {
   LifecycleRecord,
+  ProjectConsultantAllocation,
   ProjectLifecycleBundle,
   ReportProject,
   ReportsApiService,
@@ -124,6 +125,13 @@ export class ProjectStagesComponent implements OnInit {
   protected readonly saving = signal(false);
   protected readonly error = signal('');
   protected readonly saved = signal('');
+  protected readonly allocationRows = signal<ProjectConsultantAllocation[]>([]);
+  protected readonly allocationCanDecide = signal(false);
+  protected readonly allocationLoading = signal(false);
+  protected readonly allocationSavingId = signal<number | null>(null);
+  protected readonly allocationError = signal('');
+  protected readonly allocationNotice = signal('');
+  protected readonly allocationReasons = signal<Record<number, string>>({});
   protected readonly project = signal<ReportProject | null>(null);
   protected readonly bundle = signal<ProjectLifecycleBundle | null>(null);
   protected readonly selectedKey = signal(
@@ -220,6 +228,73 @@ export class ProjectStagesComponent implements OnInit {
 
   protected canAdd(): boolean {
     return !!this.bundle()?.can_add && this.auth.canAdd();
+  }
+
+  protected hasAllocationReason(allocationId: number): boolean {
+    return !!this.allocationReasons()[allocationId]?.trim();
+  }
+
+  protected setAllocationReason(allocationId: number, reason: string): void {
+    this.allocationReasons.update((current) => ({ ...current, [allocationId]: reason }));
+  }
+
+  protected allocationDate(value: string | null): string {
+    if (!value) {
+      return '—';
+    }
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  }
+
+  protected decideAllocation(
+    allocation: ProjectConsultantAllocation,
+    decision: 'ACCEPTED' | 'DENIED',
+  ): void {
+    const projectId = this.project()?.id;
+    if (!projectId || this.allocationSavingId()) {
+      return;
+    }
+    const reason = this.allocationReasons()[allocation.id] || '';
+    if (decision === 'DENIED' && !reason.trim()) {
+      this.allocationError.set('Enter a reason before denying this allocation.');
+      return;
+    }
+    this.allocationSavingId.set(allocation.id);
+    this.allocationError.set('');
+    this.allocationNotice.set('');
+    this.api
+      .decideProjectConsultantAllocation(
+        projectId,
+        allocation.id,
+        decision,
+        decision === 'DENIED' ? reason.trim() : '',
+      )
+      .subscribe({
+        next: (response) => {
+          this.allocationReasons.update((current) => {
+            const next = { ...current };
+            delete next[allocation.id];
+            return next;
+          });
+          if (response.reassignment_error) {
+            this.allocationError.set(response.reassignment_error);
+          } else {
+            this.allocationNotice.set(
+              response.reassignment
+                ? `Denied and reassigned to ${response.reassignment.consultant_name}.`
+                : `Allocation ${decision.toLowerCase()}.`,
+            );
+          }
+          this.loadAllocationRows(projectId);
+        },
+        error: (err) => {
+          this.allocationSavingId.set(null);
+          this.allocationError.set(
+            err?.error?.error || 'Could not save the allocation decision.',
+          );
+        },
+        complete: () => this.allocationSavingId.set(null),
+      });
   }
 
   protected groupOpen(key: string): boolean {
@@ -791,13 +866,17 @@ export class ProjectStagesComponent implements OnInit {
     forkJoin({
       master: this.api.projectMaster({ id: projectId, limit: 1 }),
       bundle: this.api.projectLifecycle(projectId),
+      allocations: this.api.projectConsultantAllocations(projectId),
     }).subscribe({
-      next: ({ master, bundle }) => {
+      next: ({ master, bundle, allocations }) => {
         const row =
           master.projects.find((item) => item.id === projectId) || master.projects[0] || null;
         this.project.set(row);
         this.bundle.set(bundle);
         this.agencies.set(bundle.agencies || []);
+        this.allocationRows.set(allocations.items || []);
+        this.allocationCanDecide.set(allocations.can_decide);
+        this.allocationError.set('');
         const requested = keepModule || this.selectedKey();
         const moduleKey =
           requested === MASTER_MODULE_KEY || this.moduleByKey(requested)
@@ -827,6 +906,23 @@ export class ProjectStagesComponent implements OnInit {
         this.loading.set(false);
         this.error.set(
           err?.error?.error || err?.error?.message || 'Could not load project stages.',
+        );
+      },
+    });
+  }
+
+  private loadAllocationRows(projectId: number): void {
+    this.allocationLoading.set(true);
+    this.api.projectConsultantAllocations(projectId).subscribe({
+      next: (response) => {
+        this.allocationRows.set(response.items || []);
+        this.allocationCanDecide.set(response.can_decide);
+        this.allocationLoading.set(false);
+      },
+      error: (err) => {
+        this.allocationLoading.set(false);
+        this.allocationError.set(
+          err?.error?.error || 'Could not refresh consultant allocation history.',
         );
       },
     });

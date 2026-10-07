@@ -190,6 +190,72 @@ class ProjectConsultant(ProjectLinkedModel):
         ]
 
 
+class ProjectConsultantAllocation(ProjectLinkedModel):
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        ACCEPTED = "ACCEPTED", "Accepted"
+        DENIED = "DENIED", "Denied"
+
+    consultant = models.ForeignKey(
+        "report_gen.ConsultantMaster",
+        on_delete=models.PROTECT,
+        related_name="allocation_attempts",
+    )
+    serial_number = models.PositiveIntegerField()
+    attempt_number = models.PositiveIntegerField()
+    status = models.CharField(
+        max_length=12,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    denial_reason = models.TextField(blank=True)
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="rg_consultant_allocation_decisions",
+    )
+    reassigned_from = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reassignments",
+    )
+
+    class Meta:
+        db_table = "rg_project_consultant_allocations"
+        ordering = ["attempt_number", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "attempt_number"],
+                name="rg_alloc_project_attempt_uniq",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(attempt_number__gt=0),
+                name="rg_alloc_attempt_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(serial_number__gt=0),
+                name="rg_alloc_serial_positive",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(status="DENIED")
+                | ~models.Q(denial_reason=""),
+                name="rg_alloc_denial_reason_required",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["project", "status"],
+                name="rg_alloc_project_status_idx",
+            ),
+        ]
+
+
 class ProjectEvent(ProjectLinkedModel):
     # Event types (case-insensitive name) that also take a PDF attachment.
     PDF_EVENT_TYPES = ("utilization certificate",)

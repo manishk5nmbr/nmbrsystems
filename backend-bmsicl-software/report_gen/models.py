@@ -1,22 +1,39 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
-
 from utility.file_storage import agency_order_upload, import_upload, run_upload
 from utility.models import BaseModel
 
 from .audit import RecordAudit, RecordAuditAction
-from .schema_models import (AdministrativeApproval, AdministrativeRevision,
-                            BoqDetail, EventImage, ExtensionOfTime,
-                            FinancialProgress,
-                            FinancialProjection, PhysicalProgress,
-                            PhysicalProgressDetails, PhysicalProgressImage,
-                            PhysicalProgressPhoto, PreliminaryProjectDetail,
-                            ProjectAgreement, ProjectBill, ProjectBillPayment,
-                            ProjectConsultant, ProjectDpr, ProjectEvent, ProjectKeyFact,
-                            ProjectIssue, ProjectMilestone, SupplementaryDetail,
-                            TechnicalApproval, TechnicalRevision,
-                            TechnicalSanction, TenderDetail)
+from .schema_models import (
+    AdministrativeApproval,
+    AdministrativeRevision,
+    BoqDetail,
+    EventImage,
+    ExtensionOfTime,
+    FinancialProgress,
+    FinancialProjection,
+    PhysicalProgress,
+    PhysicalProgressDetails,
+    PhysicalProgressImage,
+    PhysicalProgressPhoto,
+    PreliminaryProjectDetail,
+    ProjectAgreement,
+    ProjectBill,
+    ProjectBillPayment,
+    ProjectConsultant,
+q    ProjectConsultantAllocation,
+    ProjectDpr,
+    ProjectEvent,
+    ProjectIssue,
+    ProjectKeyFact,
+    ProjectMilestone,
+    SupplementaryDetail,
+    TechnicalApproval,
+    TechnicalRevision,
+    TechnicalSanction,
+    TenderDetail,
+)
 
 
 def agency_status_order_upload(instance, filename):
@@ -511,6 +528,7 @@ class ConsultantMaster(BaseModel):
         on_delete=models.PROTECT,
         related_name="consultants",
     )
+    serial_number = models.PositiveIntegerField(null=True, blank=True)
     contact_no1 = models.CharField(max_length=32, blank=True)
     contact_no2 = models.CharField(max_length=32, blank=True)
     city = models.CharField(max_length=120, blank=True)
@@ -547,6 +565,14 @@ class ConsultantMaster(BaseModel):
         db_table = "rg_consultant_master"
         ordering = ["name"]
         constraints = [
+            models.UniqueConstraint(
+                fields=["consultant_type", "serial_number"],
+                name="rg_cons_type_serial_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(serial_number__gt=0) | Q(serial_number__isnull=True),
+                name="rg_cons_serial_positive",
+            ),
             models.UniqueConstraint(
                 fields=["cin_no"],
                 condition=~Q(cin_no=""),
@@ -644,6 +670,7 @@ class Project(BaseModel):
     source_file = models.CharField(max_length=255, blank=True)
     source_sheet = models.CharField(max_length=80, blank=True)
     source_row = models.IntegerField(null=True, blank=True)
+
     class Meta:
         db_table = "rg_projects"
         unique_together = [("natural_key", "natural_key_collision_seq")]
