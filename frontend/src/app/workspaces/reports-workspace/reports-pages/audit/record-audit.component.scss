@@ -1,0 +1,168 @@
+:host {
+  display: block;
+  color: #1f2937;
+}
+
+.audit-page {
+  padding: 1.0rem;
+  font-size: 0.75rem;
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+
+  h1 {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  p {
+    margin: 0.25rem 0 0;
+    color: #6b7280;
+  }
+}
+
+.result-count {
+  color: #4b5563;
+  font-weight: 700;
+}
+
+.filters {
+  display: flex;
+  align-items: end;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  margin-bottom: 0.5rem;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.3rem;
+
+  label {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 3rem;
+    color: #4b5563;
+  }
+
+  input,
+  select {
+    box-sizing: border-box;
+    min-height: 1rem;
+    padding: 0.4rem 0.4rem;
+    border: 1px solid #d1d5db;
+    border-radius: 0.5rem;
+    background: #fff;
+    color: #1f2937;
+  }
+}
+
+.filter-actions {
+  display: flex;
+  gap: 0.3rem;
+  
+  button {
+    min-height: 1rem;
+    padding: 0.2rem 0.4rem;
+    border: 1px solid #2563eb;
+    border-radius: 0.2rem;
+    background: #2563eb;
+    color: #fff;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.65;
+    }
+
+    &.secondary {
+      border-color: #d1d5db;
+      background: #fff;
+      color: #374151;
+    }
+  }
+}
+
+.table-wrapper {
+  max-height: 60vh;
+  overflow-y: auto;
+  overflow-x: auto;
+
+  border: 1px solid #e5e7eb;
+  border-radius: 0.3rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 0.75rem;
+
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #f9fafb;
+    color: #374151;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  th,
+  td {
+    padding: 0.65rem 0.75rem;
+    white-space: nowrap;
+    border-bottom: 1px solid #e5e7eb;
+    vertical-align: middle;
+  }
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0.6rem;
+  border: 1px solid #e5e7eb;
+  border-top: 0;
+  background: #f9fafb;
+
+  button {
+    padding: 0.35rem 0.7rem;
+    border: 1px solid #d1d5db;
+    border-radius: 0.25rem;
+    background: #fff;
+    color: #374151;
+    cursor: pointer;
+    font-size: 0.75rem;
+
+    &:hover:not(:disabled) {
+      background: #f3f4f6;
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+  }
+
+  span {
+    color: #4b5563;
+    font-weight: 600;
+  }
+}
+
+.error {
+  color: #b91c1c;
+}
+
+.loading,
+.empty-state {
+  padding: 1.0rem;
+  color: #6b7280;
+  text-align: center;
+}
