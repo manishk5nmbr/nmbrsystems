@@ -10,24 +10,26 @@
       </a>
     }
   </div>
-  @if (isAdmin) {
+  @if (canManageCurrentMaster()) {
     <div class="fields-bar__actions">
-      <span
-        [title]="
-          unusedCount()
-            ? 'Remove every ' + copy().noun + ' with 0 projects'
-            : 'No unused ' + copy().noun + 's with 0 projects'
-        "
-      >
-        <app-btn
-          variant="secondary"
-          size="sm"
-          (click)="openBulkDelete()"
-          [disabled]="saving() || !unusedCount()"
+      @if (isAdmin) {
+        <span
+          [title]="
+            unusedCount()
+              ? 'Remove every ' + copy().noun + ' with 0 projects'
+              : 'No unused ' + copy().noun + 's with 0 projects'
+          "
         >
-          Delete unused{{ unusedCount() ? ' (' + unusedCount() + ')' : '' }}
-        </app-btn>
-      </span>
+          <app-btn
+            variant="secondary"
+            size="sm"
+            (click)="openBulkDelete()"
+            [disabled]="saving() || !unusedCount()"
+          >
+            Delete unused{{ unusedCount() ? ' (' + unusedCount() + ')' : '' }}
+          </app-btn>
+        </span>
+      }
       <app-btn size="sm" (click)="openCreate()">{{ copy().add }}</app-btn>
     </div>
   }
@@ -122,6 +124,7 @@
             <th>Blacklisted</th>
           }
           @if (isConsultant()) {
+            <th>Serial no.</th>
             <th>Type</th>
             <th>City</th>
             <th>Country</th>
@@ -179,6 +182,7 @@
               <td>{{ row.blacklist_count || 0 }}</td>
             }
             @if (isConsultant()) {
+              <td>{{ row.serial_number ?? '—' }}</td>
               <td>{{ row.consultant_type || '—' }}</td>
               <td>{{ row.city || '—' }}</td>
               <td>{{ row.country || row.country_code || '—' }}</td>
@@ -219,10 +223,21 @@
                   </app-btn>
                 </span>
               }
-              <span [title]="isAdmin ? 'Edit this ' + copy().noun : 'Only admins can edit'">
-                <app-btn size="sm" variant="ghost" [disabled]="!isAdmin" (click)="openEdit(row)">
-                  Edit
-                </app-btn>
+                <span
+                  [title]="
+                    canManageCurrentMaster()
+                      ? 'Edit this ' + copy().noun
+                      : 'Only admins can edit'
+                  "
+                >
+                  <app-btn
+                    size="sm"
+                    variant="ghost"
+                    [disabled]="!canManageCurrentMaster()"
+                    (click)="openEdit(row)"
+                  >
+                    Edit
+                  </app-btn>
               </span>
             </td>
           </tr>
@@ -314,6 +329,19 @@
                 }
               </select>
             </label>
+            @if (isDesignConsultantDraft()) {
+              <label class="rename-field">
+                Serial number
+                <input
+                  type="number"
+                  name="consultantSerialNumber"
+                  min="1"
+                  step="1"
+                  [(ngModel)]="draftSerialNumber"
+                  [disabled]="saving()"
+                />
+              </label>
+            }
             <label class="rename-field rename-field--check">
               <input type="checkbox" name="consultantActive" [(ngModel)]="draftActive" [disabled]="saving()" />
               Active

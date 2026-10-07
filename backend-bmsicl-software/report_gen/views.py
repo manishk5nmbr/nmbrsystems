@@ -4,6 +4,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.db.models import CharField, Count, Exists, OuterRef, Q, Value
@@ -681,6 +682,7 @@ def _serialize_name_consultant(consultant):
         "aadhar_no": consultant.aadhar_no or "",
         "is_active": consultant.is_active,
         "projects": _master_project_count("consultants", consultant),
+        "serial_number": consultant.serial_number,
     }
 
 
@@ -1469,6 +1471,26 @@ def _admin_guard(request):
     return None
 
 
+def _local_engineer_can_manage_consultants(request):
+    host = request.get_host().partition(":")[0].lower()
+    return bool(
+        settings.DEBUG
+        and host in {"localhost", "127.0.0.1"}
+        and request.user.is_authenticated
+        and request.user.role == AuthUser.Role.EDITOR
+    )
+
+
+def _consultant_master_guard(request, kind):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+    if _is_reports_admin(request.user):
+        return None
+    if kind == "consultants" and _local_engineer_can_manage_consultants(request):
+        return None
+    return JsonResponse({"error": "Admin access required"}, status=403)
+
+
 @csrf_exempt
 @require_GET
 def official_geo(request):
@@ -1545,9 +1567,15 @@ def names_collection(request, kind):
         items = _list_master_items(kind, request)
         if items is None:
             return _name_kind_error(kind)
-        return JsonResponse({"items": items})
+        payload = {"items": items}
+        if kind == "consultants":
+            payload["can_manage"] = bool(
+                _is_reports_admin(request.user)
+                or _local_engineer_can_manage_consultants(request)
+            )
+        return JsonResponse(payload)
     if request.method == "POST":
-        denied = _admin_guard(request)
+        denied = _consultant_master_guard(request, kind)
         if denied:
             return denied
         return _create_master_item(request, kind, parse_request_body(request) or {})
@@ -1557,7 +1585,7 @@ def names_collection(request, kind):
 @csrf_exempt
 @require_POST
 def names_item(request, kind, pk):
-    denied = _admin_guard(request)
+    denied = _consultant_master_guard(request, kind)
     if denied:
         return denied
     return _update_master_item(request, kind, pk, parse_request_body(request) or {})

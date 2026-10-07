@@ -85,6 +85,7 @@ SCHEMA_FILE_MODELS = (
     ProjectBillPayment,
 )
 
+
 def _parse_status(value: str) -> str:
     from .views import FieldEditError, _status_codes_matching_label
 
@@ -209,6 +210,10 @@ def _payload(project: Project, request):
 @require_POST
 def project_master_create(request):
     from .activity import record_activity
+    from .consultant_allocation import (
+        ConsultantAllocationError,
+        allocate_next_design_consultant,
+    )
     from .views import FieldEditError
 
     if not can_add(request.user):
@@ -233,6 +238,7 @@ def project_master_create(request):
             if not can_access_district(request.user, project.district_id):
                 raise FieldEditError("This district is outside your access", 403)
             _apply_letter_date(project, body)
+            allocate_next_design_consultant(project, created_by=request.user)
             record_activity(
                 actor=request.user,
                 source=ActivitySource.CELL,
@@ -249,6 +255,8 @@ def project_master_create(request):
             )
     except FieldEditError as exc:
         return JsonResponse({"error": exc.message}, status=exc.status)
+    except ConsultantAllocationError as exc:
+        return JsonResponse({"error": str(exc)}, status=409)
     return JsonResponse({"project": _payload(project, request)}, status=201)
 
 

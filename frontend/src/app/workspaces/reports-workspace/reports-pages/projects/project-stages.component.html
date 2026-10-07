@@ -150,6 +150,116 @@
             }
           </header>
 
+          @if (module.key === 'project-consultants') {
+            <section
+              class="allocation-history"
+              aria-labelledby="allocation-history-title-stages"
+            >
+              <header class="allocation-history__head">
+                <h3 id="allocation-history-title-stages">Design Consultant allocation</h3>
+              </header>
+              @if (allocationError()) {
+                <p class="form-status error" role="alert">{{ allocationError() }}</p>
+              }
+              @if (allocationNotice()) {
+                <p class="form-status ok" role="status">{{ allocationNotice() }}</p>
+              }
+              @if (allocationLoading()) {
+                <p class="status">Refreshing allocation history…</p>
+              } @else if (!allocationRows().length) {
+                <p class="empty">No automatic allocation attempts recorded for this project.</p>
+              } @else {
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Attempt</th>
+                        <th>Consultant</th>
+                        <th>Serial no.</th>
+                        <th>Status</th>
+                        <th>Assigned</th>
+                        <th>Decision / reason</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (allocation of allocationRows(); track allocation.id) {
+                        <tr>
+                          <td>{{ allocation.attempt_number }}</td>
+                          <td>{{ allocation.consultant_name }}</td>
+                          <td>{{ allocation.serial_number }}</td>
+                          <td>
+                            <span
+                              class="allocation-history__status"
+                              [class]="'allocation-history__status--' + allocation.status.toLowerCase()"
+                            >
+                              {{ allocation.status }}
+                            </span>
+                          </td>
+                          <td>{{ allocationDate(allocation.assigned_at) }}</td>
+                          <td>
+                            @if (allocation.status === 'DENIED') {
+                              {{ allocation.denial_reason }}
+                              <small>
+                                {{ allocationDate(allocation.decided_at) }}
+                                @if (allocation.decided_by_name) {
+                                  · {{ allocation.decided_by_name }}
+                                }
+                              </small>
+                            } @else if (allocation.status === 'ACCEPTED') {
+                              Accepted {{ allocationDate(allocation.decided_at) }}
+                              @if (allocation.decided_by_name) {
+                                <small>· {{ allocation.decided_by_name }}</small>
+                              }
+                            } @else {
+                              —
+                            }
+                          </td>
+                          <td class="allocation-history__actions">
+                            @if (allocationCanDecide() && allocation.status === 'PENDING') {
+                              <button
+                                type="button"
+                                class="allocation-history__accept"
+                                [disabled]="allocationSavingId() !== null"
+                                (click)="decideAllocation(allocation, 'ACCEPTED')"
+                              >
+                                Accept
+                              </button>
+                              <input
+                                type="text"
+                                class="allocation-history__reason"
+                                placeholder="Reason for denial"
+                                [ngModel]="allocationReasons()[allocation.id] || ''"
+                                (ngModelChange)="setAllocationReason(allocation.id, $event)"
+                                [disabled]="allocationSavingId() !== null"
+                                [attr.aria-label]="'Denial reason for ' + allocation.consultant_name"
+                              />
+                              <button
+                                type="button"
+                                class="allocation-history__deny"
+                                [disabled]="
+                                  allocationSavingId() !== null ||
+                                  !hasAllocationReason(allocation.id)
+                                "
+                                (click)="decideAllocation(allocation, 'DENIED')"
+                              >
+                                {{ allocationSavingId() === allocation.id ? 'Saving…' : 'Deny' }}
+                              </button>
+                            } @else if (allocation.reassigned_from_id) {
+                              Reassigned from attempt {{ allocation.attempt_number - 1 }}
+                            } @else {
+                              —
+                            }
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </section>
+          }
+
           @if (!module.readonly) {
             <div class="form form--with-rows">
               @for (group of module.groups; track group.key) {

@@ -150,6 +150,7 @@ export class ReportsNamesComponent implements OnInit {
 
   protected readonly tabs = TABS;
   protected readonly isAdmin = this.auth.isAdmin();
+  protected readonly canManageConsultants = signal(false);
   protected readonly kind = signal<NameKind>('districts');
   protected readonly items = signal<NameRow[]>([]);
   protected readonly districts = signal<NameRow[]>([]);
@@ -181,6 +182,7 @@ export class ReportsNamesComponent implements OnInit {
   protected draftRegistrationNumber = '';
   protected draftCompanyTypeId: number | '' = '';
   protected draftConsultantTypeId: number | '' = '';
+  protected draftSerialNumber: number | null = null;
   protected draftContact1 = '';
   protected draftContact2 = '';
   protected draftEmail = '';
@@ -304,6 +306,7 @@ export class ReportsNamesComponent implements OnInit {
         return;
       }
       this.kind.set(kind as NameKind);
+      this.canManageConsultants.set(false);
       this.q.set('');
       this.districtFilter.set('');
       this.officialFilter.set('all');
@@ -323,6 +326,9 @@ export class ReportsNamesComponent implements OnInit {
       next: (res) => {
         this.loading.set(false);
         this.items.set(res.items);
+        this.canManageConsultants.set(
+          this.kind() === 'consultants' && res.can_manage === true,
+        );
       },
       error: () => {
         this.loading.set(false);
@@ -378,8 +384,12 @@ export class ReportsNamesComponent implements OnInit {
     return Boolean(this.isAdmin && row && !(row.projects || 0) && !row.seeded);
   }
 
+  protected canManageCurrentMaster(): boolean {
+    return this.isAdmin || (this.isConsultant() && this.canManageConsultants());
+  }
+
   protected openCreate(): void {
-    if (!this.isAdmin) {
+    if (!this.canManageCurrentMaster()) {
       return;
     }
     this.resetBulkDelete();
@@ -401,7 +411,7 @@ export class ReportsNamesComponent implements OnInit {
   }
 
   protected openEdit(row: NameRow): void {
-    if (!this.isAdmin) {
+    if (!this.canManageCurrentMaster()) {
       return;
     }
     this.closeStatusEditor();
@@ -567,7 +577,7 @@ export class ReportsNamesComponent implements OnInit {
   }
 
   protected save(): void {
-    if (!this.isAdmin || this.saving()) {
+    if (!this.canManageCurrentMaster() || this.saving()) {
       return;
     }
     const name = this.draftName.trim();
@@ -610,6 +620,14 @@ export class ReportsNamesComponent implements OnInit {
     if (kind === 'consultants') {
       if (!this.draftConsultantTypeId) {
         this.error.set('Choose a consultant type');
+        return;
+      }
+      if (
+        this.isDesignConsultantDraft() &&
+        (!Number.isInteger(Number(this.draftSerialNumber)) ||
+          Number(this.draftSerialNumber) < 1)
+      ) {
+        this.error.set('Enter a positive serial number for the Design Consultant');
         return;
       }
       const fieldErrors = this.validateConsultantDraft();
@@ -852,9 +870,19 @@ export class ReportsNamesComponent implements OnInit {
     );
   }
 
+  protected isDesignConsultantDraft(): boolean {
+    const selectedId = Number(this.draftConsultantTypeId);
+    return this.consultantTypes().some(
+      (type) =>
+        type.id === selectedId &&
+        type.name.trim().toLowerCase() === 'design consultant',
+    );
+  }
+
   private resetConsultantDraft(): void {
     const india = this.countries().find((item) => item.code === 'IN');
     this.draftConsultantTypeId = '';
+    this.draftSerialNumber = null;
     this.draftContact1 = '';
     this.draftContact2 = '';
     this.draftCity = '';
@@ -872,6 +900,7 @@ export class ReportsNamesComponent implements OnInit {
 
   private hydrateConsultantDraft(row: NameRow): void {
     this.draftConsultantTypeId = row.consultant_type_id || '';
+    this.draftSerialNumber = row.serial_number ?? null;
     this.draftContact1 = row.contact_no1 || '';
     this.draftContact2 = row.contact_no2 || '';
     this.draftCity = row.city || '';
@@ -889,6 +918,7 @@ export class ReportsNamesComponent implements OnInit {
   private consultantPayload(): Record<string, string | number | null> {
     return {
       consultant_type_id: this.draftConsultantTypeId ? Number(this.draftConsultantTypeId) : null,
+      serial_number: this.isDesignConsultantDraft() ? this.draftSerialNumber : null,
       contact_no1: this.draftContact1.trim(),
       contact_no2: this.draftContact2.trim(),
       city: this.draftCity.trim(),

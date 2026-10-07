@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import master_crud, master_grid, views
+from . import allocation_api, master_crud, master_grid, views
 
 app_name = "report_gen"
 
@@ -58,6 +58,16 @@ urlpatterns = [
         "projects/<int:project_id>/lifecycle/",
         views.project_lifecycle_bundle,
         name="project_lifecycle_bundle",
+    ),
+    path(
+        "projects/<int:project_id>/consultant-allocations/",
+        allocation_api.project_consultant_allocation_list,
+        name="project_consultant_allocation_list",
+    ),
+    path(
+        "projects/<int:project_id>/consultant-allocations/<int:allocation_id>/decision/",
+        allocation_api.project_consultant_allocation_decision,
+        name="project_consultant_allocation_decision",
     ),
     path(
         "projects/<int:project_id>/lifecycle/<slug:kind>/reuse-options/",
@@ -122,9 +132,7 @@ urlpatterns = [
     path("ingest/clear/", views.ingest_clear, name="ingest_clear"),
     path("cleanup/", views.cleanup_profile, name="cleanup_profile"),
     path("cleanup/merge/", views.cleanup_merge, name="cleanup_merge"),
-    path(
-        "ingest/<int:batch_id>/file/", views.ingest_file, name="ingest_file"
-    ),
+    path("ingest/<int:batch_id>/file/", views.ingest_file, name="ingest_file"),
     path(
         "ingest/<int:batch_id>/", views.ingest_batch_detail, name="ingest_batch_detail"
     ),

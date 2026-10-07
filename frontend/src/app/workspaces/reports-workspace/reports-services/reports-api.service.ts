@@ -1453,9 +1453,12 @@ export class ReportsApiService {
   }
 
   nameRows(kind: string) {
-    return this.http.get<{ items: NameRow[] }>(`${this.apiUrl}/names/${kind}/`, {
+    return this.http.get<{ items: NameRow[]; can_manage?: boolean }>(
+      `${this.apiUrl}/names/${kind}/`,
+      {
       withCredentials: true,
-    });
+      },
+    );
   }
 
   officialGeo() {
@@ -1523,6 +1526,26 @@ export class ReportsApiService {
   projectLifecycle(projectId: number) {
     return this.http.get<ProjectLifecycleBundle>(
       `${this.apiUrl}/projects/${projectId}/lifecycle/`,
+      { withCredentials: true },
+    );
+  }
+
+  projectConsultantAllocations(projectId: number) {
+    return this.http.get<ProjectConsultantAllocations>(
+      `${this.apiUrl}/projects/${projectId}/consultant-allocations/`,
+      { withCredentials: true },
+    );
+  }
+
+  decideProjectConsultantAllocation(
+    projectId: number,
+    allocationId: number,
+    decision: 'ACCEPTED' | 'DENIED',
+    denialReason = '',
+  ) {
+    return this.http.post<ProjectConsultantAllocationDecision>(
+      `${this.apiUrl}/projects/${projectId}/consultant-allocations/${allocationId}/decision/`,
+      { decision, denial_reason: denialReason },
       { withCredentials: true },
     );
   }
@@ -1657,6 +1680,33 @@ export interface LifecycleRecord {
   photos?: unknown;
   photo_count?: number;
   [key: string]: unknown;
+}
+
+export interface ProjectConsultantAllocation {
+  id: number;
+  project_id: number;
+  consultant_id: number;
+  consultant_name: string;
+  serial_number: number;
+  attempt_number: number;
+  status: 'PENDING' | 'ACCEPTED' | 'DENIED';
+  denial_reason: string;
+  assigned_at: string;
+  decided_at: string | null;
+  decided_by_id: number | null;
+  decided_by_name?: string | null;
+  reassigned_from_id: number | null;
+}
+
+export interface ProjectConsultantAllocations {
+  items: ProjectConsultantAllocation[];
+  can_decide: boolean;
+}
+
+export interface ProjectConsultantAllocationDecision {
+  allocation: ProjectConsultantAllocation;
+  reassignment: ProjectConsultantAllocation | null;
+  reassignment_error?: string;
 }
 
 export interface ProjectLifecycleModule {
@@ -1810,6 +1860,7 @@ export interface NameRow {
   company_type?: string;
   consultant_type_id?: number | null;
   consultant_type?: string;
+  serial_number?: number | null;
   contact_no1?: string;
   contact_no2?: string;
   email_id?: string;
