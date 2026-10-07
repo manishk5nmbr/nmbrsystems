@@ -1197,12 +1197,7 @@ export class ProjectMetadataFields {
 
   protected masterLabel(key: string, item: NameRow): string {
     if (key === 'fund') {
-      const code = (item.code || '').trim();
-      const name = (item.name || '').trim();
-      if (code && name && !this.sameText(code, name)) {
-        return `${code} · ${name}`;
-      }
-      return name || code;
+      return (item.name || '').trim() || (item.code || '').trim();
     }
     return item.name;
   }
