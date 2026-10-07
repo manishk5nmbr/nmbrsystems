@@ -25,6 +25,8 @@ export class RecordAuditComponent implements OnInit {
     limit: 50,
   };
 
+  private pageSize = 50;
+
   items = signal<RecordAudit[]>([]);
   columns = signal<string[]>([]);
   count = signal(0);
@@ -44,6 +46,7 @@ export class RecordAuditComponent implements OnInit {
 
     const requestFilters = {
       ...this.filters,
+      limit: this.pageSize,
       page: this.currentPage()
     };
 
@@ -58,7 +61,7 @@ export class RecordAuditComponent implements OnInit {
       },
       error: (error) => {
         this.errorMessage.set(
-          error?.error?.message || 'Could not load the audit records.'
+          error?.error?.error || 'Could not load the audit records.'
         );
         
         this.items.set([]);
@@ -106,7 +109,7 @@ export class RecordAuditComponent implements OnInit {
   }
 
   get totalPages(): number {
-    return Math.ceil(this.count() / (this.filters.limit ?? 50));
+    return Math.ceil(this.count() / this.pageSize);
   }
 
   nextPage(): void {
@@ -130,12 +133,14 @@ export class RecordAuditComponent implements OnInit {
       action: '',
       limit: 50,
     };
+    this.pageSize = 50;
 
     this.currentPage.set(1);
     this.load();
   }
 
   applyFilters(): void {
+    this.pageSize = this.filters.limit ?? 50;
     this.currentPage.set(1);
     this.load();
   }

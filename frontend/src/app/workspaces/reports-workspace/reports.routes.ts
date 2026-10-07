@@ -201,6 +201,7 @@ export const REPORTS_ROUTES: Routes = [
   {
     path: 'activity-log',
     component: RecordAuditComponent,
+    canActivate: [adminGuard],
   },
   { path: 'generate', redirectTo: 'generate/R1', pathMatch: 'full' },
   { path: 'generate/ABS', redirectTo: '/reports/abstract', pathMatch: 'full' },
