@@ -228,6 +228,8 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
 
   protected selectCell(row: ReportProject, col: ExcelColumn, event: Event): void {
     event.stopPropagation();
+    // stopPropagation keeps this click from reaching document:click, so close the menu here.
+    this.openFilter = null;
     this.selectedKey = `${row.id}:${col.key}`;
   }
 
@@ -384,10 +386,19 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     this.writeQuery();
   }
 
+  @HostListener('document:click')
+  protected closeMenus(): void {
+    this.openFilter = null;
+  }
+
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     if (this.createOpen()) {
       this.closeCreate();
+      return;
+    }
+    if (this.openFilter) {
+      this.openFilter = null;
       return;
     }
     this.selectedKey = null;
