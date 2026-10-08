@@ -1,7 +1,14 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectorRef, Component, inject, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectorRef,
+  Component,
+  inject,
+  input,
+  output,
+  signal,
+  WritableSignal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { catchError, forkJoin, of } from 'rxjs';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { UploadHint } from '../../../../shared/components/upload-hint/upload-hint';
 import { pickMapLocation } from '../../../../shared/components/photo-capture/map-picker';
@@ -1061,31 +1068,25 @@ export class ProjectMetadataFields {
   private readonly officialGeo = signal<OfficialGeo | null>(null);
 
   constructor() {
-    // One failing list must not blank every dropdown, so each load recovers on its own.
-    const rows = (kind: string) =>
-      this.api.nameRows(kind).pipe(catchError(() => of({ items: [] as NameRow[] })));
-    forkJoin({
-      districts: rows('districts'),
-      constituencies: rows('constituencies'),
-      blocks: rows('blocks'),
-      subdivisions: rows('subdivisions'),
-      panchayats: rows('panchayats'),
-      schemes: rows('schemes'),
-      facilities: rows('facilities'),
-      agencies: rows('agencies'),
-      geo: this.api.officialGeo().pipe(catchError(() => of(null))),
-    }).subscribe({
-      next: (res) => {
-        this.masterDistricts.set(res.districts.items || []);
-        this.masterConstituencies.set(res.constituencies.items || []);
-        this.masterBlocks.set(res.blocks.items || []);
-        this.masterSubdivisions.set(res.subdivisions.items || []);
-        this.masterPanchayats.set(res.panchayats.items || []);
-        this.masterSchemes.set(res.schemes.items || []);
-        this.masterFacilities.set(res.facilities.items || []);
-        this.masterAgencies.set(res.agencies.items || []);
-        this.officialGeo.set(res.geo);
-      },
+    // Load each master list on its own so a slow one (blocks) doesn't hold back the rest,
+    // and one failing list doesn't blank every dropdown.
+    const masters: [string, WritableSignal<NameRow[]>][] = [
+      ['schemes', this.masterSchemes],
+      ['facilities', this.masterFacilities],
+      ['districts', this.masterDistricts],
+      ['subdivisions', this.masterSubdivisions],
+      ['panchayats', this.masterPanchayats],
+      ['agencies', this.masterAgencies],
+      ['constituencies', this.masterConstituencies],
+      ['blocks', this.masterBlocks],
+    ];
+    for (const [kind, target] of masters) {
+      this.api.nameRows(kind).subscribe({
+        next: (res) => target.set(res.items || []),
+      });
+    }
+    this.api.officialGeo().subscribe({
+      next: (geo) => this.officialGeo.set(geo),
     });
   }
 
@@ -1348,12 +1349,7 @@ export class ProjectMetadataFields {
 
   protected masterLabel(key: string, item: NameRow): string {
     if (key === 'fund') {
-      const code = (item.code || '').trim();
-      const name = (item.name || '').trim();
-      if (code && name && !this.sameText(code, name)) {
-        return `${code} · ${name}`;
-      }
-      return name || code;
+      return (item.name || '').trim() || (item.code || '').trim();
     }
     return item.name;
   }
