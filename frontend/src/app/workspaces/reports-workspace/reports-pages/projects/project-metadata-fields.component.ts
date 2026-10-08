@@ -1,14 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
-import {
-  ChangeDetectorRef,
-  Component,
-  inject,
-  input,
-  output,
-  signal,
-  WritableSignal,
-} from '@angular/core';
+import { ChangeDetectorRef, Component, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { catchError, forkJoin, of } from 'rxjs';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { UploadHint } from '../../../../shared/components/upload-hint/upload-hint';
 import { pickMapLocation } from '../../../../shared/components/photo-capture/map-picker';
@@ -172,6 +165,7 @@ export const FORM_SECTIONS: FormSection[] = [
         { key: 'project_group_name', label: 'Project group' },
       ],
       [{ key: 'project_name', label: 'Name of project' }],
+      [{ key: 'facility_type', label: 'Facility type' }],
       [{ key: 'description', label: 'Description' }],
       [{ key: 'project_letter_num', label: 'Project letter no.' }],
     ],
@@ -324,6 +318,7 @@ const IDENTITY_SECTIONS: FormSection[] = [
         { key: 'project_group_name', label: 'Project group' },
       ],
       [{ key: 'project_name', label: 'Name of project' }],
+      [{ key: 'facility_type', label: 'Facility type' }],
       [
         { key: 'project_letter_num', label: 'Project letter no.' },
         { key: 'project_letter_date', label: 'Project letter date' },
@@ -363,6 +358,7 @@ const IDENTITY_SECTIONS: FormSection[] = [
   imports: [FormsModule, NgTemplateOutlet, Btn, UploadHint],
   host: {
     '[class.identity-only]': 'identityOnly()',
+    '(document:click)': 'onDocumentClick($event)',
   },
   styles: `
     :host {
@@ -592,6 +588,71 @@ const IDENTITY_SECTIONS: FormSection[] = [
       cursor: pointer;
     }
 
+    /* The list sits in the page flow (not floating) so it always opens downward
+       and is never clipped by the section's overflow. */
+    .dd__btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      width: 100%;
+      margin: 0;
+      border: 1px solid var(--gpms-border-strong, #d0d5dd);
+      border-radius: 8px;
+      padding: 0.42rem 0.55rem;
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 500;
+      text-align: left;
+      color: var(--gpms-text);
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .dd__btn:disabled {
+      cursor: not-allowed;
+      background: #f4f5f8;
+      color: var(--gpms-text-muted);
+    }
+
+    .dd--open .dd__btn svg {
+      transform: rotate(180deg);
+    }
+
+    .dd__list {
+      margin-top: 0.25rem;
+      max-height: 15rem;
+      overflow-y: auto;
+      border: 1px solid var(--gpms-border-strong, #d0d5dd);
+      border-radius: 8px;
+      background: #fff;
+    }
+
+    .dd__opt {
+      display: block;
+      width: 100%;
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+      padding: 0.45rem 0.65rem;
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 500;
+      text-align: left;
+      color: var(--gpms-text);
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .dd__opt:hover {
+      background: #eef2ff;
+    }
+
+    .dd__opt--on {
+      background: #dbe4ff;
+      font-weight: 600;
+    }
+
     input:disabled,
     select:disabled,
     textarea:disabled {
@@ -799,7 +860,38 @@ const IDENTITY_SECTIONS: FormSection[] = [
         @for (field of row; track field.key) {
           <label [class.wide]="isWide(field, row)">
             {{ field.label }}{{ requiredMark(field.key) }}
-            @if (isMaster(field.key)) {
+            @if (isDownDropdown(field.key)) {
+              <div class="dd" [class.dd--open]="ddOpen() === field.key">
+                <button
+                  type="button"
+                  class="dd__btn"
+                  [attr.name]="prefix() + field.key"
+                  [disabled]="fieldDisabled(field.key)"
+                  [attr.aria-expanded]="ddOpen() === field.key"
+                  (click)="ddToggle(field.key, $event)"
+                >
+                  <span>{{ ddLabel(field.key) }}</span>
+                  <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+                    <path fill="currentColor" d="M2 4l4 4 4-4z" />
+                  </svg>
+                </button>
+                @if (ddOpen() === field.key) {
+                  <div class="dd__list" role="listbox" (click)="$event.preventDefault()">
+                    @for (opt of ddOptions(field.key); track opt.value) {
+                      <button
+                        type="button"
+                        role="option"
+                        class="dd__opt"
+                        [class.dd__opt--on]="(draft()[field.key] || '') === opt.value"
+                        (click)="ddPick(field.key, opt.value)"
+                      >
+                        {{ opt.label }}
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+            } @else if (isMaster(field.key)) {
               <select
                 [(ngModel)]="draft()[field.key]"
                 [name]="prefix() + field.key"
@@ -964,27 +1056,36 @@ export class ProjectMetadataFields {
   private readonly masterSubdivisions = signal<NameRow[]>([]);
   private readonly masterPanchayats = signal<NameRow[]>([]);
   private readonly masterSchemes = signal<NameRow[]>([]);
+  private readonly masterFacilities = signal<NameRow[]>([]);
   private readonly masterAgencies = signal<NameRow[]>([]);
   private readonly officialGeo = signal<OfficialGeo | null>(null);
 
   constructor() {
-    // Load each master list on its own so a slow one (blocks) doesn't hold back the rest.
-    const masters: [string, WritableSignal<NameRow[]>][] = [
-      ['schemes', this.masterSchemes],
-      ['districts', this.masterDistricts],
-      ['subdivisions', this.masterSubdivisions],
-      ['panchayats', this.masterPanchayats],
-      ['agencies', this.masterAgencies],
-      ['constituencies', this.masterConstituencies],
-      ['blocks', this.masterBlocks],
-    ];
-    for (const [kind, target] of masters) {
-      this.api.nameRows(kind).subscribe({
-        next: (res) => target.set(res.items || []),
-      });
-    }
-    this.api.officialGeo().subscribe({
-      next: (geo) => this.officialGeo.set(geo),
+    // One failing list must not blank every dropdown, so each load recovers on its own.
+    const rows = (kind: string) =>
+      this.api.nameRows(kind).pipe(catchError(() => of({ items: [] as NameRow[] })));
+    forkJoin({
+      districts: rows('districts'),
+      constituencies: rows('constituencies'),
+      blocks: rows('blocks'),
+      subdivisions: rows('subdivisions'),
+      panchayats: rows('panchayats'),
+      schemes: rows('schemes'),
+      facilities: rows('facilities'),
+      agencies: rows('agencies'),
+      geo: this.api.officialGeo().pipe(catchError(() => of(null))),
+    }).subscribe({
+      next: (res) => {
+        this.masterDistricts.set(res.districts.items || []);
+        this.masterConstituencies.set(res.constituencies.items || []);
+        this.masterBlocks.set(res.blocks.items || []);
+        this.masterSubdivisions.set(res.subdivisions.items || []);
+        this.masterPanchayats.set(res.panchayats.items || []);
+        this.masterSchemes.set(res.schemes.items || []);
+        this.masterFacilities.set(res.facilities.items || []);
+        this.masterAgencies.set(res.agencies.items || []);
+        this.officialGeo.set(res.geo);
+      },
     });
   }
 
@@ -1123,6 +1224,46 @@ export class ProjectMetadataFields {
     return MASTER_KEYS.has(key);
   }
 
+  protected readonly ddOpen = signal('');
+
+  protected isDownDropdown(key: string): boolean {
+    return key === 'facility_type';
+  }
+
+  protected ddToggle(key: string, event: Event): void {
+    event.preventDefault();
+    this.ddOpen.update((open) => (open === key ? '' : key));
+  }
+
+  protected ddOptions(key: string): { value: string; label: string }[] {
+    const options = [{ value: '', label: this.masterPlaceholder(key) }];
+    const orphan = this.orphanMasterValue(key);
+    if (orphan) {
+      options.push({ value: orphan, label: `${orphan} (in data)` });
+    }
+    for (const item of this.masterOptions(key)) {
+      options.push({ value: this.masterBindValue(key, item), label: this.masterLabel(key, item) });
+    }
+    return options;
+  }
+
+  protected ddLabel(key: string): string {
+    const current = (this.draft()[key] || '').trim();
+    const match = this.ddOptions(key).find((opt) => opt.value === current);
+    return match ? match.label : current || this.masterPlaceholder(key);
+  }
+
+  protected ddPick(key: string, value: string): void {
+    this.draft()[key] = value;
+    this.ddOpen.set('');
+  }
+
+  protected onDocumentClick(event: Event): void {
+    if (this.ddOpen() && !(event.target as HTMLElement | null)?.closest?.('.dd')) {
+      this.ddOpen.set('');
+    }
+  }
+
   protected masterLocked(key: string): boolean {
     return DISTRICT_SCOPED_KEYS.has(key) && !this.selectedDistrict();
   }
@@ -1148,6 +1289,9 @@ export class ProjectMetadataFields {
     }
     if (key === 'fund') {
       return 'Select source of fund…';
+    }
+    if (key === 'facility_type') {
+      return 'Auto-detect from project name';
     }
     if (key === 'agency') {
       return 'Select agency…';
@@ -1182,6 +1326,9 @@ export class ProjectMetadataFields {
     if (key === 'fund') {
       return this.masterSchemes();
     }
+    if (key === 'facility_type') {
+      return this.masterFacilities();
+    }
     if (key === 'agency') {
       return this.masterAgencies();
     }
@@ -1201,7 +1348,12 @@ export class ProjectMetadataFields {
 
   protected masterLabel(key: string, item: NameRow): string {
     if (key === 'fund') {
-      return (item.name || '').trim() || (item.code || '').trim();
+      const code = (item.code || '').trim();
+      const name = (item.name || '').trim();
+      if (code && name && !this.sameText(code, name)) {
+        return `${code} · ${name}`;
+      }
+      return name || code;
     }
     return item.name;
   }

@@ -13,6 +13,7 @@ export const MASTER_IDENTITY_KEYS = [
   'latitude',
   'longitude',
   'fund',
+  'facility_type',
   'project_group_name',
   'project_name',
   'description',

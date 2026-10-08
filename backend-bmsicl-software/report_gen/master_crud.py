@@ -163,10 +163,21 @@ def _apply_identity(project: Project, body: dict) -> None:
         raise FieldEditError("Name of Project is required")
     if not project.district_id:
         raise FieldEditError("District Name is required")
-    facility_code, major = classify_facility(
-        project.project_name, project.location_text or ""
-    )
-    facility = FacilityType.objects.filter(code=facility_code).first()
+    chosen = str(body.get("facility_type") or "").strip()
+    facility = None
+    major = ""
+    if chosen:
+        facility = (
+            FacilityType.objects.filter(name_en__iexact=chosen).first()
+            or FacilityType.objects.filter(code__iexact=chosen).first()
+        )
+        if not facility:
+            raise FieldEditError("Select a valid facility type")
+    else:
+        facility_code, major = classify_facility(
+            project.project_name, project.location_text or ""
+        )
+        facility = FacilityType.objects.filter(code=facility_code).first()
     project.facility_type = facility
     project.major_project_class = major or (
         facility.major_project_class if facility else ""

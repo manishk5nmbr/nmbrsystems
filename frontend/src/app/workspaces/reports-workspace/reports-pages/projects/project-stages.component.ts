@@ -82,6 +82,7 @@ const MASTER_FIELD_LABELS: [string, string][] = [
   ['latitude', 'Latitude'],
   ['longitude', 'Longitude'],
   ['fund', 'Source of Fund'],
+  ['facility_type', 'Facility Type'],
   ['project_group_name', 'Project Group Name'],
   ['project_name', 'Name of Project'],
   ['description', 'Description'],
@@ -345,7 +346,15 @@ export class ProjectStagesComponent implements OnInit {
     }
     target.scrollIntoView({ block: 'center', behavior: 'smooth' });
     target.classList.add('field--found');
-    target.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true });
+    const dropdown = target.querySelector<HTMLButtonElement>('.dd__btn');
+    if (dropdown) {
+      dropdown.focus({ preventScroll: true });
+      if (dropdown.getAttribute('aria-expanded') !== 'true') {
+        dropdown.click();
+      }
+    } else {
+      target.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true });
+    }
     setTimeout(() => target.classList.remove('field--found'), 1800);
   }
 
