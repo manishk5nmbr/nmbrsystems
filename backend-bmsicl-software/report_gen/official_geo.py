@@ -83,6 +83,7 @@ def _pairs_for(kind: str) -> tuple[tuple[str, str], ...]:
     return ()
 
 
+@lru_cache(maxsize=2)
 def _index(kind: str):
     by_district: dict[str, list[tuple[str, str]]] = {}
     by_name: dict[str, list[tuple[str, str]]] = {}
@@ -160,6 +161,7 @@ class GeoSuggestion:
         }
 
 
+@lru_cache(maxsize=8192)
 def suggest_place(kind: str, district: str, name: str) -> GeoSuggestion:
     stored = " ".join((name or "").split())
     stored_district = " ".join((district or "").split())

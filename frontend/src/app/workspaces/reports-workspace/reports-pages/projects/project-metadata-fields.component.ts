@@ -1,7 +1,14 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectorRef, Component, inject, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectorRef,
+  Component,
+  inject,
+  input,
+  output,
+  signal,
+  WritableSignal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { forkJoin } from 'rxjs';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { UploadHint } from '../../../../shared/components/upload-hint/upload-hint';
 import { pickMapLocation } from '../../../../shared/components/photo-capture/map-picker';
@@ -961,26 +968,23 @@ export class ProjectMetadataFields {
   private readonly officialGeo = signal<OfficialGeo | null>(null);
 
   constructor() {
-    forkJoin({
-      districts: this.api.nameRows('districts'),
-      constituencies: this.api.nameRows('constituencies'),
-      blocks: this.api.nameRows('blocks'),
-      subdivisions: this.api.nameRows('subdivisions'),
-      panchayats: this.api.nameRows('panchayats'),
-      schemes: this.api.nameRows('schemes'),
-      agencies: this.api.nameRows('agencies'),
-      geo: this.api.officialGeo(),
-    }).subscribe({
-      next: (res) => {
-        this.masterDistricts.set(res.districts.items || []);
-        this.masterConstituencies.set(res.constituencies.items || []);
-        this.masterBlocks.set(res.blocks.items || []);
-        this.masterSubdivisions.set(res.subdivisions.items || []);
-        this.masterPanchayats.set(res.panchayats.items || []);
-        this.masterSchemes.set(res.schemes.items || []);
-        this.masterAgencies.set(res.agencies.items || []);
-        this.officialGeo.set(res.geo);
-      },
+    // Load each master list on its own so a slow one (blocks) doesn't hold back the rest.
+    const masters: [string, WritableSignal<NameRow[]>][] = [
+      ['schemes', this.masterSchemes],
+      ['districts', this.masterDistricts],
+      ['subdivisions', this.masterSubdivisions],
+      ['panchayats', this.masterPanchayats],
+      ['agencies', this.masterAgencies],
+      ['constituencies', this.masterConstituencies],
+      ['blocks', this.masterBlocks],
+    ];
+    for (const [kind, target] of masters) {
+      this.api.nameRows(kind).subscribe({
+        next: (res) => target.set(res.items || []),
+      });
+    }
+    this.api.officialGeo().subscribe({
+      next: (geo) => this.officialGeo.set(geo),
     });
   }
 
