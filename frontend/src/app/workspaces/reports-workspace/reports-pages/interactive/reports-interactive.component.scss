@@ -87,6 +87,15 @@
 
   li {
     position: relative;
+
+    &[role='button'] {
+      cursor: pointer;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--gpms-primary);
+      outline-offset: 2px;
+    }
   }
 
   .is-active {
