@@ -62,6 +62,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   protected filterPos = { top: 0, left: 0 };
   protected readonly facetValues = signal<string[]>([]);
   protected readonly facetLoading = signal(false);
+  private scrollToRow: number | null = null;
   private loadSub: Subscription | null = null;
   private facetSub: Subscription | null = null;
 
@@ -124,6 +125,13 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
       this.pageInput = this.page;
       this.sort = params.get('sort') ?? '';
       this.dir = params.get('dir') === 'desc' ? 'desc' : 'asc';
+      this.columnFilters.set(this.parseFilters(params.get('filters')));
+      // Coming back from a record: highlight that row and bring it into view.
+      const sel = Number(params.get('sel'));
+      this.scrollToRow = sel > 0 ? sel : null;
+      if (this.scrollToRow) {
+        this.selectedKey = `${this.scrollToRow}:`;
+      }
       this.load();
     });
   }
@@ -292,7 +300,17 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   protected openRecord(row: ReportProject, event?: Event): void {
     event?.stopPropagation();
     event?.preventDefault();
-    this.router.navigate(['/reports/register', row.id, 'stages']);
+    // Remember the filtered list (and this row) so "← Projects" comes back to it.
+    const returnUrl = this.router.serializeUrl(
+      this.router.createUrlTree([], {
+        relativeTo: this.route,
+        queryParams: { sel: row.id },
+        queryParamsHandling: 'merge',
+      }),
+    );
+    this.router.navigate(['/reports/register', row.id, 'stages'], {
+      queryParams: { returnUrl },
+    });
   }
 
   protected openCreate(): void {
@@ -411,6 +429,9 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
       page: this.page > 1 ? this.page : null,
       sort: this.sort || null,
       dir: this.sort && this.dir === 'desc' ? 'desc' : null,
+      filters: this.hasColumnFilters ? JSON.stringify(this.columnFilters()) : null,
+      // The returned-to row highlight is a one-off; drop it once the user moves on.
+      sel: null,
     };
     // The router ignores navigation to the same URL, so reload directly then.
     const current = this.route.snapshot.queryParamMap;
@@ -426,6 +447,36 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
       queryParams,
       queryParamsHandling: 'merge',
     });
+  }
+
+  // Column filters live in the URL so they survive opening a record and coming back.
+  private parseFilters(raw: string | null): Record<string, string> {
+    if (!raw) {
+      return {};
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return {};
+      }
+      return Object.fromEntries(
+        Object.entries(parsed).filter(([, value]) => typeof value === 'string' && value),
+      ) as Record<string, string>;
+    } catch {
+      return {};
+    }
+  }
+
+  private revealReturnedRow(): void {
+    const id = this.scrollToRow;
+    if (!id) {
+      return;
+    }
+    this.scrollToRow = null;
+    // Wait for the new rows to render before scrolling.
+    setTimeout(() =>
+      document.querySelector(`tr[data-row-id="${id}"]`)?.scrollIntoView({ block: 'center' }),
+    );
   }
 
   private listQuery() {
@@ -456,6 +507,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
             (res.districts || []).filter((item) => item.name && item.name !== 'Unassigned'),
           );
           this.loading.set(false);
+          this.revealReturnedRow();
         },
         error: () => {
           this.rows.set([]);

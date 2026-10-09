@@ -203,8 +203,14 @@ export class ProjectStagesComponent implements OnInit {
     return !this.canAdd();
   });
 
-  protected get registerBase(): string {
-    return '/reports/register';
+  // Return to the register with the filters/page the user left it with.
+  protected readonly registerBase = this.returnUrl();
+  protected readonly backLink = this.router.parseUrl(this.registerBase);
+
+  private returnUrl(): string {
+    const url = this.route.snapshot.queryParamMap.get('returnUrl') ?? '';
+    // Only accept the register list itself, never an arbitrary URL.
+    return /^\/reports\/register(\?|$)/.test(url) ? url : '/reports/register';
   }
 
   protected get backLabel(): string {
