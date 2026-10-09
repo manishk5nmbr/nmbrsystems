@@ -618,14 +618,20 @@
           </header>
           <div class="picker-grid">
             @for (col of group.columns; track col.key) {
-              <label class="check-card" [class.check-card--on]="isSelected(col.key)">
-                <input
-                  type="checkbox"
-                  [checked]="isSelected(col.key)"
-                  (change)="toggleColumn(col.key)"
-                />
-                {{ col.label }}
-              </label>
+            <label
+              class="check-card"
+              [class.check-card--on]="isSelected(col.key)"
+              [class.check-card--disabled]="col.key === sheetBy()"
+            >
+              <input
+                type="checkbox"
+                [checked]="isSelected(col.key)"
+                [disabled]="col.key === sheetBy()"
+                (change)="toggleColumn(col.key)"
+              />
+
+              {{ col.label }}
+            </label>
             }
           </div>
         </section>

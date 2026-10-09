@@ -485,18 +485,34 @@ export class ReportsInteractiveComponent {
   }
 
   protected selectGroup(groupId: string, on: boolean): void {
+    const lockedKey = this.sheetBy();
+
     const keys =
       this.pickerGroups()
         .find((group) => group.id === groupId)
-        ?.columns.map((col) => col.key) ?? [];
+        ?.columns
+        .map((col) => col.key)
+        .filter((key) => key !== lockedKey) ?? [];
+
     this.selectedKeys.update((current) => {
       const rest = current.filter((key) => !keys.includes(key));
+
       return this.orderedKeys(on ? [...rest, ...keys] : rest);
     });
   }
 
   protected selectAllColumns(on: boolean): void {
-    this.selectedKeys.set(on ? this.dataColumns().map((col) => col.key) : []);
+    const lockedKey = this.sheetBy();
+    const keepLocked =
+      lockedKey && this.selectedKeys().includes(lockedKey) ? [lockedKey] : [];
+
+    const keys = on
+      ? this.dataColumns()
+          .map((col) => col.key)
+          .filter((key) => key !== lockedKey)
+      : [];
+
+    this.selectedKeys.set(this.orderedKeys([...keepLocked, ...keys]));
   }
 
   protected chooseSheetBy(key: string): void {

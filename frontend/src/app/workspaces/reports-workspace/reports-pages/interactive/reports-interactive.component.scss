@@ -373,6 +373,12 @@
     border-color: var(--gpms-primary);
     background: rgb(26 54 93 / 0.05);
   }
+  
+  &--disabled { 
+    opacity: 0.5;
+    cursor: not-allowed;
+    background: #f3f4f6;
+  }  
 }
 
 .wizard__callout {
