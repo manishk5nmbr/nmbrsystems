@@ -151,6 +151,9 @@ ADMIN_REORDER = (
         ),
     },
 
+    # Migrations
+    "migrations",
+
     # Celery
     {
         "app": "django_celery_beat",
