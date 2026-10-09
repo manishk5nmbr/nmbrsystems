@@ -47,8 +47,7 @@
         <option [ngValue]="200">200</option>
       </select>
     </label>
-
-    <span class="filter-actions"> 
+    <span class="filter-actions">
       <button type="submit">
         {{ loading() ? 'Loading…' : 'Apply filters' }}
       </button>
@@ -64,8 +63,8 @@
 
   @if(loading()) {
     <div class="loading">
-        <app-spinner />
-        Loading audit records…
+      <app-spinner />
+      Loading audit records…
     </div>
   }
 
@@ -89,7 +88,6 @@
             }
           </tr>
         }
-          
         </tbody>
       </table>
     </div>

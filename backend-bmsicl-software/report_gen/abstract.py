@@ -551,22 +551,23 @@ def _nested_grouped_rows(
                     is_leaf=True,
                 )
             )
-        # Keep both label columns filled on subtotals (used by Without leaf view).
-        subtotal_values = {
-            primary_field: primary,
-            secondary_field: " / ".join(secondary_labels),
-        }
-        rows.append(
-            _nested_row(
-                sheet_code=sheet_code,
-                sheet_name=sheet_name,
-                sl_no=0,
-                project=subtotal_values.get("project", ""),
-                scheme=subtotal_values.get("scheme", ""),
-                rolled=_roll_facts(group_facts),
-                is_subtotal=True,
+        # Subtotal only when the first-level group has more than one leaf row.
+        if len(secondary_labels) > 1:
+            subtotal_values = {
+                primary_field: primary,
+                secondary_field: " / ".join(secondary_labels),
+            }
+            rows.append(
+                _nested_row(
+                    sheet_code=sheet_code,
+                    sheet_name=sheet_name,
+                    sl_no=0,
+                    project=subtotal_values.get("project", ""),
+                    scheme=subtotal_values.get("scheme", ""),
+                    rolled=_roll_facts(group_facts),
+                    is_subtotal=True,
+                )
             )
-        )
     total_values = {primary_field: "Total", secondary_field: ""}
     rows.append(
         _nested_row(
@@ -950,6 +951,92 @@ def _sheet_rows(pack, code):
     return [row for row in pack.get("rows") or [] if row.get("sheet_code") == code]
 
 
+def _nested_group_sheet_columns(primary_field):
+    """Drop the primary label column — the Excel sheet name already shows it."""
+    return [
+        (key, label)
+        for key, label in _ordered_abs_pairs(NESTED_COST_COLUMNS)
+        if key != primary_field
+    ]
+
+
+def _nested_group_sheet_rows(rows, sheet_code, primary_field, primary):
+    """Build one Excel sheet's rows for a single first-level group."""
+    secondary_field = "scheme" if primary_field == "project" else "project"
+    leaves = [
+        row
+        for row in rows
+        if row.get("is_leaf") and (row.get(primary_field) or "").strip() == primary
+    ]
+    data = leaves
+    if not data:
+        # Without-leaf packs may only keep the multi-leaf group subtotal.
+        data = [
+            row
+            for row in rows
+            if row.get("is_subtotal")
+            and (row.get(primary_field) or "").strip() == primary
+        ]
+    if not data:
+        return []
+    out = []
+    for index, row in enumerate(data, 1):
+        item = dict(row)
+        item["sl_no"] = index
+        item["is_subtotal"] = 0
+        item["is_leaf"] = 1
+        out.append(item)
+    # Total sits in the remaining secondary column (primary column is omitted).
+    total_values = {primary_field: "", secondary_field: "Total"}
+    out.append(
+        _nested_row(
+            sheet_code=sheet_code,
+            sheet_name=primary,
+            sl_no=0,
+            project=total_values.get("project", ""),
+            scheme=total_values.get("scheme", ""),
+            rolled=_total_rolled(out),
+            is_total=True,
+        )
+    )
+    return out
+
+
+def _write_nested_primary_sheets(wb, used, pack, sheet_code, primary_field, suffix):
+    rows = _sheet_rows(pack, sheet_code)
+    if not rows:
+        return
+    primaries = []
+    seen = set()
+    for row in rows:
+        if row.get("is_total"):
+            continue
+        label = (row.get(primary_field) or "").strip()
+        if not label or label == "Total" or label in seen:
+            continue
+        seen.add(label)
+        primaries.append(label)
+    columns = _nested_group_sheet_columns(primary_field)
+    title_prefix = (
+        "Facility Type" if sheet_code == "TYPE_SCHEME" else "Scheme / Source of Fund"
+    )
+    for primary in primaries:
+        group_rows = _nested_group_sheet_rows(
+            rows, sheet_code, primary_field, primary
+        )
+        if not group_rows:
+            continue
+        _write_summary_sheet(
+            wb,
+            used,
+            primary,
+            f"{title_prefix}: {primary}{suffix}",
+            columns,
+            "",
+            group_rows,
+        )
+
+
 def _write_overview_sheets(wb, used, pack, suffix, sheet_code=None):
     wanted = {sheet_code} if sheet_code else None
     specs = [
@@ -1001,6 +1088,14 @@ def _write_overview_sheets(wb, used, pack, suffix, sheet_code=None):
             name_label,
             _sheet_rows(pack, code),
         )
+        if code == "TYPE_SCHEME":
+            _write_nested_primary_sheets(
+                wb, used, pack, "TYPE_SCHEME", "project", suffix
+            )
+        elif code == "SCHEME_TYPE":
+            _write_nested_primary_sheets(
+                wb, used, pack, "SCHEME_TYPE", "scheme", suffix
+            )
     for meta in pack.get("sheets") or []:
         if meta.get("kind") != "district":
             continue
@@ -1068,8 +1163,15 @@ def _row_matches_multi(row, key, allowed):
 def _apply_include_leaf(pack, include_leaf=True):
     if include_leaf:
         return pack
-    rows = [row for row in pack.get("rows") or [] if not row.get("is_leaf")]
-    return {**pack, "rows": rows}
+    kept = [
+        row
+        for row in pack.get("rows") or []
+        if not (
+            row.get("is_subtotal")
+            and row.get("sheet_code") in NESTED_SHEET_CODES
+        )
+    ]
+    return {**pack, "rows": kept}
 
 
 def _filter_abstract_pack(pack, filters):

@@ -133,11 +133,12 @@ export class ReportsAbstractComponent {
   });
   protected readonly sourceRows = computed(() => {
     const code = this.activeSheet()?.code || this.sheet();
-    let rows = this.allRows().filter((row) => row.sheet_code === code);
-    if (this.isNestedSheet() && !this.includeLeaf()) {
-      rows = rows.filter((row) => !row['is_leaf']);
+    const rows = this.allRows().filter((row) => row.sheet_code === code);
+    if (!this.isNestedSheet() || this.includeLeaf()) {
+      return rows;
     }
-    return rows;
+
+    return rows.filter((row) => !this.isSubtotal(row));
   });
   protected readonly filterCount = computed(() => Object.keys(this.columnFilters()).length);
   protected readonly rows = computed(() => {

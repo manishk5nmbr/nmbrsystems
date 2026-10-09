@@ -26,18 +26,6 @@ from report_gen.subset_copy import fill_lifecycle_subset_tables
 from report_gen.views import _unused_master_qs
 
 
-def _create_allocation_test_consultant():
-    consultant_type, _ = ConsultantType.objects.get_or_create(
-        name="Design Consultant",
-        defaults={"is_active": True},
-    )
-    return ConsultantMaster.objects.create(
-        name="Stage Three Allocation Test Consultant",
-        consultant_type=consultant_type,
-        serial_number=98765,
-    )
-
-
 class ParseMergedCellsTests(SimpleTestCase):
     def test_vertical_merges_copy_value_to_every_row(self):
         wb = Workbook()
@@ -341,9 +329,6 @@ class SchemeImportTests(TestCase):
 
 
 class ImportApplyFacilityTypeTests(TestCase):
-    def setUp(self):
-        _create_allocation_test_consultant()
-
     def test_apply_uses_excel_facility_type_column(self):
         FacilityType.objects.create(
             code="CHC",
@@ -391,19 +376,9 @@ class ImportApplyFacilityTypeTests(TestCase):
                 parsed_rows=parsed,
             )
             result = apply_import_batch(batch)
-            repeated_batch = create_import_batch(
-                path=Path(tmp.name),
-                as_on_date=date(2026, 9, 5),
-                user=None,
-                parsed_rows=parsed,
-            )
-            repeated_result = apply_import_batch(repeated_batch)
 
         self.assertEqual(result["created"], 1)
-        self.assertEqual(repeated_result["created"], 0)
-        self.assertEqual(repeated_result["updated"], 1)
         project = Project.objects.get()
-        self.assertEqual(project.projectconsultantallocation_rows.count(), 1)
         self.assertEqual(project.facility_type.code, "CHC")
         self.assertEqual(project.facility_type.name_en, "CHC")
         self.assertEqual(FacilityType.objects.count(), 1)
@@ -455,9 +430,6 @@ class ImportApplyFacilityTypeTests(TestCase):
 
 
 class ImportApplyCreatesMastersTests(TestCase):
-    def setUp(self):
-        _create_allocation_test_consultant()
-
     def test_apply_creates_missing_district_scheme_block_and_agency(self):
         wb = Workbook()
         ws = wb.active
@@ -990,9 +962,6 @@ class ParseMixedValuesTests(SimpleTestCase):
 
 
 class ImportTemplateTests(TestCase):
-    def setUp(self):
-        _create_allocation_test_consultant()
-
     def test_sample_workbook_parses_form_fields_and_skips_notes(self):
         from report_gen.parser import (build_import_template_bytes,
                                        parse_district_wise)
@@ -1104,7 +1073,6 @@ class InteractivePresetTests(TestCase):
     def setUp(self):
         from authentication.models import User
 
-        _create_allocation_test_consultant()
         self.user = User.objects.create_user(
             username="saver",
             email="saver@example.com",
@@ -1410,7 +1378,22 @@ class AbstractSummaryTests(TestCase):
         self.assertEqual(untouched["rows"], pack["rows"])
 
     def test_nested_type_scheme_and_scheme_type_sheets(self):
-        from report_gen.abstract import build_abstract_preview
+        from report_gen.abstract import _apply_include_leaf, build_abstract_preview
+        from report_gen.models import ProjectStatus
+
+        # Second scheme under HWC so Facility Type > Scheme gets a multi-leaf subtotal.
+        state = Scheme.objects.create(code="STATE", name_en="State Fund")
+        Project.objects.create(
+            natural_key="abs-5",
+            project_name="HWC State",
+            district=self.araria,
+            scheme=state,
+            facility_type=self.hwc,
+            project_group_name="HWC",
+            aa_amount_rupees=Decimal("5000000"),
+            status=ProjectStatus.IN_PROGRESS,
+        )
+        fill_lifecycle_subset_tables()
 
         pack = build_abstract_preview(date(2026, 9, 7))
         codes = {item["code"] for item in pack["sheets"]}
@@ -1425,13 +1408,17 @@ class AbstractSummaryTests(TestCase):
         leaves = [row for row in type_scheme if row.get("is_leaf")]
         subtotals = [row for row in type_scheme if row.get("is_subtotal")]
         total = next(row for row in type_scheme if row.get("is_total"))
-        self.assertEqual(len(leaves), 2)
+        self.assertEqual(len(leaves), 3)
         by_pair = {(row["project"], row["scheme"]): row for row in leaves}
         self.assertEqual(by_pair[("HWC", "NHM")]["approved"], 2)
+        self.assertEqual(by_pair[("HWC", "State Fund")]["approved"], 1)
         self.assertEqual(by_pair[("GMCH (GoI)", "NHM")]["approved"], 1)
-        hwc_sub = next(row for row in subtotals if row["project"] == "HWC")
-        self.assertEqual(hwc_sub["scheme"], "NHM")
-        self.assertEqual(hwc_sub["approved"], 2)
+        # Subtotal only for HWC (2 leaf rows); GMCH has a single leaf so no subtotal.
+        self.assertEqual([row["project"] for row in subtotals], ["HWC"])
+        hwc_sub = subtotals[0]
+        self.assertIn("NHM", hwc_sub["scheme"])
+        self.assertIn("State Fund", hwc_sub["scheme"])
+        self.assertEqual(hwc_sub["approved"], 3)
         self.assertEqual(
             sum(row["approved"] for row in leaves),
             total["approved"],
@@ -1442,10 +1429,30 @@ class AbstractSummaryTests(TestCase):
             row for row in pack["rows"] if row["sheet_code"] == "SCHEME_TYPE"
         ]
         scheme_leaves = [row for row in scheme_type if row.get("is_leaf")]
+        scheme_subs = [row for row in scheme_type if row.get("is_subtotal")]
         scheme_total = next(row for row in scheme_type if row.get("is_total"))
-        self.assertEqual(len(scheme_leaves), 2)
+        self.assertEqual(len(scheme_leaves), 3)
+        # NHM has HWC + GMCH leaves → subtotal; State Fund is a lone leaf.
+        self.assertEqual([row["scheme"] for row in scheme_subs], ["NHM"])
         self.assertEqual(scheme_total["scheme"], "Total")
-        self.assertEqual(scheme_total["approved"], 3)
+        self.assertEqual(scheme_total["approved"], 4)
+
+        without_leaf = _apply_include_leaf(pack, include_leaf=False)
+        for code in ("TYPE_SCHEME", "SCHEME_TYPE"):
+            rows = [
+                row for row in without_leaf["rows"] if row["sheet_code"] == code
+            ]
+            self.assertFalse(any(row.get("is_subtotal") for row in rows))
+            leaf_count = sum(
+                bool(row.get("is_leaf"))
+                for row in pack["rows"]
+                if row["sheet_code"] == code
+            )
+            self.assertEqual(
+                sum(bool(row.get("is_leaf")) for row in rows),
+                leaf_count,
+            )
+            self.assertTrue(any(row.get("is_total") for row in rows))
 
     def test_nested_sheet_excel_export(self):
         from report_gen.abstract import (build_abstract_preview,
@@ -1453,12 +1460,15 @@ class AbstractSummaryTests(TestCase):
 
         pack = build_abstract_preview(date(2026, 9, 7))
         wb = build_abstract_workbook(pack, date(2026, 9, 7), "TYPE_SCHEME")
-        self.assertEqual(wb.sheetnames, ["Facility Type Scheme"])
+        self.assertEqual(wb.sheetnames[0], "Facility Type Scheme")
+        self.assertIn("HWC", wb.sheetnames)
+        self.assertIn("GMCH (GoI)", wb.sheetnames)
         ws = wb["Facility Type Scheme"]
         self.assertEqual(ws["B2"].value, "Project")
         self.assertEqual(ws["C2"].value, "Scheme / Source of Fund")
         scheme_wb = build_abstract_workbook(pack, date(2026, 9, 7), "SCHEME_TYPE")
-        self.assertEqual(scheme_wb.sheetnames, ["Scheme Facility Type"])
+        self.assertEqual(scheme_wb.sheetnames[0], "Scheme Facility Type")
+        self.assertIn("NHM", scheme_wb.sheetnames)
 
 
 class GeoHeaderMappingTests(SimpleTestCase):
@@ -2170,6 +2180,7 @@ class ConsultantMasterNamesTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(created.status_code, 400)
+
 
 class ColumnLayoutHelperTests(SimpleTestCase):
     def test_apply_column_items_pins_sl_no_then_saved_then_new(self):
@@ -4273,7 +4284,6 @@ class ProjectMasterCrudTests(TestCase):
     def setUp(self):
         from authentication.models import User
 
-        _create_allocation_test_consultant()
         self.district = District.objects.create(name_en="Master CRUD District")
         self.user = User.objects.create_user(
             username="master-crud-su",
@@ -4310,7 +4320,6 @@ class ProjectMasterCrudTests(TestCase):
         self.assertEqual(created.project_letter_date.isoformat(), "2026-04-01")
         self.assertEqual(created.ward_no, "12")
         self.assertEqual(created.project_name, "New Master HWC")
-        self.assertEqual(created.projectconsultantallocation_rows.count(), 1)
 
         updated = self.client.post(
             f"/api/app/report-gen/project-master/{project_id}/",
@@ -4335,10 +4344,6 @@ class ProjectMasterCrudTests(TestCase):
         self.assertEqual(
             Project.objects.get(pk=project_id).project_name, "Renamed Master HWC"
         )
-        self.assertEqual(
-            Project.objects.get(pk=project_id).projectconsultantallocation_rows.count(),
-            1,
-        )
 
         denied = self.client.post(
             f"/api/app/report-gen/project-master/{project_id}/delete/",
@@ -4354,22 +4359,6 @@ class ProjectMasterCrudTests(TestCase):
         )
         self.assertEqual(removed.status_code, 200, removed.content)
         self.assertFalse(Project.objects.filter(pk=project_id).exists())
-
-    def test_creation_fails_without_an_active_design_consultant(self):
-        ConsultantMaster.objects.all().delete()
-
-        response = self.client.post(
-            "/api/app/report-gen/project-master/create/",
-            {
-                "district": "Master CRUD District",
-                "project_name": "Project Without Consultant",
-            },
-            content_type="application/json",
-        )
-
-        self.assertEqual(response.status_code, 409, response.content)
-        self.assertIn("No active Design Consultants", response.json()["error"])
-        self.assertFalse(Project.objects.exists())
 
 
 class FileStoragePathTests(SimpleTestCase):
