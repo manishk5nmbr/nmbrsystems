@@ -13,7 +13,8 @@ log/
 private-folder/
 google-application-credentials.json
 *.zip
-
+# Local SSL certificates and private keys
+/deployment/nginx/nmbrsystems-ssl/
 
 ##############################
 ## Java
