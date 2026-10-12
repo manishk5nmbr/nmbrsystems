@@ -2269,8 +2269,10 @@ class ColumnLayoutHelperTests(SimpleTestCase):
             for key, _label in IMPORT_TEMPLATE_COLUMNS
             if key != "sl_no"
         ]
+        from report_gen.master_grid import STAGE_COLUMNS
+
         # Lifecycle-only columns are on the master register but not the Excel import template.
-        lifecycle_only = {"actual_completion_date"}
+        lifecycle_only = {"actual_completion_date", *(col.key for col in STAGE_COLUMNS)}
         self.assertEqual(
             [key for key in keys if key not in lifecycle_only],
             excel_keys,

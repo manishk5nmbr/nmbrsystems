@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 from django.db.models import Count, F, OuterRef, Q, Subquery, Value
 from django.db.models.fields import DecimalField
@@ -16,10 +17,14 @@ from authentication.access import apply_project_scope
 from core_app.view_helpers import parse_date_value, parse_int
 
 from .models import (AdministrativeApproval, AdministrativeRevision,
-                     FinancialProgress, FinancialProjection,
-                     PhysicalProgress, Project, ProjectAgreement, ProjectBill,
-                     ProjectDpr, ProjectIssue, ProjectMilestone, ProjectStatus,
-                     SupplementaryDetail, TechnicalRevision, TenderDetail)
+                     BoqDetail, ExtensionOfTime, FinancialProgress,
+                     FinancialProjection, PhysicalProgress,
+                     PhysicalProgressDetails, PreliminaryProjectDetail,
+                     Project, ProjectAgreement, ProjectBill,
+                     ProjectBillPayment, ProjectConsultant, ProjectDpr,
+                     ProjectEvent, ProjectIssue, ProjectMilestone,
+                     ProjectStatus, SupplementaryDetail, TechnicalApproval,
+                     TechnicalRevision, TechnicalSanction, TenderDetail)
 
 CR_TO_RUPEES = Decimal("10000000")
 
@@ -33,6 +38,141 @@ FUND_REQUIREMENT_MONTHS = {
 }
 FUND_REQUIREMENT_WINDOW_START = date(2026, 9, 1)
 FUND_REQUIREMENT_WINDOW_END = date(2026, 12, 31)
+
+
+class StageColumn(NamedTuple):
+    """Read-only register column taken from the latest record of a project-form stage.
+
+    ``model=None`` reuses an annotation that ``_annotate_latest_subset`` already builds
+    (``field`` is then that annotation's name).
+    """
+
+    key: str
+    label: str
+    category: str
+    model: type | None
+    field: str
+    order: tuple = ("-id",)
+    kind: str = "text"  # text | note | amount | pct | int | date | yesno | issue_status
+    date_field: str | None = None  # honour the report "as on" date on this field
+
+
+_CONSULTANT = ("-date_of_appointment", "-id")
+_REPORT = ("-report_date", "-id")
+_APPROVAL = ("-approval_date", "-id")
+_SANCTION = ("-sanction_date", "-id")
+_LETTER = ("-letter_date", "-id")
+_AS_ON = ("-as_on_date", "-id")
+_AGREEMENT = ("-agreement_date", "-id")
+_TENDER = ("-nit_publish_date", "-id")
+_EOT = ("-expected_completion_date", "-id")
+_EVENT = ("-event_date", "-id")
+_BILL = ("-submitted_date", "-ra_bill_date", "-id")
+_PAYMENT = ("-payment_date", "-id")
+_ISSUE = ("-reported_on", "-id")
+
+# Labels follow the project form: "<Stage> – <field label>". Amounts are shown in crore.
+STAGE_COLUMNS = [
+    # Planning
+    StageColumn("consultant_type", "Project Consultants – Consultant type", "planning", ProjectConsultant, "consultant_type__name", _CONSULTANT),
+    StageColumn("consultant_name", "Project Consultants – Consultant", "planning", ProjectConsultant, "consultant__name", _CONSULTANT),
+    StageColumn("consultant_appointed_on", "Project Consultants – Date of appointment", "planning", ProjectConsultant, "date_of_appointment", _CONSULTANT, "date"),
+    StageColumn("consultant_letter_no", "Project Consultants – Appointment letter no.", "planning", ProjectConsultant, "appointment_letter_no", _CONSULTANT),
+    StageColumn("ppr_date", "Preliminary Project Report – PPR date", "planning", PreliminaryProjectDetail, "report_date", _REPORT, "date"),
+    StageColumn("ppr_amount", "Preliminary Project Report – PPR amount (Cr)", "planning", PreliminaryProjectDetail, "amount", _REPORT, "amount"),
+    StageColumn("dpr_date", "Project DPR – DPR date", "planning", ProjectDpr, "report_date", _REPORT, "date"),
+    StageColumn("dpr_amount", "Project DPR – DPR amount (Cr)", "planning", None, "dpr_amount", kind="amount"),
+    StageColumn("boq_amount", "BOQ Details – BOQ amount (Cr)", "planning", BoqDetail, "amount", kind="amount"),
+    # Approvals & revisions
+    StageColumn("ta_letter_no", "Technical Approval – Letter no.", "approvals", TechnicalApproval, "letter_no", _APPROVAL),
+    StageColumn("ta_date", "Technical Approval – Approval date", "approvals", TechnicalApproval, "approval_date", _APPROVAL, "date"),
+    StageColumn("ta_amount", "Technical Approval – Approved amount (Cr)", "approvals", TechnicalApproval, "amount", _APPROVAL, "amount"),
+    StageColumn("aa_letter_no", "Administrative Approval – Letter no.", "approvals", AdministrativeApproval, "letter_no", _APPROVAL),
+    StageColumn("aa_date", "Administrative Approval – Approval date", "approvals", AdministrativeApproval, "approval_date", _APPROVAL, "date"),
+    StageColumn("ts_letter_no", "Technical Sanction – Letter no.", "approvals", TechnicalSanction, "letter_no", _SANCTION),
+    StageColumn("ts_date", "Technical Sanction – Sanction date", "approvals", TechnicalSanction, "sanction_date", _SANCTION, "date"),
+    StageColumn("ts_amount", "Technical Sanction – Sanction amount (Cr)", "approvals", TechnicalSanction, "amount", _SANCTION, "amount"),
+    StageColumn("ar_letter_no", "Administrative Revision – Revised letter no.", "approvals", AdministrativeRevision, "letter_no", _LETTER),
+    StageColumn("aa_amount_revision_date", "Administrative Revision – Letter date", "approvals", None, "lc_aa_amount_revision_date", kind="date"),
+    StageColumn("revised_aa_comments", "Administrative Revision – Remarks", "approvals", None, "lc_revised_aa_comments", kind="note"),
+    StageColumn("tr_letter_no", "Technical Revision – Revised letter no.", "approvals", TechnicalRevision, "letter_no", _LETTER),
+    StageColumn("tr_letter_date", "Technical Revision – Letter date", "approvals", TechnicalRevision, "letter_date", _LETTER, "date"),
+    StageColumn("ms_as_on_date", "Project Milestones – As on date", "approvals", ProjectMilestone, "as_on_date", _AS_ON, "date", "as_on_date"),
+    StageColumn("ms_work_details", "Project Milestones – Work to be completed", "approvals", ProjectMilestone, "work_details", _AS_ON, "note", "as_on_date"),
+    StageColumn("ms_physical_pct", "Project Milestones – Physical achievement %", "approvals", ProjectMilestone, "physical_pct", _AS_ON, "pct", "as_on_date"),
+    StageColumn("ms_financial_pct", "Project Milestones – Financial achievement %", "approvals", ProjectMilestone, "financial_pct", _AS_ON, "pct", "as_on_date"),
+    # Tender & agreement
+    StageColumn("nit_number", "Tender Details – NIT number", "tender", TenderDetail, "nit_number", _TENDER),
+    StageColumn("nit_date", "Tender Details – NIT date", "tender", TenderDetail, "nit_date", _TENDER, "date"),
+    StageColumn("nit_group", "Tender Details – NIT group", "tender", TenderDetail, "nit_group", _TENDER),
+    StageColumn("nit_publish_comment", "Tender Details – NIT remarks", "tender", None, "lc_nit_publish_comment", kind="note"),
+    StageColumn("tec_completed_comment", "Tender Details – Tender evaluation remarks", "tender", None, "lc_tec_completed_comment", kind="note"),
+    StageColumn("financial_complete_comment", "Tender Details – Financial bid remarks", "tender", None, "lc_financial_complete_comment", kind="note"),
+    StageColumn("loa_date", "Tender Details – LoA date", "tender", None, "loa_issued", kind="date"),
+    StageColumn("agency_registration_no", "Project Agreements – Agency registration no.", "tender", ProjectAgreement, "agency__registration_number", _AGREEMENT),
+    StageColumn("agency_registration_valid_to", "Project Agreements – Registration maturity date", "tender", ProjectAgreement, "agency__registration_valid_to", _AGREEMENT, "date"),
+    StageColumn("bid_check", "Project Agreements – Bid check", "tender", ProjectAgreement, "bid_check", _AGREEMENT),
+    StageColumn("bid_check_remarks", "Project Agreements – Bid check remarks", "tender", ProjectAgreement, "bid_check_remarks", _AGREEMENT, "note"),
+    StageColumn("security_deposit_amount", "Project Agreements – Deposit amount (Cr)", "tender", ProjectAgreement, "security_deposit_amount", _AGREEMENT, "amount"),
+    StageColumn("mode_of_deposit", "Project Agreements – Mode of deposit", "tender", ProjectAgreement, "mode_of_deposit", _AGREEMENT),
+    StageColumn("bg_maturity_date", "Project Agreements – BG maturity date", "tender", ProjectAgreement, "bg_maturity_date", _AGREEMENT, "date"),
+    StageColumn("security_deposit_doc_no", "Project Agreements – Document no.", "tender", ProjectAgreement, "security_deposit_doc_no", _AGREEMENT),
+    StageColumn("security_deposit_returned_on", "Project Agreements – Returned on", "tender", ProjectAgreement, "security_deposit_returned_on", _AGREEMENT, "date"),
+    StageColumn("work_order_no", "Project Agreements – Work order no.", "tender", ProjectAgreement, "work_order_no", _AGREEMENT),
+    StageColumn("supp_letter_no", "Supplementary Agreement – Letter no.", "tender", SupplementaryDetail, "letter_no", _LETTER),
+    StageColumn("supp_letter_date", "Supplementary Agreement – Letter date", "tender", SupplementaryDetail, "letter_date", _LETTER, "date"),
+    StageColumn("supp_extension_till", "Supplementary Agreement – Extension granted till", "tender", SupplementaryDetail, "extension_till", _LETTER, "date"),
+    # Progress
+    StageColumn("ppw_report_date", "Physical progress of work – Report date", "progress", PhysicalProgressDetails, "report_date", _REPORT, "date", "report_date"),
+    StageColumn("ppw_block_name", "Physical progress of work – Block/Building Name", "progress", PhysicalProgressDetails, "block_name", _REPORT, "text", "report_date"),
+    StageColumn("ppw_work_type", "Physical progress of work – Work type", "progress", PhysicalProgressDetails, "work_type__name", _REPORT, "text", "report_date"),
+    StageColumn("ppw_progress_pct", "Physical progress of work – Progress %", "progress", PhysicalProgressDetails, "progress_percent", _REPORT, "pct", "report_date"),
+    StageColumn("physical_report_date", "Physical Progress – Report date", "progress", None, "latest_physical_on", kind="date"),
+    StageColumn("financial_report_date", "Financial Progress – Report date", "progress", FinancialProgress, "report_date", _REPORT, "date", "report_date"),
+    StageColumn("eot_granted", "Extension of Time – Extension of time granted", "progress", ExtensionOfTime, "extension_granted", _EOT),
+    StageColumn("eot_days", "Extension of Time – Extension period (days)", "progress", ExtensionOfTime, "extension_days", _EOT, "int"),
+    StageColumn("eot_expected_completion", "Extension of Time – Expected date of completion", "progress", ExtensionOfTime, "expected_completion_date", _EOT, "date"),
+    StageColumn("eot_reason", "Extension of Time – Reason for extension", "progress", ExtensionOfTime, "reason", _EOT, "note"),
+    StageColumn("ep_as_on_date", "Expenditure Projection – As on date", "progress", FinancialProjection, "as_on_date", _AS_ON, "date", "as_on_date"),
+    StageColumn("ep_assumed", "Expenditure Projection – Assumed expenditure (Cr)", "progress", FinancialProjection, "assumed_expenditure_amount", _AS_ON, "amount", "as_on_date"),
+    StageColumn("ep_actual", "Expenditure Projection – Actual expenditure (Cr)", "progress", FinancialProjection, "actual_expenditure_amount", _AS_ON, "amount", "as_on_date"),
+    StageColumn("ep_difference", "Expenditure Projection – Required / difference (Cr)", "progress", FinancialProjection, "difference_amount", _AS_ON, "amount", "as_on_date"),
+    StageColumn("event_type", "Project Key Events – Event type", "progress", ProjectEvent, "event_type__name", _EVENT),
+    StageColumn("event_completed", "Project Key Events – Event completed", "progress", ProjectEvent, "event_completed", _EVENT, "yesno"),
+    StageColumn("event_date", "Project Key Events – Event date", "progress", ProjectEvent, "event_date", _EVENT, "date"),
+    # Bills & payments
+    StageColumn("ra_bill_number", "Project Bills – RA bill number", "bills", ProjectBill, "ra_bill_number", _BILL),
+    StageColumn("ra_bill_date", "Project Bills – RA bill date", "bills", ProjectBill, "ra_bill_date", _BILL, "date"),
+    StageColumn("bill_basic_amount", "Project Bills – Basic amount (Cr)", "bills", ProjectBill, "basic_amount", _BILL, "amount"),
+    StageColumn("bill_gst_percent", "Project Bills – GST %", "bills", ProjectBill, "gst_percent", _BILL, "pct"),
+    StageColumn("bill_gst_amount", "Project Bills – GST amount (Cr)", "bills", ProjectBill, "gst_amount", _BILL, "amount"),
+    StageColumn("bill_amount_with_gst", "Project Bills – Bill amount with GST (Cr)", "bills", ProjectBill, "amount_with_gst", _BILL, "amount"),
+    StageColumn("bill_remarks", "Project Bills – Remarks", "bills", ProjectBill, "remarks", _BILL, "note"),
+    StageColumn("pay_gross_amount", "Bill Payments – Gross amount (Cr)", "bills", ProjectBillPayment, "gross_amount", _PAYMENT, "amount"),
+    StageColumn("pay_it_tds_amount", "Bill Payments – IT TDS amount (Cr)", "bills", ProjectBillPayment, "it_tds_amount", _PAYMENT, "amount"),
+    StageColumn("pay_cgst_tds", "Bill Payments – CGST TDS (Cr)", "bills", ProjectBillPayment, "cgst_tds_amount", _PAYMENT, "amount"),
+    StageColumn("pay_sgst_tds", "Bill Payments – SGST TDS (Cr)", "bills", ProjectBillPayment, "sgst_tds_amount", _PAYMENT, "amount"),
+    StageColumn("pay_igst_tds", "Bill Payments – IGST TDS (Cr)", "bills", ProjectBillPayment, "igst_tds_amount", _PAYMENT, "amount"),
+    StageColumn("pay_royalty", "Bill Payments – Royalty (Cr)", "bills", ProjectBillPayment, "royalty", _PAYMENT, "amount"),
+    StageColumn("pay_seigniorage_fee", "Bill Payments – Seigniorage fee (Cr)", "bills", ProjectBillPayment, "seigniorage_fee", _PAYMENT, "amount"),
+    StageColumn("pay_escalation_bill", "Bill Payments – Escalation bill (Cr)", "bills", ProjectBillPayment, "escalation_bill", _PAYMENT, "amount"),
+    StageColumn("pay_penalty", "Bill Payments – Penalty (Cr)", "bills", ProjectBillPayment, "penalty", _PAYMENT, "amount"),
+    StageColumn("pay_total_centage", "Bill Payments – Total centage (Cr)", "bills", ProjectBillPayment, "total_centage", _PAYMENT, "amount"),
+    StageColumn("pay_amount_paid", "Bill Payments – Amount paid (Cr)", "bills", ProjectBillPayment, "amount_paid", _PAYMENT, "amount"),
+    StageColumn("pay_payment_date", "Bill Payments – Payment date", "bills", ProjectBillPayment, "payment_date", _PAYMENT, "date"),
+    StageColumn("pay_balance", "Bill Payments – Balance (Cr)", "bills", ProjectBillPayment, "balance", _PAYMENT, "amount"),
+    # Project issues
+    StageColumn("issue_category", "Project Issues – Issue category", "issues", ProjectIssue, "issue_type__name", _ISSUE),
+    StageColumn("issue_reported_on", "Project Issues – Reported on", "issues", ProjectIssue, "reported_on", _ISSUE, "date"),
+    StageColumn("issue_department", "Project Issues – Responsible department", "issues", ProjectIssue, "responsible_department", _ISSUE),
+    StageColumn("issue_details", "Project Issues – Issue details", "issues", ProjectIssue, "issue_details", _ISSUE, "note"),
+    StageColumn("issue_status", "Project Issues – Resolution status", "issues", ProjectIssue, "resolution_status", _ISSUE, "issue_status"),
+    StageColumn("issue_resolved_on", "Project Issues – Resolved on", "issues", ProjectIssue, "resolved_on", _ISSUE, "date"),
+]
+
+
+def stage_annotation_name(col: StageColumn) -> str:
+    return col.field if col.model is None else f"sc_{col.key}"
 
 
 def _order(*order):
@@ -82,7 +222,7 @@ def _forecast_fund(month: date):
     return _projection_fund(month)
 
 
-def _annotate_latest_subset(qs, as_on_date=None, only=None):
+def _annotate_latest_subset(qs, as_on_date=None, only=None, stage_columns=True):
     aa = ("-approval_date", "-id")
     rev = ("-letter_date", "-id")
     tender = ("-nit_publish_date", "-id")
@@ -217,6 +357,17 @@ def _annotate_latest_subset(qs, as_on_date=None, only=None):
         )
     for key, month in FUND_REQUIREMENT_MONTHS.items():
         annotations[key] = _forecast_fund(month)
+    if stage_columns:
+        for col in STAGE_COLUMNS:
+            if col.model is None:
+                continue
+            annotations[stage_annotation_name(col)] = _latest(
+                col.model,
+                col.field,
+                *col.order,
+                as_on_date=as_on_date if col.date_field else None,
+                date_field=col.date_field,
+            )
     if only is not None:
         # Only the lifecycle subqueries the caller needs (filters/sort/facets).
         annotations = {
@@ -286,6 +437,7 @@ SORT_FIELDS = {
     "updated_date": "updated_date",
 }
 SORT_FIELDS.update({key: key for key in FUND_REQUIREMENT_MONTHS})
+SORT_FIELDS.update({col.key: stage_annotation_name(col) for col in STAGE_COLUMNS})
 
 # Grid columns built from more than one lifecycle annotation.
 _COLUMN_ANNOTATIONS = {
@@ -465,7 +617,32 @@ def _serialize_master(row, sl_no=None, request=None):
     }
     for key in FUND_REQUIREMENT_MONTHS:
         payload[key] = _amount(getattr(row, key, None))
+    for col in STAGE_COLUMNS:
+        payload[col.key] = _stage_value(
+            col.kind, getattr(row, stage_annotation_name(col), None)
+        )
     return payload
+
+
+_ISSUE_STATUS_LABELS = dict(ProjectIssue.ResolutionStatus.choices)
+
+
+def _stage_value(kind, value):
+    from .views import _fmt_pct, _iso_date
+
+    if value is None or value == "":
+        return ""
+    if kind == "amount":
+        return _amount(value)
+    if kind == "pct":
+        return _fmt_pct(value)
+    if kind == "date":
+        return _iso_date(value)
+    if kind == "yesno":
+        return "Yes" if value else "No"
+    if kind == "issue_status":
+        return _ISSUE_STATUS_LABELS.get(value, str(value))
+    return str(value).strip()
 
 
 def _search_master(qs, request):
@@ -524,8 +701,13 @@ def master_base_qs():
 
 
 def master_report_qs(
-    request=None, as_on_date=None, rollups_only=False, extra_filter=None
+    request=None,
+    as_on_date=None,
+    rollups_only=False,
+    extra_filter=None,
+    stage_columns=False,
 ):
+    """``stage_columns`` adds the project-form stage columns (register / interactive only)."""
     from .abstract import status_rank_annotation
 
     qs = master_base_qs()
@@ -536,7 +718,9 @@ def master_report_qs(
     if extra_filter is not None:
         qs = qs.filter(extra_filter)
     return (
-        _annotate_latest_subset(qs, as_on_date=as_on_date)
+        _annotate_latest_subset(
+            qs, as_on_date=as_on_date, stage_columns=stage_columns
+        )
         .annotate(_status_display_rank=status_rank_annotation("status"))
         .order_by("_status_display_rank", "district__name_en", "pk")
     )

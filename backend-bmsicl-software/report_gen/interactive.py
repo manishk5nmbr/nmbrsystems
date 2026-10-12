@@ -6,11 +6,12 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.http import HttpResponse
 from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .generators import (CENTER_WRAP, COMPLETED_STATUSES, TITLE_FILL,
+from .generators import (CENTER_WRAP, COMPLETED_STATUSES, THIN, TITLE_FILL,
                          _data_style, _header_style, excel_filename)
+from .master_grid import STAGE_COLUMNS
 from .parser import parse_date, parse_number, slug
 
 MAX_SHEETS = 300
@@ -106,6 +107,20 @@ FILTER_MATCH = [
     ("project_name", "Name of Project", "search"),
     ("location", "Location", "search"),
 ]
+# Project-form stage columns: long text is rule-searched, short text gets a checklist.
+_STAGE_FILTERS = {
+    "note": (FILTER_MATCH, "search"),
+    "text": (FILTER_TEXT, "other"),
+    "yesno": (FILTER_TEXT, "other"),
+    "issue_status": (FILTER_TEXT, "other"),
+    "amount": (FILTER_NUMBER, "amount"),
+    "pct": (FILTER_NUMBER, "amount"),
+    "int": (FILTER_NUMBER, "amount"),
+    "date": (FILTER_DATE, "dates"),
+}
+for _col in STAGE_COLUMNS:
+    _catalog, _group = _STAGE_FILTERS[_col.kind]
+    _catalog.append((_col.key, _col.label, _group))
 NUMBER_OPS = [
     ("eq", "="),
     ("neq", "≠"),
@@ -143,6 +158,7 @@ KEYWORD_TOKEN = re.compile(r'(-?)"([^"]+)"|(-?)(\S+)')
 
 def raw_interactive_columns():
     from .column_layouts import master_register_pairs
+    from .views import column_category
 
     seen = set()
     columns = []
@@ -150,7 +166,15 @@ def raw_interactive_columns():
         if key in SKIP_DATA_KEYS or key in seen:
             continue
         seen.add(key)
-        columns.append({"key": key, "label": label})
+        category, category_label = column_category(key)
+        columns.append(
+            {
+                "key": key,
+                "label": label,
+                "category": category,
+                "category_label": category_label,
+            }
+        )
         for extra_key, extra_label in EXTRAS_AFTER.get(key, ()):
             if extra_key in SKIP_DATA_KEYS or extra_key in seen:
                 continue
@@ -283,7 +307,8 @@ def _project_rows(as_on_date=None, request=None):
     from .master_grid import _serialize_master, master_report_qs
 
     rows = []
-    for sl_no, row in enumerate(master_report_qs(request, as_on_date=as_on_date), 1):
+    qs = master_report_qs(request, as_on_date=as_on_date, stage_columns=True)
+    for sl_no, row in enumerate(qs, 1):
         rows.append(_serialize_master(row, sl_no=sl_no, request=request))
     return rows
 
@@ -995,13 +1020,14 @@ def _write_detail_sheet(workbook, used_titles, meta, sheet_rows, headers, last_c
         cell.fill = TITLE_FILL
         cell.alignment = CENTER_WRAP
     ws.row_dimensions[1].height = 24
+    header_row = 3 if _write_category_band(ws, 2, headers) else 2
     for col, (_key, label) in enumerate(headers, 1):
-        cell = ws.cell(2, col, label)
+        cell = ws.cell(header_row, col, label)
         _header_style(cell)
         ws.column_dimensions[get_column_letter(col)].width = 18
-    ws.row_dimensions[2].height = 30
+    ws.row_dimensions[header_row].height = 30
     for index, row in enumerate(sheet_rows, 1):
-        excel_row = 2 + index
+        excel_row = header_row + index
         for col, (key, _label) in enumerate(headers, 1):
             value = row.get(key, "")
             if key == "sl_no":
@@ -1011,9 +1037,52 @@ def _write_detail_sheet(workbook, used_titles, meta, sheet_rows, headers, last_c
             cell = ws.cell(excel_row, col, value)
             _data_style(cell)
         ws.row_dimensions[excel_row].height = 22
-    ws.freeze_panes = "A3"
-    ws.auto_filter.ref = f"A2:{last_col}{max(2, 2 + len(sheet_rows))}"
+    ws.freeze_panes = f"A{header_row + 1}"
+    ws.auto_filter.ref = (
+        f"A{header_row}:{last_col}{max(header_row, header_row + len(sheet_rows))}"
+    )
     ws.sheet_view.showGridLines = False
+    return True
+
+
+def category_runs(keys):
+    """Consecutive (start, end, category_id, label) runs of the given column keys."""
+    from .views import column_category
+
+    runs = []
+    for index, key in enumerate(keys):
+        category, label = column_category(key)
+        if runs and runs[-1][2] == category:
+            runs[-1][1] = index
+        else:
+            runs.append([index, index, category, label])
+    return [tuple(run) for run in runs]
+
+
+def _write_category_band(ws, excel_row, headers):
+    """Merged, coloured category cells above the header row. False when no column has one."""
+    from .views import CATEGORY_COLORS, SHOW_CATEGORY_BAND
+
+    if not SHOW_CATEGORY_BAND:
+        return False
+    runs = category_runs([key for key, _label in headers])
+    if not any(category for _start, _end, category, _label in runs):
+        return False
+    for start, end, category, label in runs:
+        first, last = start + 1, end + 1
+        fill = PatternFill("solid", fgColor=CATEGORY_COLORS.get(category, "FFFFFF"))
+        for col in range(first, last + 1):
+            cell = ws.cell(excel_row, col)
+            cell.fill = fill
+            cell.border = THIN
+            cell.alignment = CENTER_WRAP
+        head = ws.cell(excel_row, first, label.upper() if label else "")
+        head.font = Font(bold=True, size=10, color="1F4E79")
+        if last > first:
+            ws.merge_cells(
+                start_row=excel_row, start_column=first, end_row=excel_row, end_column=last
+            )
+    ws.row_dimensions[excel_row].height = 22
     return True
 
 

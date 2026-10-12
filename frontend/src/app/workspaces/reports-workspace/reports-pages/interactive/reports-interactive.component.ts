@@ -41,30 +41,16 @@ import { MASTER_EXCEL_COLUMNS } from '../projects/excel-columns';
 
 const BLANK = '__blank__';
 const MULTI_SEP = '||';
+/** Keep in sync with report_gen/views.py::COLUMN_CATEGORIES (Excel / PPT category band). */
 const COLUMN_GROUPS = [
   { id: 'details', label: 'Project details' },
-  { id: 'approvals', label: 'Approvals' },
-  { id: 'execution', label: 'Execution & progress' },
+  { id: 'planning', label: 'Planning' },
+  { id: 'approvals', label: 'Approvals & revisions' },
+  { id: 'tender', label: 'Tender & agreement' },
+  { id: 'progress', label: 'Progress' },
+  { id: 'bills', label: 'Bills & payments' },
+  { id: 'issues', label: 'Project issues' },
 ] as const;
-const EXTRA_GROUP: Record<string, (typeof COLUMN_GROUPS)[number]['id']> = {
-  facility_type: 'details',
-  agency_notes: 'execution',
-  agreement_amount_comments: 'execution',
-  revised_amount: 'execution',
-  previous_physical_pct: 'execution',
-  previous_financial_pct: 'execution',
-  difference_physical_pct: 'execution',
-  difference_financial_pct: 'execution',
-  land_issue_details: 'execution',
-  bill_amount_hq: 'execution',
-  bill_submitted_date: 'execution',
-  expenditure: 'execution',
-  fund_requirement: 'execution',
-  fund_requirement_2026_09: 'execution',
-  fund_requirement_2026_10: 'execution',
-  fund_requirement_2026_11: 'execution',
-  fund_requirement_2026_12: 'execution',
-};
 const CENTER_KEYS = new Set([
   'sl_no',
   'aa_amount',
@@ -435,10 +421,7 @@ export class ReportsInteractiveComponent {
   }
 
   protected columnGroup(key: string): string {
-    if (EXTRA_GROUP[key]) {
-      return EXTRA_GROUP[key];
-    }
-    return MASTER_EXCEL_COLUMNS.find((col) => col.key === key)?.group || 'execution';
+    return MASTER_EXCEL_COLUMNS.find((col) => col.key === key)?.group || 'details';
   }
 
   protected wrap(key: string): boolean {

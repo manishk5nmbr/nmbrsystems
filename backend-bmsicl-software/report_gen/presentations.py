@@ -18,13 +18,17 @@ from pptx.util import Inches, Pt
 
 from .abstract import BUCKET_KEYS, bucket_key
 from .interactive import (FILTER_OPS, TEXT_MATCH_OPS, _apply_setup_filters,
-                          _column_catalog, _filter_count,
+                          _column_catalog, _filter_count, category_runs,
                           _normalize_setup_filters, _project_rows,
                           build_interactive_preview, build_interactive_setup)
+from .master_grid import STAGE_COLUMNS
 from .parser import parse_date, parse_number
 
 MAX_FLAGSHIP_PROJECTS = 80
 MAX_TABLE_ROWS = 15
+# Wider tables continue on the next slide; Sl. No. / Name of Project repeat on each part.
+MAX_TABLE_COLUMNS = 8
+PINNED_TABLE_KEYS = ("sl_no", "project_name")
 MIN_TABLE_ROWS = 7
 MAX_SLIDES = 60
 MAX_LOGO_BYTES = 800_000
@@ -229,6 +233,7 @@ GLANCE_COLUMNS = [
     ("land_issue_details", "Land Issues"),
     ("previous_physical_pct", "Previous Physical %"),
     ("previous_financial_pct", "Previous Financial %"),
+    *[(col.key, col.label) for col in STAGE_COLUMNS],
 ]
 DEFAULT_GLANCE_KEYS = [
     "sl_no",
@@ -1074,6 +1079,7 @@ def _glance_table(rows, column_keys):
         "completion_date": "date",
         "expected_completion": "date",
         "start_date": "date",
+        **{col.key: "date" for col in STAGE_COLUMNS if col.kind == "date"},
     }
     headers = [lookup.get(key, key) for key in column_keys]
     body = []
@@ -1107,7 +1113,7 @@ def _interactive_table(preview, column_keys=None):
     body = []
     for row in preview.get("rows") or []:
         body.append([_cell(row, key) or BLANK for key in keys])
-    return headers, body, preview.get("rows") or []
+    return headers, body, preview.get("rows") or [], keys
 
 
 def _resolve_source_table(source, as_on_date, live_filters, request, default_columns):
@@ -1140,10 +1146,11 @@ def _resolve_source_table(source, as_on_date, live_filters, request, default_col
             preset.setup_filters,
             request,
         )
-        headers, body, projects = _interactive_table(preview, columns or None)
+        headers, body, projects, keys = _interactive_table(preview, columns or None)
         return {
             "label": label or preset.title,
             "headers": headers,
+            "keys": keys,
             "rows": body,
             "projects": projects,
         }
@@ -1152,6 +1159,7 @@ def _resolve_source_table(source, as_on_date, live_filters, request, default_col
     return {
         "label": label or "Filtered projects",
         "headers": headers,
+        "keys": list(columns),
         "rows": body,
         "projects": rows,
     }
@@ -1161,6 +1169,48 @@ def _chunk_rows(rows, size):
     if not rows:
         return [[]]
     return [rows[index : index + size] for index in range(0, len(rows), size)]
+
+
+def _column_pages(keys):
+    """Column indexes per slide: at most MAX_TABLE_COLUMNS, pinned keys on every part,
+    and a category kept on one slide whenever it fits."""
+    if len(keys) <= MAX_TABLE_COLUMNS:
+        return [list(range(len(keys)))]
+    pinned = [index for index, key in enumerate(keys) if key in PINNED_TABLE_KEYS]
+    rest = [index for index, key in enumerate(keys) if key not in PINNED_TABLE_KEYS]
+    room = max(1, MAX_TABLE_COLUMNS - len(pinned))
+    pages = []
+    current = []
+    for start, end, _category, _label in category_runs([keys[i] for i in rest]):
+        run = rest[start : end + 1]
+        for offset in range(0, len(run), room):
+            part = run[offset : offset + room]
+            if current and len(current) + len(part) > room:
+                pages.append(current)
+                current = []
+            current.extend(part)
+    if current:
+        pages.append(current)
+    return [pinned + page for page in pages] or [pinned]
+
+
+def _category_band(keys):
+    """[{label, color, span}] for the category row above a table header; [] when none."""
+    from .views import CATEGORY_COLORS, SHOW_CATEGORY_BAND
+
+    if not SHOW_CATEGORY_BAND:
+        return []
+    runs = category_runs(keys)
+    if not any(category for _start, _end, category, _label in runs):
+        return []
+    return [
+        {
+            "label": label,
+            "color": CATEGORY_COLORS.get(category, "FFFFFF") if category else "FFFFFF",
+            "span": end - start + 1,
+        }
+        for start, end, category, label in runs
+    ]
 
 
 def _kpi_pairs(row, keys):
@@ -1340,20 +1390,31 @@ def build_presentation_preview(
 
         # full_table
         table = tables[0] if tables else {"label": "", "headers": [], "rows": []}
+        headers = table.get("headers") or []
+        keys = table.get("keys") or []
+        if len(keys) != len(headers):
+            keys = []
+        title = spec.get("title") or table.get("label") or "Report"
         chunks = _chunk_rows(table["rows"], spec["rows_limit"])
         for chunk in chunks:
-            slides.append(
-                {
-                    "type": "table",
-                    "title": spec.get("title") or table.get("label") or "Report",
-                    "headers": table.get("headers") or [],
-                    "rows": chunk,
-                    "note": ""
-                    if chunk
-                    else "No rows for this report source.",
-                    **_slide_chrome(spec),
-                }
-            )
+            pages = _column_pages(keys) if keys else [list(range(len(headers)))]
+            if not chunk:
+                pages = pages[:1]
+            for page_no, cols in enumerate(pages):
+                page_keys = [keys[index] for index in cols] if keys else []
+                slides.append(
+                    {
+                        "type": "table",
+                        "title": f"{title} (contd.)" if page_no else title,
+                        "headers": [headers[index] for index in cols],
+                        "categories": _category_band(page_keys),
+                        "rows": [[row[index] for index in cols] for row in chunk],
+                        "note": ""
+                        if chunk
+                        else "No rows for this report source.",
+                        **_slide_chrome(spec),
+                    }
+                )
 
     first_index = {}
     for index, slide in enumerate(slides):
@@ -1506,12 +1567,37 @@ def _add_picture_right(slide, stream, top_in, height_in, right_margin_in=0.45, s
     return picture
 
 
-def _fill_table(table, headers, rows, theme, body_size):
+def _fill_category_band(table, band, body_size):
+    """Row 0: one merged, coloured cell per category run (see ``_category_band``)."""
+    color = RGBColor(0x1F, 0x4E, 0x79)
+    col = 0
+    for item in band:
+        span = max(int(item.get("span") or 1), 1)
+        cell = table.cell(0, col)
+        if span > 1:
+            cell.merge(table.cell(0, col + span - 1))
+        cell.text = str(item.get("label") or "").upper()
+        cell.fill.solid()
+        cell.fill.fore_color.rgb = _hex_to_rgb(f"#{item.get('color') or 'FFFFFF'}", "#FFFFFF")
+        for paragraph in cell.text_frame.paragraphs:
+            paragraph.alignment = PP_ALIGN.CENTER
+            for run in paragraph.runs:
+                run.font.bold = True
+                run.font.size = Pt(max(body_size - 1, 8))
+                run.font.color.rgb = color
+        col += span
+
+
+def _fill_table(table, headers, rows, theme, body_size, band=None):
     header_bg = _hex_to_rgb(theme["table_header_color"], "#1A365D")
     header_fg = _hex_to_rgb(theme["table_header_text_color"], "#FFFFFF")
     text = _hex_to_rgb(theme["text_color"], "#1A202C")
+    offset = 0
+    if band:
+        _fill_category_band(table, band, body_size)
+        offset = 1
     for col, header in enumerate(headers):
-        cell = table.cell(0, col)
+        cell = table.cell(offset, col)
         cell.text = header
         for paragraph in cell.text_frame.paragraphs:
             for run in paragraph.runs:
@@ -1520,7 +1606,7 @@ def _fill_table(table, headers, rows, theme, body_size):
                 run.font.color.rgb = header_fg
         cell.fill.solid()
         cell.fill.fore_color.rgb = header_bg
-    for r_index, row in enumerate(rows, 1):
+    for r_index, row in enumerate(rows, 1 + offset):
         for c_index, value in enumerate(row):
             cell = table.cell(r_index, c_index)
             cell.text = str(value)
@@ -1903,8 +1989,9 @@ def presentation_pptx_bytes(preview, settings=None):
                     color=_hex_to_rgb(theme["text_color"], "#4A5568"),
                 )
             if headers:
+                band = slide_data.get("categories") or []
                 table = slide.shapes.add_table(
-                    max(len(rows), 1) + 1,
+                    max(len(rows), 1) + 1 + (1 if band else 0),
                     len(headers),
                     Inches(0.35),
                     Inches(1.1),
@@ -1917,6 +2004,7 @@ def presentation_pptx_bytes(preview, settings=None):
                     rows or [[BLANK] * len(headers)],
                     theme,
                     body_size,
+                    band=band,
                 )
             continue
         if kind == "two_column":

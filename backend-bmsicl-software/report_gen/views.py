@@ -31,6 +31,7 @@ from .generators import (SCHEME_EXTRACTS, _data_style, _header_style,
 from .interactive import (build_interactive_preview, build_interactive_setup,
                           interactive_export_response, interactive_meta,
                           preset_config_from_payload, serialize_preset)
+from .master_grid import STAGE_COLUMNS
 from .presentations import (build_presentation_photos, build_presentation_preview,
                             build_presentation_setup, presentation_meta,
                             presentation_pptx_response,
@@ -2396,7 +2397,114 @@ MASTER_EXPORT_COLUMNS = [
     ("fund_requirement_2026_10", "Fund requirement for October'26 (In Cr)"),
     ("fund_requirement_2026_11", "Fund requirement for November'26 (In Cr)"),
     ("fund_requirement_2026_12", "Fund requirement for December'26 (In Cr)"),
+    # Project-form stage columns (read-only, latest record per stage).
+    *[(col.key, col.label) for col in STAGE_COLUMNS],
 ]
+
+# Visual categories (project-form sidebar sections) for the interactive checklist,
+# Excel band row and PPT table band. Keep ids in sync with the frontend COLUMN_GROUPS.
+COLUMN_CATEGORIES = [
+    ("details", "Project Details"),
+    ("planning", "Planning"),
+    ("approvals", "Approvals & Revisions"),
+    ("tender", "Tender & Agreement"),
+    ("progress", "Progress"),
+    ("bills", "Bills & Payments"),
+    ("issues", "Project Issues"),
+]
+_EXISTING_COLUMN_CATEGORY = {
+    **dict.fromkeys(
+        (
+            "district",
+            "constituency",
+            "subdivision",
+            "block",
+            "panchayat",
+            "ward_no",
+            "location",
+            "facility_type",
+            "project_name",
+            "fund",
+        ),
+        "details",
+    ),
+    **dict.fromkeys(
+        ("aa_amount", "aa_amount_comments", "revised_aa_amount", "revised_amount"),
+        "approvals",
+    ),
+    **dict.fromkeys(
+        (
+            "nit_publish_date",
+            "tec_completed",
+            "financial_complete",
+            "loa_issued",
+            "agency",
+            "agency_notes",
+            "agreement_amount",
+            "agreement_amount_comments",
+            "agreement_date",
+            "work_order_date",
+            "start_date",
+            "duration_tentative",
+            "completion_date",
+        ),
+        "tender",
+    ),
+    **dict.fromkeys(
+        (
+            "physical_pct",
+            "financial_pct",
+            "previous_physical_pct",
+            "previous_financial_pct",
+            "difference_physical_pct",
+            "difference_financial_pct",
+            "current_status",
+            "remarks",
+            "expected_completion",
+            "actual_completion_date",
+        ),
+        "progress",
+    ),
+    "land_issue_details": "issues",
+    **dict.fromkeys(
+        (
+            "bill_amount_hq",
+            "bill_submitted_date",
+            "expenditure",
+            "fund_requirement",
+            "fund_requirement_2026_09",
+            "fund_requirement_2026_10",
+            "fund_requirement_2026_11",
+            "fund_requirement_2026_12",
+        ),
+        "bills",
+    ),
+}
+MASTER_COLUMN_CATEGORY = {
+    **_EXISTING_COLUMN_CATEGORY,
+    **{col.key: col.category for col in STAGE_COLUMNS},
+}
+_CATEGORY_LABELS = dict(COLUMN_CATEGORIES)
+# Coloured category row above the header in Interactive Excel / PPT downloads.
+# True = show, False = hide (restart the backend after changing).
+SHOW_CATEGORY_BAND = False
+# Light band fills (hex, no '#') shared by the Excel and PPT category rows.
+CATEGORY_COLORS = {
+    "details": "D9E1F2",
+    "planning": "E2EFDA",
+    "approvals": "FFF2CC",
+    "tender": "FCE4D6",
+    "progress": "E4DFEC",
+    "bills": "DDEBF7",
+    "issues": "F8D7DA",
+}
+
+
+def column_category(key):
+    """(id, label) of a register column's category, or ("", "") when it has none."""
+    category = MASTER_COLUMN_CATEGORY.get(key, "")
+    return category, _CATEGORY_LABELS.get(category, "")
+
 
 _FILTER_BLANK = "__blank__"
 _FILTER_SEP = "||"
