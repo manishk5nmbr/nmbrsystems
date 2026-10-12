@@ -11,7 +11,6 @@ import { ReportsColumnOrderService } from '../../reports-services/reports-column
 import { DistrictScopeService } from '../../reports-services/district-scope.service';
 import { ReportsDataTabs } from '../data-tabs/reports-data-tabs.component';
 import { ExcelColumn, MASTER_EXCEL_COLUMNS } from './excel-columns';
-import { ProjectMetadataFields } from './project-metadata-fields.component';
 import { emptyMasterDraft, payloadFromDraft } from './project-master-identity';
 import { openGoogleMapDialog, resolveMapCoords } from '../../../../shared/components/photo-capture/photo-location';
 
@@ -21,7 +20,7 @@ const BLANK = '__blank__';
 
 @Component({
   selector: 'app-reports-project-master',
-  imports: [FormsModule, Spinner, ReportsDataTabs, Btn, ProjectMetadataFields],
+  imports: [FormsModule, Spinner, ReportsDataTabs, Btn],
   templateUrl: './reports-project-master.component.html',
   styleUrl: './reports-register.scss',
 })
@@ -73,6 +72,8 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   protected readonly districts = signal<{ name: string; count: number }[]>([]);
   protected readonly createOpen = signal(false);
   protected readonly creating = signal(false);
+  protected readonly created = signal(false);
+  protected readonly createDistricts = signal<string[]>([]);
   protected createDraft: Record<string, string> = emptyMasterDraft();
   protected createError = '';
 
@@ -323,6 +324,21 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     if (names.length === 1) {
       this.createDraft['district'] = names[0];
     }
+    // Full district master list (same source the stages form uses), loaded once.
+    if (!this.createDistricts().length) {
+      const fallback = () => this.createDistricts.set(this.districts().map((item) => item.name));
+      this.api.nameRows('districts').subscribe({
+        next: (res) => {
+          const items = (res.items || []).map((item) => item.name).filter(Boolean);
+          if (items.length) {
+            this.createDistricts.set(items);
+          } else {
+            fallback();
+          }
+        },
+        error: fallback,
+      });
+    }
     this.createOpen.set(true);
   }
 
@@ -351,12 +367,35 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     this.creating.set(true);
     this.createError = '';
     this.api.createProjectMaster(payload).subscribe({
-      next: () => {
-        this.creating.set(false);
-        this.createOpen.set(false);
-        this.createDraft = emptyMasterDraft();
-        this.page = 1;
-        this.writeQuery();
+      next: (res) => {
+        const project = res?.project;
+        if (!project?.id) {
+          // No id came back: fall back to refreshing the list.
+          this.creating.set(false);
+          this.createOpen.set(false);
+          this.createDraft = emptyMasterDraft();
+          this.page = 1;
+          this.writeQuery();
+          return;
+        }
+        // Show "Created" briefly, then open the new project's stages like Edit does.
+        // "← Projects" returns newest-first, so the new row is on page 1 and highlighted.
+        const returnUrl = this.router.serializeUrl(
+          this.router.createUrlTree([], {
+            relativeTo: this.route,
+            queryParams: { sort: 'created_date', dir: 'desc', sel: project.id },
+          }),
+        );
+        this.created.set(true);
+        setTimeout(() => {
+          this.creating.set(false);
+          this.created.set(false);
+          this.createOpen.set(false);
+          this.createDraft = emptyMasterDraft();
+          this.router.navigate(['/reports/register', project.id, 'stages'], {
+            queryParams: { returnUrl },
+          });
+        }, 600);
       },
       error: (err) => {
         this.creating.set(false);

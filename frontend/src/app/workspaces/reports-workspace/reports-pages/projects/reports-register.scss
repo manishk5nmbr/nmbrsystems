@@ -101,6 +101,10 @@ app-reports-data-tabs {
   }
 }
 
+.edit-modal__panel--narrow {
+  width: min(34rem, 100%);
+}
+
 .edit-modal__head {
   display: flex;
   justify-content: space-between;

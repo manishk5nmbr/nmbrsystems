@@ -270,7 +270,7 @@
 @if (createOpen()) {
   <div class="edit-modal" (click)="closeCreate()">
     <div
-      class="edit-modal__panel edit-modal__panel--compact"
+      class="edit-modal__panel edit-modal__panel--compact edit-modal__panel--narrow"
       role="dialog"
       aria-modal="true"
       [attr.aria-labelledby]="'create-master-title'"
@@ -296,19 +296,28 @@
       }
 
       <div class="edit-modal__body">
-        <app-project-metadata-fields
-          mode="create"
-          [identityOnly]="true"
-          [draft]="createDraft"
-          [districts]="districts()"
-          prefix="master-create-"
-        />
+        <!-- Only the two required fields; the rest is filled on the stages form after save. -->
+        <div class="edit-form">
+          <label class="edit-form__wide">
+            Name of project *
+            <input type="text" [(ngModel)]="createDraft['project_name']" name="master-create-project_name" placeholder="Enter project name" [disabled]="creating()" />
+          </label>
+          <label class="edit-form__wide">
+            District *
+            <select [(ngModel)]="createDraft['district']" name="master-create-district" [disabled]="creating()">
+              <option value="">Select district…</option>
+              @for (name of createDistricts(); track name) {
+                <option [value]="name">{{ name }}</option>
+              }
+            </select>
+          </label>
+        </div>
       </div>
 
       <footer class="edit-modal__foot">
         <app-btn variant="ghost" (click)="closeCreate()" [disabled]="creating()">Cancel</app-btn>
         <app-btn (click)="saveCreate()" [loading]="creating()" [disabled]="creating()">
-          {{ creating() ? 'Saving…' : 'Save project' }}
+          {{ created() ? '✓ Created — opening stages…' : creating() ? 'Saving…' : 'Save & continue →' }}
         </app-btn>
       </footer>
     </div>
