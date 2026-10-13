@@ -468,34 +468,18 @@ export class ReportsInteractiveComponent {
   }
 
   protected selectGroup(groupId: string, on: boolean): void {
-    const lockedKey = this.sheetBy();
-
     const keys =
       this.pickerGroups()
         .find((group) => group.id === groupId)
-        ?.columns
-        .map((col) => col.key)
-        .filter((key) => key !== lockedKey) ?? [];
-
+        ?.columns.map((col) => col.key) ?? [];
     this.selectedKeys.update((current) => {
       const rest = current.filter((key) => !keys.includes(key));
-
       return this.orderedKeys(on ? [...rest, ...keys] : rest);
     });
   }
 
   protected selectAllColumns(on: boolean): void {
-    const lockedKey = this.sheetBy();
-    const keepLocked =
-      lockedKey && this.selectedKeys().includes(lockedKey) ? [lockedKey] : [];
-
-    const keys = on
-      ? this.dataColumns()
-          .map((col) => col.key)
-          .filter((key) => key !== lockedKey)
-      : [];
-
-    this.selectedKeys.set(this.orderedKeys([...keepLocked, ...keys]));
+    this.selectedKeys.set(on ? this.dataColumns().map((col) => col.key) : []);
   }
 
   protected chooseSheetBy(key: string): void {
@@ -525,22 +509,6 @@ export class ReportsInteractiveComponent {
     this.step.set(3);
   }
 
-  protected goToStep(n: number): void {
-    const current = this.step();
-    if (n < 1 || n > 3 || n === current) {
-      return;
-    }
-    if (n < current) {
-      this.error.set('');
-      this.step.set(n as WizardStep);
-    } else if (current === 1) {
-      // Same path as "Next": the filters step loads the setup the later steps need.
-      this.goToFilters();
-    } else {
-      this.goToColumns();
-    }
-  }
-
   protected goToSheets(): void {
     this.step.set(1);
     this.homeTab.set('new');
@@ -548,10 +516,6 @@ export class ReportsInteractiveComponent {
 
   protected goBackToFilters(): void {
     this.step.set(2);
-  }
-
-  protected goToSavedReports(): void {
-    this.homeTab.set('saved');
   }
 
   protected changeSetup(): void {

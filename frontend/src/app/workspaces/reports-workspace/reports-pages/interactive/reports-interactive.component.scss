@@ -86,16 +86,7 @@
   color: var(--gpms-text-muted);
 
   li {
-    position: relative;
-
-    &[role='button'] {
-      cursor: pointer;
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--gpms-primary);
-      outline-offset: 2px;
-    }
+    position: relative;    
   }
 
   .is-active {
@@ -382,12 +373,6 @@
     border-color: var(--gpms-primary);
     background: rgb(26 54 93 / 0.05);
   }
-  
-  &--disabled { 
-    opacity: 0.5;
-    cursor: not-allowed;
-    background: #f3f4f6;
-  }  
 }
 
 .wizard__callout {
