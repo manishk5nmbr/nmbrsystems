@@ -1814,6 +1814,7 @@ export interface OfficialGeoPlace {
 
 export interface OfficialGeo {
   district_aliases: Record<string, string>;
+  block_aliases?: { district_key: string; name_key: string; official: string }[];
   constituencies: OfficialGeoPlace[];
   blocks: OfficialGeoPlace[];
 }

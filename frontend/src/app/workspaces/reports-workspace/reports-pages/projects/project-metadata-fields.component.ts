@@ -45,6 +45,7 @@ function officialPlaceNote(
   name: string,
   aliases: Record<string, string>,
   key: string,
+  blockAliases: { district_key: string; name_key: string; official: string }[] = [],
 ): string {
   const noun = key === 'block' ? 'block' : 'Vidhan Sabha';
   const districtKey = districtFold(district, aliases);
@@ -56,6 +57,13 @@ function officialPlaceNote(
   const aliasHit = local.find((item) => foldGeo(item.name) === nameKey);
   if (aliasHit) {
     return `In data: ${name}. Official list: ${aliasHit.name}.`;
+  }
+  const explicit = blockAliases.find(
+    (item) => item.district_key === districtKey && item.name_key === nameKey,
+  );
+  const explicitHit = explicit && local.find((item) => foldGeo(item.name) === foldGeo(explicit.official));
+  if (explicitHit) {
+    return `In data: ${name}. Official list: ${explicitHit.name}.`;
   }
   const elsewhere = places.filter(
     (item) => foldGeo(item.name) === nameKey && districtFold(item.district, aliases) !== districtKey,
@@ -1378,7 +1386,14 @@ export class ProjectMetadataFields {
       return '';
     }
     const places = key === 'block' ? geo.blocks : geo.constituencies;
-    return officialPlaceNote(places, this.selectedDistrict(), name, geo.district_aliases || {}, key);
+    return officialPlaceNote(
+      places,
+      this.selectedDistrict(),
+      name,
+      geo.district_aliases || {},
+      key,
+      key === 'block' ? geo.block_aliases || [] : [],
+    );
   }
 
   protected onFile(event: Event): void {

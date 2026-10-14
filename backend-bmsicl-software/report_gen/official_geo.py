@@ -12,6 +12,12 @@ DISTRICT_ALIASES = {
     "dharbhanga": "darbhanga",
 }
 
+# Business-rule aliases that are not spelling variations:
+# (district key, folded block name in data) -> official block name.
+BLOCK_ALIASES = {
+    ("araria", "sadar"): "Araria",
+}
+
 RESERVATION_MARK = re.compile(r"\s*\((sc|st)\)\s*", re.I)
 
 
@@ -65,6 +71,10 @@ def official_blocks() -> tuple[tuple[str, str], ...]:
 def official_geo_payload() -> dict:
     return {
         "district_aliases": {"Purnia": "Purnea", "Gaya": "Gaya Ji"},
+        "block_aliases": [
+            {"district_key": district, "name_key": name, "official": official}
+            for (district, name), official in BLOCK_ALIASES.items()
+        ],
         "constituencies": [
             {"district": district, "name": name}
             for district, name in official_constituencies()
@@ -194,6 +204,19 @@ def suggest_place(kind: str, district: str, name: str) -> GeoSuggestion:
                 official_district,
                 f"In data: {stored}. Official list: {official_name}.",
             )
+    if kind == "blocks":
+        alias_target = BLOCK_ALIASES.get((district_key(stored_district), _fold(stored)))
+        for official_district, official_name in local:
+            if alias_target and official_name.casefold() == alias_target.casefold():
+                return GeoSuggestion(
+                    False,
+                    "alias",
+                    stored,
+                    stored_district,
+                    official_name,
+                    official_district,
+                    f"In data: {stored}. Official list: {official_name}.",
+                )
     others = [
         item
         for item in by_name.get(_fold(stored), [])

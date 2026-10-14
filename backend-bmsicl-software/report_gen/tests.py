@@ -532,10 +532,23 @@ class OfficialGeoTests(SimpleTestCase):
         self.assertIn("In data: Sikti", hit.note)
 
     def test_unknown_value_stays_in_note(self):
-        hit = suggest_block("Araria", "Sadar")
+        hit = suggest_block("Araria", "Nowhere")
         self.assertFalse(hit.ok)
         self.assertEqual(hit.issue, "unknown")
-        self.assertIn("In data: Sadar", hit.note)
+        self.assertIn("In data: Nowhere", hit.note)
+
+    def test_sadar_in_araria_is_alias_for_araria_block(self):
+        hit = suggest_block("Araria", "Sadar")
+        self.assertFalse(hit.ok)
+        self.assertEqual(hit.issue, "alias")
+        self.assertEqual(hit.stored, "Sadar")
+        self.assertEqual(hit.suggested, "Araria")
+        self.assertEqual(hit.note, "In data: Sadar. Official list: Araria.")
+
+    def test_sadar_alias_is_limited_to_araria(self):
+        hit = suggest_block("Munger", "Sadar")
+        self.assertFalse(hit.ok)
+        self.assertEqual(hit.issue, "unknown")
 
 
 class FieldSaveKeepsValuesTests(TestCase):
