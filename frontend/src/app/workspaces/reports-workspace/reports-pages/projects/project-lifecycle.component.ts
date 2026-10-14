@@ -1781,9 +1781,31 @@ export class ProjectLifecycle {
     if (module.key === 'project-issues') {
       draft['resolution_status'] = 'OPEN';
     }
+    if (module.key === 'project-consultants') {
+      Object.assign(draft, this.acceptedAllocationDefaults());
+    }
     this.draft.set(draft);
     this.refreshAgencies();
     this.dialog.set({ module, row: null });
+  }
+
+  /** Default type and consultant for a new appointment from the accepted Design Consultant allocation. */
+  private acceptedAllocationDefaults(): Record<string, string> {
+    const latest = [...this.allocationRows()].sort(
+      (a, b) => b.attempt_number - a.attempt_number,
+    )[0];
+    if (!latest || latest.status !== 'ACCEPTED') {
+      return {};
+    }
+    const consultant = (this.bundle()?.consultants || []).find(
+      (item) => item.id === latest.consultant_id,
+    );
+    return consultant
+      ? {
+          consultant_type_id: String(consultant.consultant_type_id),
+          consultant_id: String(consultant.id),
+        }
+      : {};
   }
 
   protected openEdit(module: LifecycleModuleDef, row: LifecycleRecord): void {

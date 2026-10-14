@@ -182,3 +182,55 @@ def decide_consultant_allocation(
     except ConsultantAllocationError as exc:
         return allocation, None, str(exc)
     return allocation, reassignment, ""
+
+
+DESIGN_CONSULTANT_TYPE_NAME = "Design Consultant"
+
+
+def is_design_consultant_type(consultant_type) -> bool:
+    name = getattr(consultant_type, "name", "") or ""
+    return name.strip().lower() == DESIGN_CONSULTANT_TYPE_NAME.lower()
+
+
+def project_has_allocations(project_id: int) -> bool:
+    return ProjectConsultantAllocation.objects.filter(project_id=project_id).exists()
+
+
+def accepted_design_allocation(project_id: int) -> ProjectConsultantAllocation:
+    """Return the project's current accepted Design Consultant allocation.
+
+    Only the latest attempt counts: a denial triggers reassignment, so an older
+    accepted row can never be current. Raises ``ValueError`` with a user-facing
+    message when there is nothing valid to use; it never picks a consultant.
+    """
+    latest = (
+        ProjectConsultantAllocation.objects.filter(project_id=project_id)
+        .select_related("consultant", "consultant__consultant_type")
+        .order_by("-attempt_number", "-pk")
+        .first()
+    )
+    if latest is None:
+        raise ValueError(
+            "No Design Consultant has been allocated to this project yet"
+        )
+    if latest.status == ProjectConsultantAllocation.Status.PENDING:
+        raise ValueError(
+            "The allocated Design Consultant has not been accepted yet. "
+            "Accept or deny the allocation first"
+        )
+    if latest.status == ProjectConsultantAllocation.Status.DENIED:
+        raise ValueError(
+            "The last Design Consultant allocation was denied and no replacement "
+            "is available"
+        )
+    consultant = latest.consultant
+    if not consultant.is_active or not (
+        consultant.consultant_type_id
+        and consultant.consultant_type.is_active
+        and is_design_consultant_type(consultant.consultant_type)
+    ):
+        raise ValueError(
+            "The accepted Design Consultant is no longer active. "
+            "Contact an administrator"
+        )
+    return latest

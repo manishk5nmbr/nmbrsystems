@@ -524,6 +524,9 @@ export class ProjectStagesComponent implements OnInit {
     if (!row && module.key === 'project-issues') {
       draft['resolution_status'] = 'OPEN';
     }
+    if (!row && module.key === 'project-consultants') {
+      Object.assign(draft, this.acceptedAllocationDefaults());
+    }
     this.draft.set(draft);
     this.editing.set(row);
     if (row) {
@@ -532,6 +535,25 @@ export class ProjectStagesComponent implements OnInit {
     } else {
       this.refreshAgencies();
     }
+  }
+
+  /** Default type and consultant for a new appointment from the accepted Design Consultant allocation. */
+  private acceptedAllocationDefaults(): Record<string, string> {
+    const latest = [...this.allocationRows()].sort(
+      (a, b) => b.attempt_number - a.attempt_number,
+    )[0];
+    if (!latest || latest.status !== 'ACCEPTED') {
+      return {};
+    }
+    const consultant = (this.bundle()?.consultants || []).find(
+      (item) => item.id === latest.consultant_id,
+    );
+    return consultant
+      ? {
+          consultant_type_id: String(consultant.consultant_type_id),
+          consultant_id: String(consultant.id),
+        }
+      : {};
   }
 
   protected setDraft(key: string, value: string): void {

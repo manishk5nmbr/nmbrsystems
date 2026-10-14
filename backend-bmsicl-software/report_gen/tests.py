@@ -2884,6 +2884,114 @@ class LifecycleApiTests(TestCase):
         self.assertEqual(deleted.status_code, 200)
         self.assertFalse(ProjectConsultant.objects.filter(pk=row.id).exists())
 
+    def _design_setup(self, serials=(10, 20)):
+        from report_gen.models import ProjectConsultant  # noqa: F401
+
+        design_type, _ = ConsultantType.objects.get_or_create(
+            name="Design Consultant", defaults={"is_active": True}
+        )
+        consultants = [
+            ConsultantMaster.objects.create(
+                name=f"Appt Design Consultant {serial}",
+                consultant_type=design_type,
+                serial_number=serial,
+            )
+            for serial in serials
+        ]
+        return design_type, consultants
+
+    def _appointment_url(self):
+        return (
+            f"/api/app/report-gen/projects/{self.project.id}"
+            "/lifecycle/project-consultants/"
+        )
+
+    def test_appointment_defaults_to_accepted_design_allocation(self):
+        from report_gen.consultant_allocation import (
+            allocate_next_design_consultant, decide_consultant_allocation)
+        from report_gen.models import ProjectConsultant
+
+        design_type, consultants = self._design_setup()
+        allocation = allocate_next_design_consultant(self.project)
+        decide_consultant_allocation(
+            self.project.id, allocation.id, "ACCEPTED", decided_by=self.editor
+        )
+        self.client.force_login(self.editor)
+        created = self.client.post(
+            self._appointment_url(),
+            data={"date_of_appointment": "17/09/2026", "appointment_letter_no": "A/1"},
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        row = ProjectConsultant.objects.get(pk=created.json()["item"]["id"])
+        self.assertEqual(row.project_id, self.project.id)
+        self.assertEqual(row.consultant_id, allocation.consultant_id)
+        self.assertEqual(row.consultant_type_id, design_type.id)
+
+    def test_appointment_follows_reassignment_after_denial(self):
+        from report_gen.consultant_allocation import (
+            allocate_next_design_consultant, decide_consultant_allocation)
+        from report_gen.models import ProjectConsultant
+
+        _, consultants = self._design_setup()
+        first = allocate_next_design_consultant(self.project)
+        _, second, error = decide_consultant_allocation(
+            self.project.id, first.id, "DENIED",
+            denial_reason="Busy", decided_by=self.editor,
+        )
+        self.assertEqual(error, "")
+        self.assertNotEqual(second.consultant_id, first.consultant_id)
+        self.client.force_login(self.editor)
+
+        pending = self.client.post(self._appointment_url(), data={})
+        self.assertEqual(pending.status_code, 400)
+        self.assertIn("not been accepted", pending.json()["error"])
+
+        decide_consultant_allocation(
+            self.project.id, second.id, "ACCEPTED", decided_by=self.editor
+        )
+        created = self.client.post(self._appointment_url(), data={})
+        self.assertEqual(created.status_code, 201, created.content)
+        row = ProjectConsultant.objects.get(pk=created.json()["item"]["id"])
+        self.assertEqual(row.consultant_id, second.consultant_id)
+        from report_gen.models import ProjectConsultantAllocation
+
+        self.assertEqual(
+            ProjectConsultantAllocation.objects.filter(project=self.project).count(), 2
+        )
+
+    def test_appointment_without_valid_allocation_is_rejected(self):
+        from report_gen.models import ProjectConsultant
+
+        self._design_setup()
+        self.client.force_login(self.editor)
+        response = self.client.post(self._appointment_url(), data={})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("No Design Consultant has been allocated", response.json()["error"])
+        self.assertFalse(
+            ProjectConsultant.objects.filter(project=self.project).exists()
+        )
+
+    def test_appointment_cannot_bypass_accepted_allocation(self):
+        from report_gen.consultant_allocation import (
+            allocate_next_design_consultant, decide_consultant_allocation)
+
+        _, consultants = self._design_setup()
+        allocation = allocate_next_design_consultant(self.project)
+        decide_consultant_allocation(
+            self.project.id, allocation.id, "ACCEPTED", decided_by=self.editor
+        )
+        other = next(c for c in consultants if c.id != allocation.consultant_id)
+        self.client.force_login(self.editor)
+        response = self.client.post(
+            self._appointment_url(),
+            data={
+                "consultant_type_id": other.consultant_type_id,
+                "consultant_id": other.id,
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("accepted Design Consultant", response.json()["error"])
+
     def test_project_event_crud_and_image_upload(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
 

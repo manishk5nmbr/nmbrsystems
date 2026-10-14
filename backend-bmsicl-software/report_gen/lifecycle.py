@@ -818,11 +818,60 @@ def _copy_file_from(row, key, source):
         setattr(row, attr, name[:255])
 
 
+def _apply_design_allocation(row, body):
+    """Tie a project appointment to the project's accepted Design Consultant.
+
+    A new appointment without a consultant is filled from the accepted
+    allocation (or rejected if there isn't one). Whenever the allocation
+    workflow is in use for the project, a Design Consultant appointment must
+    be the accepted one, so the allocation cannot be bypassed.
+    """
+    from .consultant_allocation import (accepted_design_allocation,
+                                        is_design_consultant_type,
+                                        project_has_allocations)
+
+    raw = body.get("consultant_id")
+    supplied = parse_int(raw) if raw not in (None, "") else None
+    if supplied is None and getattr(row, "consultant_id", None):
+        return body  # editing a saved row without touching the consultant
+    if supplied is None:
+        ctype_raw = body.get("consultant_type_id")
+        ctype_id = parse_int(ctype_raw) if ctype_raw not in (None, "") else None
+        if ctype_id:
+            ctype = ConsultantType.objects.filter(pk=ctype_id).first()
+            if ctype and not is_design_consultant_type(ctype):
+                return body  # other consultant types are still picked manually
+        allocation = accepted_design_allocation(row.project_id)
+        body = body.copy()
+        body["consultant_id"] = str(allocation.consultant_id)
+        body["consultant_type_id"] = str(allocation.consultant.consultant_type_id)
+        return body
+
+    if supplied == getattr(row, "consultant_id", None):
+        return body
+    consultant = ConsultantMaster.objects.filter(pk=supplied).select_related(
+        "consultant_type"
+    ).first()
+    if (
+        consultant
+        and is_design_consultant_type(consultant.consultant_type)
+        and project_has_allocations(row.project_id)
+    ):
+        allocation = accepted_design_allocation(row.project_id)
+        if allocation.consultant_id != consultant.id:
+            raise ValueError(
+                "Only the accepted Design Consultant can be appointed to this project"
+            )
+    return body
+
+
 def apply_lifecycle_payload(row, kind, body, files=None, reuse_scope=None):
     from .software_settings import upload_error
 
     spec = LIFECYCLE_MODULES[kind]
     files = files or {}
+    if kind == "project-consultants":
+        body = _apply_design_allocation(row, body)
     reuse_sources = _reuse_sources(row, kind, body, reuse_scope)
     if kind == "project-consultants":
         raw_consultant_id = body.get(
