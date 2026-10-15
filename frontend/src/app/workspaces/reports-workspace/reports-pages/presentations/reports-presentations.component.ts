@@ -106,6 +106,7 @@ export class ReportsPresentationsComponent {
   private readonly api = inject(ReportsApiService);
   private setupTimer: ReturnType<typeof setTimeout> | null = null;
   private setupSeq = 0;
+  private previewSeq = 0;
   private slideSeq = 0;
 
   protected asOnDate = localIsoDate();
@@ -139,6 +140,7 @@ export class ReportsPresentationsComponent {
   protected readonly busy = signal(false);
   protected readonly saveBusy = signal(false);
   protected readonly saveOpen = signal(false);
+  protected readonly saveAsNew = signal(false);
   protected readonly error = signal('');
   protected readonly templates = signal<PresentationTemplate[]>([]);
   protected readonly designTemplates = signal<PresentationDesignTemplate[]>([]);
@@ -585,6 +587,13 @@ export class ReportsPresentationsComponent {
     this.activePreset.set(null);
     this.homeTab.set('new');
     this.step.set(1);
+    this.cancelPreview();
+  }
+
+  /** Clear the preview and make any in-flight preview response a no-op. */
+  private cancelPreview(): void {
+    this.previewSeq++;
+    this.previewLoading.set(false);
     this.preview.set(null);
   }
 
@@ -619,7 +628,7 @@ export class ReportsPresentationsComponent {
   protected goToTemplate(): void {
     this.step.set(1);
     this.homeTab.set('new');
-    this.preview.set(null);
+    this.cancelPreview();
   }
 
   protected goToSettings(): void {
@@ -630,11 +639,20 @@ export class ReportsPresentationsComponent {
 
   protected goToFiltersFromLater(): void {
     this.step.set(2);
+    this.ensureSetupLoaded();
   }
 
   protected goToSettingsFromPreview(): void {
     this.zoomed.set(false);
     this.step.set(3);
+    this.ensureSetupLoaded();
+  }
+
+  /** "Use" skips the filter-count request; fetch it once the user goes back into the wizard. */
+  private ensureSetupLoaded(): void {
+    if (!this.setup() && !this.setupLoading()) {
+      this.loadSetup();
+    }
   }
 
   protected onAsOnChange(): void {
@@ -1543,8 +1561,12 @@ export class ReportsPresentationsComponent {
     }
     this.previewLoading.set(true);
     this.error.set('');
+    const seq = ++this.previewSeq;
     this.api.presentationsPreview(this.queryPayload()).subscribe({
       next: (res) => {
+        if (seq !== this.previewSeq) {
+          return;
+        }
         this.preview.set(res);
         this.step.set(4);
         this.previewLoading.set(false);
@@ -1553,8 +1575,15 @@ export class ReportsPresentationsComponent {
         }
       },
       error: (err) => {
+        if (seq !== this.previewSeq) {
+          return;
+        }
         this.error.set(err?.error?.error || 'Could not build presentation preview.');
         this.previewLoading.set(false);
+        if (!this.preview()) {
+          this.step.set(3);
+          this.ensureSetupLoaded();
+        }
       },
     });
   }
@@ -1596,6 +1625,7 @@ export class ReportsPresentationsComponent {
     const active = this.activePreset();
     this.saveTitle = active?.title || this.settings.title || this.selectedTemplate()?.name || '';
     this.saveDescription = active?.description || '';
+    this.saveAsNew.set(!active);
     this.saveOpen.set(true);
   }
 
@@ -1628,9 +1658,10 @@ export class ReportsPresentationsComponent {
       },
     };
     const active = this.activePreset();
-    const req = active
-      ? this.api.updatePresentationPreset(active.id, payload)
-      : this.api.savePresentationPreset(payload);
+    const req =
+      active && !this.saveAsNew()
+        ? this.api.updatePresentationPreset(active.id, payload)
+        : this.api.savePresentationPreset(payload);
     req.subscribe({
       next: (res) => {
         this.activePreset.set(res.item);
@@ -1652,7 +1683,20 @@ export class ReportsPresentationsComponent {
     });
   }
 
-  protected loadPreset(item: PresentationPreset): void {
+  private applyPreset(item: PresentationPreset): void {
+    // Drop responses/timers still in flight for the previously open deck.
+    this.setupSeq++;
+    if (this.setupTimer) {
+      clearTimeout(this.setupTimer);
+      this.setupTimer = null;
+    }
+    this.setupLoading.set(false);
+    this.cancelPreview();
+    this.deletingPresetId = null;
+    this.error.set('');
+    this.setup.set(null);
+    this.zoomed.set(false);
+    this.expandedSlideId = null;
     this.activePreset.set(item);
     this.templateKey.set(item.template);
     this.settings = this.mergeSettings(
@@ -1666,9 +1710,32 @@ export class ReportsPresentationsComponent {
     );
     this.applyDefaultLogo();
     this.applySavedFilters(item.setup_filters);
+    this.openTextKey = null;
+    this.textSearch = '';
+  }
+
+  /** Open a saved deck straight on its slide preview. */
+  protected usePreset(item: PresentationPreset): void {
+    this.applyPreset(item);
     this.homeTab.set('new');
-    this.step.set(2);
-    this.loadSetup();
+    // Filter counts are not needed for the preview; they load when the user opens a wizard step.
+    const blocked = this.settingsBlockedReason();
+    if (blocked) {
+      // Saved deck is incomplete (e.g. a deleted Interactive report) — let the user fix it.
+      this.step.set(3);
+      this.error.set(blocked);
+      this.ensureSetupLoaded();
+      return;
+    }
+    this.step.set(4);
+    this.buildPreview();
+  }
+
+  /** Open a saved deck in the wizard from the start, so every part can be changed. */
+  protected editPreset(item: PresentationPreset): void {
+    this.applyPreset(item);
+    this.homeTab.set('new');
+    this.step.set(1);
   }
 
   private applySavedFilters(filters?: SetupFilters | null): void {

@@ -1116,12 +1116,17 @@ def _interactive_table(preview, column_keys=None):
     return headers, body, preview.get("rows") or [], keys
 
 
-def _resolve_source_table(source, as_on_date, live_filters, request, default_columns):
+def _resolve_source_table(
+    source, as_on_date, live_filters, request, default_columns, live_rows=None
+):
+    """``live_rows`` is the already-filtered register; pass it to skip re-querying."""
     stype = source.get("type") or "live_filters"
     label = source.get("label") or ""
     columns = source.get("columns") or default_columns
+    if stype != "interactive_preset" and live_rows is None:
+        live_rows, _ = _filtered_rows(as_on_date, live_filters, request)
     if stype == "scheme_abstract":
-        rows, _ = _filtered_rows(as_on_date, live_filters, request)
+        rows = live_rows
         return {
             "label": label or "Scheme abstract",
             "headers": ABSTRACT_HEADERS,
@@ -1154,7 +1159,7 @@ def _resolve_source_table(source, as_on_date, live_filters, request, default_col
             "rows": body,
             "projects": projects,
         }
-    rows, _ = _filtered_rows(as_on_date, live_filters, request)
+    rows = live_rows
     headers, body = _glance_table(rows, columns)
     return {
         "label": label or "Filtered projects",
@@ -1318,6 +1323,7 @@ def build_presentation_preview(
                 live_filters,
                 request,
                 options["default_columns"],
+                live_rows=matched_rows,
             )
             for source in sources
         ]

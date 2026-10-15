@@ -118,7 +118,8 @@
                     }
                   </div>
                   <div class="saved-card__actions">
-                    <app-btn size="sm" (click)="loadPreset(item)">Use</app-btn>
+                    <app-btn size="sm" (click)="usePreset(item)">Use</app-btn>
+                    <app-btn variant="secondary" size="sm" (click)="editPreset(item)">Edit</app-btn>
                     <button
                       type="button"
                       class="ghost"
@@ -1460,7 +1461,7 @@
 @if (saveOpen()) {
   <div class="save-overlay" (click)="closeSave()">
     <div class="save-panel gpms-card" (click)="$event.stopPropagation()">
-      <h2>{{ activePreset() ? 'Update saved presentation' : 'Save this setup' }}</h2>
+      <h2>{{ activePreset() && !saveAsNew() ? 'Update saved presentation' : 'Save this setup' }}</h2>
       <p>Stores the template, filters, and PPT settings. Logo file is not stored.</p>
       <label>
         Title
@@ -1470,10 +1471,22 @@
         Description
         <textarea [(ngModel)]="saveDescription" rows="3" maxlength="2000"></textarea>
       </label>
+      @if (activePreset()) {
+        <label class="save-as-new">
+          <input
+            type="checkbox"
+            [ngModel]="saveAsNew()"
+            (ngModelChange)="saveAsNew.set($event)"
+          />
+          Save as a new presentation instead of updating "{{ activePreset()?.title }}"
+        </label>
+      }
       <footer class="wizard__foot">
         <div class="wizard__actions">
           <app-btn variant="ghost" (click)="closeSave()">Cancel</app-btn>
-          <app-btn (click)="savePreset()" [loading]="saveBusy()">Save</app-btn>
+          <app-btn (click)="savePreset()" [loading]="saveBusy()">
+            {{ activePreset() && !saveAsNew() ? 'Update' : 'Save' }}
+          </app-btn>
         </div>
       </footer>
     </div>
