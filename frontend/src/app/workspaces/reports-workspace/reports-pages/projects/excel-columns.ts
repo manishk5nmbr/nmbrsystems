@@ -396,7 +396,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   // report_gen/master_grid.py::STAGE_COLUMNS.
   {
     key: 'consultant_type',
-    label: 'Project Consultants – Consultant type',
+    label: 'Consultant type',
     editable: false,
     align: 'center',
     filter: true,
@@ -404,7 +404,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'consultant_name',
-    label: 'Project Consultants – Consultant',
+    label: 'Consultant',
     editable: false,
     align: 'center',
     filter: true,
@@ -412,7 +412,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'consultant_appointed_on',
-    label: 'Project Consultants – Date of appointment',
+    label: 'Date of appointment',
     editable: false,
     align: 'center',
     filter: true,
@@ -421,7 +421,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'consultant_letter_no',
-    label: 'Project Consultants – Appointment letter no.',
+    label: 'Appointment letter no.',
     editable: false,
     align: 'center',
     filter: true,
@@ -429,7 +429,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ppr_date',
-    label: 'Preliminary Project Report – PPR date',
+    label: 'PPR date',
     editable: false,
     align: 'center',
     filter: true,
@@ -438,7 +438,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ppr_amount',
-    label: 'Preliminary Project Report – PPR amount (Cr)',
+    label: 'PPR amount (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -446,7 +446,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'dpr_date',
-    label: 'Project DPR – DPR date',
+    label: 'DPR date',
     editable: false,
     align: 'center',
     filter: true,
@@ -455,7 +455,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'dpr_amount',
-    label: 'Project DPR – DPR amount (Cr)',
+    label: 'DPR amount (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -463,7 +463,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'boq_amount',
-    label: 'BOQ Details – BOQ amount (Cr)',
+    label: 'BOQ amount (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -471,7 +471,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ta_letter_no',
-    label: 'Technical Approval – Letter no.',
+    label: 'Letter no. (Technical Approval)',
     editable: false,
     align: 'center',
     filter: true,
@@ -479,7 +479,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ta_date',
-    label: 'Technical Approval – Approval date',
+    label: 'Approval date (Technical Approval)',
     editable: false,
     align: 'center',
     filter: true,
@@ -488,7 +488,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ta_amount',
-    label: 'Technical Approval – Approved amount (Cr)',
+    label: 'Approved amount (Cr) (Technical Approval)',
     editable: false,
     align: 'center',
     filter: true,
@@ -496,7 +496,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'aa_letter_no',
-    label: 'Administrative Approval – Letter no.',
+    label: 'Letter no. (Administrative Approval)',
     editable: false,
     align: 'center',
     filter: true,
@@ -504,7 +504,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'aa_date',
-    label: 'Administrative Approval – Approval date',
+    label: 'Approval date (Administrative Approval)',
     editable: false,
     align: 'center',
     filter: true,
@@ -513,7 +513,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ts_letter_no',
-    label: 'Technical Sanction – Letter no.',
+    label: 'Letter no. (Technical Sanction)',
     editable: false,
     align: 'center',
     filter: true,
@@ -521,7 +521,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ts_date',
-    label: 'Technical Sanction – Sanction date',
+    label: 'Sanction date',
     editable: false,
     align: 'center',
     filter: true,
@@ -530,7 +530,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ts_amount',
-    label: 'Technical Sanction – Sanction amount (Cr)',
+    label: 'Sanction amount (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -538,7 +538,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ar_letter_no',
-    label: 'Administrative Revision – Revised letter no.',
+    label: 'Revised letter no. (Administrative Revision)',
     editable: false,
     align: 'center',
     filter: true,
@@ -546,7 +546,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'aa_amount_revision_date',
-    label: 'Administrative Revision – Letter date',
+    label: 'Letter date (Administrative Revision)',
     editable: false,
     align: 'center',
     filter: true,
@@ -555,7 +555,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'revised_aa_comments',
-    label: 'Administrative Revision – Remarks',
+    label: 'Remarks (Administrative Revision)',
     editable: false,
     align: 'left',
     wrap: true,
@@ -564,7 +564,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'tr_letter_no',
-    label: 'Technical Revision – Revised letter no.',
+    label: 'Revised letter no. (Technical Revision)',
     editable: false,
     align: 'center',
     filter: true,
@@ -572,7 +572,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'tr_letter_date',
-    label: 'Technical Revision – Letter date',
+    label: 'Letter date (Technical Revision)',
     editable: false,
     align: 'center',
     filter: true,
@@ -581,7 +581,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ms_as_on_date',
-    label: 'Project Milestones – As on date',
+    label: 'As on date (Project Milestones)',
     editable: false,
     align: 'center',
     filter: true,
@@ -590,7 +590,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ms_work_details',
-    label: 'Project Milestones – Work to be completed',
+    label: 'Work to be completed',
     editable: false,
     align: 'left',
     wrap: true,
@@ -599,7 +599,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ms_physical_pct',
-    label: 'Project Milestones – Physical achievement %',
+    label: 'Physical achievement % (Project Milestones)',
     editable: false,
     align: 'center',
     filter: true,
@@ -607,7 +607,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ms_financial_pct',
-    label: 'Project Milestones – Financial achievement %',
+    label: 'Financial achievement % (Project Milestones)',
     editable: false,
     align: 'center',
     filter: true,
@@ -615,7 +615,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'nit_number',
-    label: 'Tender Details – NIT number',
+    label: 'NIT number',
     editable: false,
     align: 'center',
     filter: true,
@@ -623,7 +623,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'nit_date',
-    label: 'Tender Details – NIT date',
+    label: 'NIT date (Tender Details)',
     editable: false,
     align: 'center',
     filter: true,
@@ -632,7 +632,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'nit_group',
-    label: 'Tender Details – NIT group',
+    label: 'NIT group',
     editable: false,
     align: 'center',
     filter: true,
@@ -640,7 +640,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'nit_publish_comment',
-    label: 'Tender Details – NIT remarks',
+    label: 'NIT remarks',
     editable: false,
     align: 'left',
     wrap: true,
@@ -649,7 +649,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'tec_completed_comment',
-    label: 'Tender Details – Tender evaluation remarks',
+    label: 'Tender evaluation remarks',
     editable: false,
     align: 'left',
     wrap: true,
@@ -658,7 +658,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'financial_complete_comment',
-    label: 'Tender Details – Financial bid remarks',
+    label: 'Financial bid remarks',
     editable: false,
     align: 'left',
     wrap: true,
@@ -667,7 +667,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'loa_date',
-    label: 'Tender Details – LoA date',
+    label: 'LoA date',
     editable: false,
     align: 'center',
     filter: true,
@@ -676,7 +676,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'agency_registration_no',
-    label: 'Project Agreements – Agency registration no.',
+    label: 'Agency registration no.',
     editable: false,
     align: 'center',
     filter: true,
@@ -684,7 +684,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'agency_registration_valid_to',
-    label: 'Project Agreements – Registration maturity date',
+    label: 'Registration maturity date',
     editable: false,
     align: 'center',
     filter: true,
@@ -693,7 +693,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'bid_check',
-    label: 'Project Agreements – Bid check',
+    label: 'Bid check',
     editable: false,
     align: 'center',
     filter: true,
@@ -701,7 +701,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'bid_check_remarks',
-    label: 'Project Agreements – Bid check remarks',
+    label: 'Bid check remarks',
     editable: false,
     align: 'left',
     wrap: true,
@@ -710,7 +710,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'security_deposit_amount',
-    label: 'Project Agreements – Deposit amount (Cr)',
+    label: 'Deposit amount (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -718,7 +718,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'mode_of_deposit',
-    label: 'Project Agreements – Mode of deposit',
+    label: 'Mode of deposit',
     editable: false,
     align: 'center',
     filter: true,
@@ -726,7 +726,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'bg_maturity_date',
-    label: 'Project Agreements – BG maturity date',
+    label: 'BG maturity date',
     editable: false,
     align: 'center',
     filter: true,
@@ -735,7 +735,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'security_deposit_doc_no',
-    label: 'Project Agreements – Document no.',
+    label: 'Document no. (Project Agreements)',
     editable: false,
     align: 'center',
     filter: true,
@@ -743,7 +743,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'security_deposit_returned_on',
-    label: 'Project Agreements – Returned on',
+    label: 'Returned on (Project Agreements)',
     editable: false,
     align: 'center',
     filter: true,
@@ -752,7 +752,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'work_order_no',
-    label: 'Project Agreements – Work order no.',
+    label: 'Work order no.',
     editable: false,
     align: 'center',
     filter: true,
@@ -760,7 +760,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'supp_letter_no',
-    label: 'Supplementary Agreement – Letter no.',
+    label: 'Letter no. (Supplementary Agreement)',
     editable: false,
     align: 'center',
     filter: true,
@@ -768,7 +768,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'supp_letter_date',
-    label: 'Supplementary Agreement – Letter date',
+    label: 'Letter date (Supplementary Agreement)',
     editable: false,
     align: 'center',
     filter: true,
@@ -777,7 +777,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'supp_extension_till',
-    label: 'Supplementary Agreement – Extension granted till',
+    label: 'Extension granted till',
     editable: false,
     align: 'center',
     filter: true,
@@ -786,7 +786,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ppw_report_date',
-    label: 'Physical progress of work – Report date',
+    label: 'Report date (Physical progress of work)',
     editable: false,
     align: 'center',
     filter: true,
@@ -795,7 +795,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ppw_block_name',
-    label: 'Physical progress of work – Block/Building Name',
+    label: 'Block/Building Name (Physical progress of work)',
     editable: false,
     align: 'center',
     filter: true,
@@ -803,7 +803,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ppw_work_type',
-    label: 'Physical progress of work – Work type',
+    label: 'Work type',
     editable: false,
     align: 'center',
     filter: true,
@@ -811,7 +811,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ppw_progress_pct',
-    label: 'Physical progress of work – Progress %',
+    label: 'Progress % (Physical progress of work)',
     editable: false,
     align: 'center',
     filter: true,
@@ -819,7 +819,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'physical_report_date',
-    label: 'Physical Progress – Report date',
+    label: 'Report date (Physical Progress)',
     editable: false,
     align: 'center',
     filter: true,
@@ -828,7 +828,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'financial_report_date',
-    label: 'Financial Progress – Report date',
+    label: 'Report date (Financial Progress)',
     editable: false,
     align: 'center',
     filter: true,
@@ -837,7 +837,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'eot_granted',
-    label: 'Extension of Time – Extension of time granted',
+    label: 'Extension of time granted',
     editable: false,
     align: 'center',
     filter: true,
@@ -845,7 +845,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'eot_days',
-    label: 'Extension of Time – Extension period (days)',
+    label: 'Extension period (days)',
     editable: false,
     align: 'center',
     filter: true,
@@ -853,7 +853,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'eot_expected_completion',
-    label: 'Extension of Time – Expected date of completion',
+    label: 'Expected date of completion (Extension of Time)',
     editable: false,
     align: 'center',
     filter: true,
@@ -862,7 +862,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'eot_reason',
-    label: 'Extension of Time – Reason for extension',
+    label: 'Reason for extension',
     editable: false,
     align: 'left',
     wrap: true,
@@ -871,7 +871,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ep_as_on_date',
-    label: 'Expenditure Projection – As on date',
+    label: 'As on date (Expenditure Projection)',
     editable: false,
     align: 'center',
     filter: true,
@@ -880,7 +880,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ep_assumed',
-    label: 'Expenditure Projection – Assumed expenditure (Cr)',
+    label: 'Assumed expenditure (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -888,7 +888,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ep_actual',
-    label: 'Expenditure Projection – Actual expenditure (Cr)',
+    label: 'Actual expenditure (Cr) (Expenditure Projection)',
     editable: false,
     align: 'center',
     filter: true,
@@ -896,7 +896,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ep_difference',
-    label: 'Expenditure Projection – Required / difference (Cr)',
+    label: 'Required / difference (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -904,7 +904,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'event_type',
-    label: 'Project Key Events – Event type',
+    label: 'Event type',
     editable: false,
     align: 'center',
     filter: true,
@@ -912,7 +912,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'event_completed',
-    label: 'Project Key Events – Event completed',
+    label: 'Event completed',
     editable: false,
     align: 'center',
     filter: true,
@@ -920,7 +920,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'event_date',
-    label: 'Project Key Events – Event date',
+    label: 'Event date',
     editable: false,
     align: 'center',
     filter: true,
@@ -929,7 +929,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ra_bill_number',
-    label: 'Project Bills – RA bill number',
+    label: 'RA bill number',
     editable: false,
     align: 'center',
     filter: true,
@@ -937,7 +937,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'ra_bill_date',
-    label: 'Project Bills – RA bill date',
+    label: 'RA bill date',
     editable: false,
     align: 'center',
     filter: true,
@@ -946,7 +946,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'bill_basic_amount',
-    label: 'Project Bills – Basic amount (Cr)',
+    label: 'Basic amount (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -954,7 +954,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'bill_gst_percent',
-    label: 'Project Bills – GST %',
+    label: 'GST %',
     editable: false,
     align: 'center',
     filter: true,
@@ -962,7 +962,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'bill_gst_amount',
-    label: 'Project Bills – GST amount (Cr)',
+    label: 'GST amount (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -970,7 +970,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'bill_amount_with_gst',
-    label: 'Project Bills – Bill amount with GST (Cr)',
+    label: 'Bill amount with GST (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -978,7 +978,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'bill_remarks',
-    label: 'Project Bills – Remarks',
+    label: 'Remarks (Project Bills)',
     editable: false,
     align: 'left',
     wrap: true,
@@ -987,7 +987,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_gross_amount',
-    label: 'Bill Payments – Gross amount (Cr)',
+    label: 'Gross amount (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -995,7 +995,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_it_tds_amount',
-    label: 'Bill Payments – IT TDS amount (Cr)',
+    label: 'IT TDS amount (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1003,7 +1003,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_cgst_tds',
-    label: 'Bill Payments – CGST TDS (Cr)',
+    label: 'CGST TDS (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1011,7 +1011,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_sgst_tds',
-    label: 'Bill Payments – SGST TDS (Cr)',
+    label: 'SGST TDS (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1019,7 +1019,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_igst_tds',
-    label: 'Bill Payments – IGST TDS (Cr)',
+    label: 'IGST TDS (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1027,7 +1027,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_royalty',
-    label: 'Bill Payments – Royalty (Cr)',
+    label: 'Royalty (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1035,7 +1035,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_seigniorage_fee',
-    label: 'Bill Payments – Seigniorage fee (Cr)',
+    label: 'Seigniorage fee (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1043,7 +1043,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_escalation_bill',
-    label: 'Bill Payments – Escalation bill (Cr)',
+    label: 'Escalation bill (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1051,7 +1051,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_penalty',
-    label: 'Bill Payments – Penalty (Cr)',
+    label: 'Penalty (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1059,7 +1059,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_total_centage',
-    label: 'Bill Payments – Total centage (Cr)',
+    label: 'Total centage (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1067,7 +1067,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_amount_paid',
-    label: 'Bill Payments – Amount paid (Cr)',
+    label: 'Amount paid (Cr)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1075,7 +1075,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_payment_date',
-    label: 'Bill Payments – Payment date',
+    label: 'Payment date',
     editable: false,
     align: 'center',
     filter: true,
@@ -1084,7 +1084,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'pay_balance',
-    label: 'Bill Payments – Balance (Cr)',
+    label: 'Balance (Cr) (Bill Payments)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1092,7 +1092,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'issue_category',
-    label: 'Project Issues – Issue category',
+    label: 'Issue category',
     editable: false,
     align: 'center',
     filter: true,
@@ -1100,7 +1100,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'issue_reported_on',
-    label: 'Project Issues – Reported on',
+    label: 'Reported on (Project Issues)',
     editable: false,
     align: 'center',
     filter: true,
@@ -1109,7 +1109,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'issue_department',
-    label: 'Project Issues – Responsible department',
+    label: 'Responsible department',
     editable: false,
     align: 'center',
     filter: true,
@@ -1117,7 +1117,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'issue_details',
-    label: 'Project Issues – Issue details',
+    label: 'Issue details',
     editable: false,
     align: 'left',
     wrap: true,
@@ -1126,7 +1126,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'issue_status',
-    label: 'Project Issues – Resolution status',
+    label: 'Resolution status',
     editable: false,
     align: 'center',
     filter: true,
@@ -1134,7 +1134,7 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
   },
   {
     key: 'issue_resolved_on',
-    label: 'Project Issues – Resolved on',
+    label: 'Resolved on (Project Issues)',
     editable: false,
     align: 'center',
     filter: true,
