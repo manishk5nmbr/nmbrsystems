@@ -22,7 +22,9 @@ def cell_text(value) -> str:
 def header_row_index(rows: list[tuple], scan: int = 8) -> int:
     best_i, best = 0, -1.0
     for i, row in enumerate(rows[:scan]):
-        filled = [c for c in row if c not in (None, "")]
+        # Count each distinct value once so a merged title row ("District - X"
+        # spread across every column) does not outscore the real header row.
+        filled = list(dict.fromkeys(c for c in row if c not in (None, "")))
         texts = [str(c) for c in filled if isinstance(c, str) and len(str(c)) > 2]
         score = len(filled) + 2 * sum(1 for t in texts if re.search(r"[A-Za-z]{3}", t))
         if score > best:
