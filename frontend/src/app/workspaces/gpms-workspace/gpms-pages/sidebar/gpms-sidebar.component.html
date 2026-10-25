@@ -23,6 +23,7 @@
           <a
             class="gpms-sidebar__rail-link"
             [routerLink]="item.route"
+            [state]="sidebarNavState"
             routerLinkActive="gpms-sidebar__rail-link--active"
             [routerLinkActiveOptions]="{ exact: isExactRoute(item.route) }"
             [title]="item.label"
@@ -78,6 +79,7 @@
                                 <a
                                   class="gpms-sidebar__link gpms-sidebar__link--nested"
                                   [routerLink]="child.route"
+                                  [state]="sidebarNavState"
                                   routerLinkActive="gpms-sidebar__link--active"
                                   (click)="closeOnNavigate()"
                                 >
@@ -95,6 +97,7 @@
                       <a
                         class="gpms-sidebar__link"
                         [routerLink]="item.route"
+                        [state]="sidebarNavState"
                         routerLinkActive="gpms-sidebar__link--active"
                         [routerLinkActiveOptions]="{ exact: isExactRoute(item.route) }"
                         (click)="closeOnNavigate()"

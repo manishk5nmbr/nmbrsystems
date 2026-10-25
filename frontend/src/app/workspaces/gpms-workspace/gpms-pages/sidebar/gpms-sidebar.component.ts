@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
-import { LayoutService } from '../../gpms-services/layout.service';
+import { LayoutService, SIDEBAR_NAV_STATE } from '../../gpms-services/layout.service';
 import { NavItem } from '../../../../shared/nav-item';
 
 const SIDEBAR_ICON_PATHS: Record<string, string> = {
@@ -34,6 +34,7 @@ const SIDEBAR_ICON_PATHS: Record<string, string> = {
 })
 export class GpmsSidebarComponent {
   protected readonly layout = inject(LayoutService);
+  protected readonly sidebarNavState = SIDEBAR_NAV_STATE;
   protected iconPath(name: string): string {
     return SIDEBAR_ICON_PATHS[name] ?? SIDEBAR_ICON_PATHS['list'];
   }

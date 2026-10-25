@@ -17,8 +17,8 @@
   <div class="internal-admin__main">
     <app-navbar />
     <div class="internal-admin__content">
-      @for (key of [scope.revision()]; track key) {
-        <router-outlet />
+      @for (key of [scope.revision() + '-' + layout.pageRevision()]; track key) {
+        <router-outlet (activate)="layout.markPageActivated()" />
       }
     </div>
   </div>
