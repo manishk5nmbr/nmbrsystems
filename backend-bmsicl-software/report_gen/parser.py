@@ -50,6 +50,11 @@ def col_text(raw, index: int | None) -> str:
     return cell_text(raw[index])
 
 
+def normalize_project_code(value) -> str:
+    """'prj-000123 ' -> 'PRJ-000123' so stray spaces/case never miss a match."""
+    return re.sub(r"\s+", "", cell_text(value)).upper()
+
+
 _DATE_TOKEN_RE = re.compile(
     r"""
     (?P<dmy>\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b)
@@ -373,13 +378,15 @@ def parse_month(raw) -> dt.date | None:
     return parsed.replace(day=1) if parsed else None
 
 
-def parse_pct(raw) -> tuple[Decimal | None, str]:
+def parse_pct(raw, *, rescale_fraction: bool = True) -> tuple[Decimal | None, str]:
+    """rescale_fraction=False for our own download file, which always holds
+    whole percents — there 1 means 1%, not 100%."""
     value, text = parse_number(raw)
     if value is None:
         return None, "AS_GIVEN"
     if value < 0:
         return Decimal("0"), "AS_GIVEN"
-    if value <= 1:
+    if value <= 1 and rescale_fraction:
         return value * 100, "RESCALED_FROM_FRACTION"
     if value > 100:
         return Decimal("100"), "AS_GIVEN"
@@ -533,6 +540,12 @@ IMPORT_TEMPLATE_NOTES = [
         "Project Letter No. is optional on this sheet. Matching uses district + name (+ location/block) when letter no. is absent.",
     ),
     (
+        "Project Code",
+        "To update existing projects, use 'Download full data' — each row carries a Project Code "
+        "(PRJ-000123). Rows with a code update that exact project, even if the name changed, and "
+        "blank cells keep the saved value. Leave the code blank only for brand-new projects.",
+    ),
+    (
         "As-on date",
         "Choose the as-on date in the Import form, not in this file. Physical and financial % become that month’s progress.",
     ),
@@ -590,6 +603,7 @@ class ImportFieldSpec:
 
 
 PROJECT_MASTER_KEYS = {
+    "project_code",
     "district",
     "constituency",
     "subdivision",
@@ -815,6 +829,13 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
         require=("facility", "type"),
     ),
     ImportFieldSpec(
+        "project_code",
+        "Project Code",
+        "project",
+        aliases=("project code",),
+        require=("project", "code"),
+    ),
+    ImportFieldSpec(
         "project_group_name",
         "Project Group",
         "project",
@@ -827,7 +848,7 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
         "project",
         aliases=("name of project",),
         require=("project",),
-        exclude=("group", "letter"),
+        exclude=("group", "letter", "code"),
     ),
     ImportFieldSpec(
         "description",
@@ -1647,6 +1668,11 @@ class ParsedRow:
     remarks: str
     expected_completion_raw: str
     sanction_raw: str = ""
+    # Set only on rows from the "Download full data" file. Rows with a code
+    # update that exact project and keep existing values for blank cells.
+    project_code: str = ""
+    # Filled during issue collection; the apply step skips these rows.
+    skip_reason: str = ""
     facility_type_raw: str = ""
     revised_aa_raw: str = ""
     revised_aa_value: Decimal | None = None
@@ -1703,10 +1729,12 @@ def _parse_amount_at(
     return parse_money(cell)
 
 
-def _parse_pct_at(raw, index: int | None) -> tuple[Decimal | None, str]:
+def _parse_pct_at(
+    raw, index: int | None, *, rescale_fraction: bool = True
+) -> tuple[Decimal | None, str]:
     if index is None or index >= len(raw):
         return None, "AS_GIVEN"
-    return parse_pct(raw[index])
+    return parse_pct(raw[index], rescale_fraction=rescale_fraction)
 
 
 def _clean_date_at(raw, index: int | None) -> str:
@@ -1735,7 +1763,9 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
             if i_proj is None:
                 i_proj = find_col(headers, "name of project")
             if i_proj is None:
-                i_proj = find_col(headers, "project", exclude=("group", "letter"))
+                i_proj = find_col(
+                    headers, "project", exclude=("group", "letter", "code")
+                )
             if i_proj is None:
                 continue
             indices.setdefault("project_name", i_proj)
@@ -1745,8 +1775,15 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                 project_name = col_text(raw, indices.get("project_name"))
                 if not project_name:
                     continue
+                project_code = normalize_project_code(
+                    col_text(raw, indices.get("project_code"))
+                )
+                # Code rows come from our own download: blank means "keep what is
+                # saved" (no 0 default) and percents are whole numbers (1 = 1%).
+                legacy_row = not project_code
+                blank_as_zero = legacy_row
                 aa_value, aa_raw, aa_extra = _parse_amount_at(
-                    raw, indices.get("aa_amount"), blank_as_zero=True
+                    raw, indices.get("aa_amount"), blank_as_zero=blank_as_zero
                 )
                 rev_aa_value, rev_aa_raw, rev_aa_extra = _parse_amount_at(
                     raw, indices.get("revised_aa_amount")
@@ -1755,10 +1792,14 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                     raw, indices.get("revised_amount")
                 )
                 agreement_value, agreement_raw, agreement_extra = _parse_amount_at(
-                    raw, indices.get("agreement_amount"), blank_as_zero=True
+                    raw, indices.get("agreement_amount"), blank_as_zero=blank_as_zero
                 )
-                phys, phys_scale = _parse_pct_at(raw, indices.get("physical_pct"))
-                fin, _ = _parse_pct_at(raw, indices.get("financial_pct"))
+                phys, phys_scale = _parse_pct_at(
+                    raw, indices.get("physical_pct"), rescale_fraction=legacy_row
+                )
+                fin, _ = _parse_pct_at(
+                    raw, indices.get("financial_pct"), rescale_fraction=legacy_row
+                )
                 bill_hq_value, bill_hq_raw, bill_extra = _parse_amount_at(
                     raw, indices.get("bill_amount_hq")
                 )
@@ -1816,6 +1857,7 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                         raw, indices.get("expected_completion")
                     ),
                     sanction_raw=col_text(raw, indices.get("project_letter_num")),
+                    project_code=project_code,
                     revised_aa_raw=rev_aa_raw,
                     revised_aa_value=rev_aa_value,
                     nit_publish_raw=_clean_date_at(

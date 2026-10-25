@@ -945,6 +945,13 @@ export class ReportsApiService {
     });
   }
 
+  downloadFullDataExport() {
+    return this.http.get(`${this.apiUrl}/ingest/export/`, {
+      responseType: 'blob',
+      withCredentials: true,
+    });
+  }
+
   downloadBatchUpload(batchId: number) {
     return this.http.get(`${this.apiUrl}/ingest/${batchId}/file/`, {
       responseType: 'blob',

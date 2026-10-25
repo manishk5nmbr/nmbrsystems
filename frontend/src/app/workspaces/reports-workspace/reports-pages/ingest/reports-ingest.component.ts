@@ -89,6 +89,7 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
   protected readonly busy = signal(false);
   protected readonly uploading = signal(false);
   protected readonly templateBusy = signal(false);
+  protected readonly exportBusy = signal(false);
   protected readonly clearing = signal(false);
   protected readonly projectCount = signal(0);
   protected readonly message = signal('');
@@ -328,6 +329,24 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
       error: () => {
         this.templateBusy.set(false);
         this.error.set('Could not download the sample file.');
+      },
+    });
+  }
+
+  protected downloadFullData(): void {
+    if (this.exportBusy() || this.busy() || this.clearing()) {
+      return;
+    }
+    this.exportBusy.set(true);
+    this.error.set('');
+    this.api.downloadFullDataExport().subscribe({
+      next: (blob) => {
+        this.exportBusy.set(false);
+        this.api.saveBlob(blob, excelFilename('Full data for update'));
+      },
+      error: () => {
+        this.exportBusy.set(false);
+        this.error.set('Could not download the full data file.');
       },
     });
   }

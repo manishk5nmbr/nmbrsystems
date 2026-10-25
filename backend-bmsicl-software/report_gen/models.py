@@ -604,7 +604,35 @@ class ConsultantMaster(BaseModel):
         super().save(*args, **kwargs)
 
 
+PROJECT_CODE_PREFIX = "PRJ-"
+
+
+def project_code_for(pk: int) -> str:
+    """Stable Excel round-trip key, e.g. PRJ-000123. Never reused or edited."""
+    return f"{PROJECT_CODE_PREFIX}{int(pk):06d}"
+
+
+def assign_missing_project_codes() -> int:
+    """Fill project_code for rows created without one (e.g. bulk_create)."""
+    missing = list(
+        Project.objects.filter(project_code__isnull=True).values_list("pk", flat=True)
+    )
+    for pk in missing:
+        Project.objects.filter(pk=pk, project_code__isnull=True).update(
+            project_code=project_code_for(pk)
+        )
+    return len(missing)
+
+
 class Project(BaseModel):
+    project_code = models.CharField(
+        max_length=20,
+        unique=True,
+        null=True,
+        blank=True,
+        editable=False,
+        help_text="System key for Excel download/update (PRJ-000123)",
+    )
     natural_key = models.CharField(max_length=512, db_index=True)
     natural_key_collision_seq = models.PositiveIntegerField(default=0)
     facility_type = models.ForeignKey(
@@ -678,6 +706,12 @@ class Project(BaseModel):
 
     def __str__(self):
         return self.project_name
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.pk and not self.project_code:
+            self.project_code = project_code_for(self.pk)
+            Project.objects.filter(pk=self.pk).update(project_code=self.project_code)
 
 
 class ArchivedProject(BaseModel):

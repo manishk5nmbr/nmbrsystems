@@ -10,7 +10,7 @@ from pathlib import Path
 from core_app.view_helpers import parse_date_value
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from .activity import record_activity
@@ -52,6 +52,7 @@ from .models import (
     SupplementaryDetail,
     TechnicalRevision,
     TenderDetail,
+    project_code_for,
 )
 from .official_geo import district_key, suggest_block, suggest_constituency
 from .parser import (
@@ -94,6 +95,7 @@ PROJECT_UPDATE_FIELDS = [
     "source_sheet",
     "source_row",
     "natural_key",
+    "natural_key_collision_seq",
     "updated_date",
 ]
 BATCH_PROGRESS_FIELDS = [
@@ -611,6 +613,91 @@ def _row_identity(row: ParsedRow, cache: _LookupCache) -> tuple[District | None,
     )
 
 
+def _code_row_updates(
+    batch: ImportBatch, row: ParsedRow, project: Project, cache: _LookupCache
+) -> dict:
+    """Project fields to change for a Project Code row. Blank cells are left
+    out, so they keep the saved value instead of clearing it."""
+    updates: dict = {}
+    district = project.district
+    if row.district_raw:
+        district = cache.get_or_create_district(row.district_raw, row.source_sheet)
+        if district:
+            updates["district"] = district
+    for field, raw, getter in (
+        ("block", row.block_raw, cache.get_or_create_block),
+        ("constituency", row.constituency_raw, cache.get_or_create_constituency),
+        ("subdivision", row.subdivision_raw, cache.get_or_create_subdivision),
+        ("panchayat", row.panchayat_raw, cache.get_or_create_panchayat),
+    ):
+        if raw and district:
+            value = getter(district, raw[:255])
+            if value:
+                updates[field] = value
+    for field, raw, limit in (
+        ("ward_no", row.ward_raw, 255),
+        ("location_text", row.location_raw, 500),
+        ("gps_location", row.gps_location_raw, 255),
+        ("latitude", row.latitude_raw, 40),
+        ("longitude", row.longitude_raw, 40),
+        ("project_name", row.project_name, 500),
+        ("project_group_name", row.project_group_raw, 255),
+        ("description", row.description_raw, None),
+    ):
+        if raw:
+            updates[field] = raw[:limit] if limit else raw
+    if row.facility_type_raw:
+        facility = cache.resolve_facility_from_raw(row.facility_type_raw)
+        if facility:
+            updates["facility_type"] = facility
+            if facility.major_project_class:
+                updates["major_project_class"] = facility.major_project_class
+    if row.fund_raw:
+        scheme = cache.get_or_create_scheme(row.fund_raw)
+        if scheme:
+            updates["scheme"] = scheme
+    if row.status_text:
+        status = infer_status(row.status_text)
+        if status:
+            updates["status"] = status
+    incoming = _clean_sanction(row.sanction_raw)
+    if incoming:
+        owner = cache.by_sanction.get(_alias_key(incoming))
+        if owner is None or owner is project:
+            updates["project_letter_num"] = incoming
+    updates["source_file"] = batch.source_filename[:255]
+    updates["source_sheet"] = row.source_sheet[:80]
+    updates["source_row"] = row.source_row
+    return updates
+
+
+def _rekey_code_project(project: Project, cache: _LookupCache) -> None:
+    """Keep natural_key in step with a renamed/moved project without ever
+    colliding with another project's (natural_key, seq) pair."""
+    district_name = project.district.name_en if project.district else "unknown"
+    block_name = project.block.name_en if project.block else ""
+    key = _natural_key(
+        district_name, block_name, project.location_text or "", project.project_name
+    )
+    if key == project.natural_key:
+        return
+    taken = {
+        item.natural_key_collision_seq or 0
+        for item in cache.by_natural_seq.get(key) or []
+        if item is not project
+    }
+    seq = 0
+    while seq in taken:
+        seq += 1
+    old_key = project.natural_key
+    bucket = cache.by_natural_seq.get(old_key) or []
+    cache.by_natural_seq[old_key] = [item for item in bucket if item is not project]
+    if cache.by_natural.get(old_key) is project:
+        del cache.by_natural[old_key]
+    project.natural_key = key
+    project.natural_key_collision_seq = seq
+
+
 def _district_display_name(raw: str, sheet_name: str) -> str:
     for candidate in (raw, sheet_name):
         name = re.sub(r"\s+", " ", (candidate or "").strip())[:80]
@@ -841,6 +928,47 @@ def create_import_batch(
     return batch
 
 
+def _flag_project_code_rows(
+    batch: ImportBatch, parsed_rows: list[ParsedRow], issues: list[ImportIssue]
+) -> None:
+    """A Project Code must point at exactly one saved project, else the row is
+    skipped — never guessed by name, never turned into a new project."""
+    counts: dict[str, int] = {}
+    for row in parsed_rows:
+        row.skip_reason = ""
+        if row.project_code:
+            counts[row.project_code] = counts.get(row.project_code, 0) + 1
+    if not counts:
+        return
+    known = set(
+        Project.objects.filter(project_code__in=list(counts)).values_list(
+            "project_code", flat=True
+        )
+    )
+    for row in parsed_rows:
+        code = row.project_code
+        if not code:
+            continue
+        if counts[code] > 1:
+            issue_type = "DUPLICATE_PROJECT_CODE"
+        elif code not in known:
+            issue_type = "UNKNOWN_PROJECT_CODE"
+        else:
+            continue
+        row.skip_reason = issue_type
+        issues.append(
+            ImportIssue(
+                batch=batch,
+                source_sheet=row.source_sheet,
+                source_row=row.source_row,
+                column_name="Project Code",
+                raw_value=code,
+                issue_type=issue_type,
+                severity=IssueSeverity.BLOCKER,
+            )
+        )
+
+
 def _collect_import_issues(
     batch: ImportBatch, parsed_rows: list[ParsedRow]
 ) -> list[ImportIssue]:
@@ -854,6 +982,7 @@ def _collect_import_issues(
     block_suggest_cache: dict[tuple[str, str], str] = {}
     constituency_suggest_cache: dict[tuple[str, str], str] = {}
     issues: list[ImportIssue] = []
+    _flag_project_code_rows(batch, parsed_rows, issues)
 
     for row in parsed_rows:
         dkey = ((row.district_raw or "").strip().lower(), row.source_sheet or "")
@@ -1040,6 +1169,8 @@ def _parsed_row_to_dict(row: ParsedRow) -> dict:
         "remarks": row.remarks,
         "expected_completion_raw": row.expected_completion_raw,
         "sanction_raw": row.sanction_raw,
+        "project_code": row.project_code,
+        "skip_reason": row.skip_reason,
         "revised_aa_raw": row.revised_aa_raw,
         "revised_aa_value": _json_decimal(row.revised_aa_value),
         "nit_publish_raw": row.nit_publish_raw,
@@ -1123,6 +1254,8 @@ def _parsed_row_from_dict(data: dict) -> ParsedRow:
         remarks=data.get("remarks") or "",
         expected_completion_raw=data.get("expected_completion_raw") or "",
         sanction_raw=data.get("sanction_raw") or "",
+        project_code=data.get("project_code") or "",
+        skip_reason=data.get("skip_reason") or "",
         revised_aa_raw=data.get("revised_aa_raw") or "",
         revised_aa_value=_parse_decimal(data.get("revised_aa_value")),
         nit_publish_raw=data.get("nit_publish_raw") or "",
@@ -1246,6 +1379,7 @@ class _LookupCache:
         self.natural_used: dict[str, int] = {}
         self._collision_seeded = False
         self.by_sanction: dict[str, Project] = {}
+        self.by_code: dict[str, Project] = {}
         self.by_name: dict[tuple[int, str], list[Project]] = {}
         self.by_name_loc: dict[tuple[int, str, str], list[Project]] = {}
         self.by_name_block: dict[tuple[int, str, str], list[Project]] = {}
@@ -1510,6 +1644,8 @@ class _LookupCache:
         sanction = _clean_sanction(project.project_letter_num or "")
         if sanction:
             self.by_sanction[_alias_key(sanction)] = project
+        if project.project_code:
+            self.by_code[project.project_code] = project
         district_id = project.district_id
         if not district_id:
             return
@@ -1589,7 +1725,31 @@ class _LookupCache:
         self.index_project(project)
 
 
-def _update_or_create_latest(model, project: Project, defaults: dict, **lookup):
+def _drop_blank(values: dict) -> dict:
+    return {key: value for key, value in values.items() if value not in (None, "")}
+
+
+def _matches_latest(model, project: Project, date_field: str, values: dict) -> bool:
+    """True when the newest saved row already holds these (non-blank) values,
+    so re-uploading an unchanged download adds no duplicate snapshot."""
+    values = _drop_blank(values)
+    if not values:
+        return True
+    latest = (
+        model.objects.filter(project=project)
+        .order_by(F(date_field).desc(nulls_last=True), "-id")
+        .first()
+    )
+    if latest is None:
+        return False
+    return all(getattr(latest, field) == value for field, value in values.items())
+
+
+def _update_or_create_latest(
+    model, project: Project, defaults: dict, *, keep_blank: bool = False, **lookup
+):
+    if keep_blank:
+        defaults = _drop_blank(defaults)
     row = model.objects.filter(project=project, **lookup).order_by("-id").first()
     if row is None:
         return model.objects.create(project=project, **lookup, **defaults)
@@ -1606,9 +1766,18 @@ def _cr_to_rupees(value: Decimal | None) -> Decimal | None:
 
 
 def _sync_import_lifecycle(
-    project: Project, row: ParsedRow, batch: ImportBatch, cache: _LookupCache
+    project: Project,
+    row: ParsedRow,
+    batch: ImportBatch,
+    cache: _LookupCache,
+    *,
+    keep_blank: bool = False,
 ) -> bool:
     """Write one parsed register row into the lifecycle tables.
+
+    keep_blank (Project Code rows): blank cells keep saved values, and dated
+    snapshots (progress, expenditure, land issue) are only added when the
+    value actually changed — so re-uploading a download never duplicates data.
 
     Returns True when a progress row was written for batch.as_on_date.
     """
@@ -1623,6 +1792,7 @@ def _sync_import_lifecycle(
                 "remarks": row.aa_amount_comments or "",
                 **audit,
             },
+            keep_blank=keep_blank,
         )
     if row.revised_aa_value is not None or row.revised_aa_raw:
         _update_or_create_latest(
@@ -1634,12 +1804,14 @@ def _sync_import_lifecycle(
                 "remarks": row.revised_aa_comments,
                 **audit,
             },
+            keep_blank=keep_blank,
         )
     if row.revised_amount_value is not None or row.revised_amount_raw:
         _update_or_create_latest(
             TechnicalRevision,
             project,
             {"revised_amount": _cr_to_rupees(row.revised_amount_value), **audit},
+            keep_blank=keep_blank,
         )
 
     tender_values = (
@@ -1673,6 +1845,7 @@ def _sync_import_lifecycle(
                 "loa_issue_date": loa_date,
                 **audit,
             },
+            keep_blank=keep_blank,
         )
 
     expected_completion = parse_date(row.expected_completion_raw)
@@ -1684,29 +1857,50 @@ def _sync_import_lifecycle(
         )
 
     progressed = False
-    if row.physical_pct is not None or row.status_text or row.remarks:
+    physical = {
+        "physical_pct": row.physical_pct,
+        "remarks": row.status_text,
+        "update_remarks": row.remarks,
+    }
+    if (row.physical_pct is not None or row.status_text or row.remarks) and not (
+        keep_blank
+        and _matches_latest(PhysicalProgress, project, "report_date", physical)
+    ):
         _update_or_create_latest(
             PhysicalProgress,
             project,
-            {
-                "physical_pct": row.physical_pct,
-                "remarks": row.status_text,
-                "update_remarks": row.remarks,
-                **audit,
-            },
+            {**physical, **audit},
+            keep_blank=keep_blank,
             report_date=batch.as_on_date,
         )
         progressed = True
-    if row.financial_pct is not None:
+    financial = {"financial_pct": row.financial_pct}
+    if row.financial_pct is not None and not (
+        keep_blank
+        and _matches_latest(FinancialProgress, project, "report_date", financial)
+    ):
         _update_or_create_latest(
             FinancialProgress,
             project,
-            {"financial_pct": row.financial_pct, "remarks": row.remarks, **audit},
+            {**financial, "remarks": row.remarks, **audit},
+            keep_blank=keep_blank,
             report_date=batch.as_on_date,
         )
         progressed = True
     spent = _cr_to_rupees(row.expenditure_value)
-    if spent is not None and spent >= 0:
+    if (
+        spent is not None
+        and spent >= 0
+        and not (
+            keep_blank
+            and _matches_latest(
+                ProjectMilestone,
+                project,
+                "as_on_date",
+                {"expenditure_amount": spent},
+            )
+        )
+    ):
         spent_on = parse_month(row.expenditure_as_of_month_raw) or batch.as_on_date
         _update_or_create_latest(
             ProjectMilestone,
@@ -1718,6 +1912,7 @@ def _sync_import_lifecycle(
                 "work_details": row.status_text or "",
                 **audit,
             },
+            keep_blank=keep_blank,
             as_on_date=spent_on,
         )
 
@@ -1730,6 +1925,14 @@ def _sync_import_lifecycle(
         or row.bill_reimbursed_date_raw
         or row.bill_remarks
     )
+    if has_bill and keep_blank and not bill_date:
+        # No bill date to key on: only add a bill when the amount is new.
+        has_bill = not _matches_latest(
+            ProjectBill,
+            project,
+            "submitted_date",
+            {"amount_submitted_hq": _cr_to_rupees(row.bill_amount_hq_value)},
+        )
     if has_bill:
         amount = _cr_to_rupees(row.bill_amount_hq_value)
         bill = _update_or_create_latest(
@@ -1741,6 +1944,7 @@ def _sync_import_lifecycle(
                 "remarks": row.bill_remarks or "",
                 **audit,
             },
+            keep_blank=keep_blank,
             submitted_date=bill_date or batch.as_on_date,
         )
         reimbursed = parse_date(row.bill_reimbursed_date_raw)
@@ -1753,10 +1957,20 @@ def _sync_import_lifecycle(
                 payment_date=reimbursed,
             )
 
+    unchanged = False
     if row.land_issue_details:
         category, _ = IssueCategory.objects.get_or_create(
             name="Land Issue", defaults={"is_active": True}
         )
+        latest_land_issue = (
+            ProjectIssue.objects.filter(project=project, issue_type=category)
+            .order_by("-reported_on", "-id")
+            .values_list("issue_details", flat=True)
+            .first()
+        )
+        # Same text as the latest land issue: nothing new to log.
+        unchanged = keep_blank and latest_land_issue == row.land_issue_details
+    if row.land_issue_details and not unchanged:
         _update_or_create_latest(
             ProjectIssue,
             project,
@@ -1780,6 +1994,8 @@ def _sync_import_lifecycle(
         "completion_date": parse_date(row.completion_raw) or expected_completion,
         "duration_months": _duration_months(row),
     }
+    if keep_blank:
+        agreement_values = _drop_blank(agreement_values)
     if any(value not in (None, "") for value in agreement_values.values()):
         from .projections import sync_import_agreement
 
@@ -1804,10 +2020,27 @@ def _apply_rows(
     from .consultant_allocation import allocate_next_design_consultant
 
     cache.ensure_loaded()
-    cache.seed_collision_counts(prior_rows or [])
+    cache.seed_collision_counts(
+        [row for row in (prior_rows or []) if not row.project_code]
+    )
+    cache.ensure_projects_loaded()
     skipped = 0
     prepared: list[tuple[ParsedRow, str, int, dict, District | None]] = []
+    code_rows: list[tuple[ParsedRow, Project, dict]] = []
     for row in rows:
+        if row.skip_reason:
+            skipped += 1
+            continue
+        if row.project_code:
+            project = cache.by_code.get(row.project_code)
+            if project is None:
+                # Deleted between upload and apply — never guess a match.
+                skipped += 1
+                continue
+            code_rows.append(
+                (row, project, _code_row_updates(batch, row, project, cache))
+            )
+            continue
         district, natural_key = _row_identity(row, cache)
         facility = cache.resolve_facility_from_raw(row.facility_type_raw)
         if facility:
@@ -1861,6 +2094,15 @@ def _apply_rows(
     to_update: list[Project] = []
     seen: dict[tuple[str, int], Project] = {}
     update_ids: set[int] = set()
+    for _row, project, updates in code_rows:
+        for field, value in updates.items():
+            setattr(project, field, value)
+        _rekey_code_project(project, cache)
+        cache.index_project(project)
+        project.updated_date = now
+        if project.pk not in update_ids:
+            to_update.append(project)
+            update_ids.add(project.pk)
     for row, natural_key, seq, defaults, district in prepared:
         slot = (natural_key, seq)
         project = seen.get(slot) or cache.find_project(district, row, natural_key, seq)
@@ -1895,6 +2137,10 @@ def _apply_rows(
 
     if to_create:
         Project.objects.bulk_create(to_create, batch_size=200)
+        # bulk_create skips Project.save(), so give new rows their code here.
+        for project in to_create:
+            project.project_code = project_code_for(project.pk)
+        Project.objects.bulk_update(to_create, ["project_code"], batch_size=200)
         for project in to_create:
             allocate_next_design_consultant(
                 project,
@@ -1908,6 +2154,9 @@ def _apply_rows(
     for row, natural_key, seq, _defaults, _district in prepared:
         project = seen[(natural_key, seq)]
         if _sync_import_lifecycle(project, row, batch, cache):
+            progress_rows += 1
+    for row, project, _updates in code_rows:
+        if _sync_import_lifecycle(project, row, batch, cache, keep_blank=True):
             progress_rows += 1
 
     return {

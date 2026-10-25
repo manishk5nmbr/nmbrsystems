@@ -45,7 +45,8 @@ from .models import (DEFAULT_AGENCY_TYPES, DEFAULT_CONSULTANT_TYPES,
                      ConsultantMaster, ConsultantType, Country, District,
                      EventType, FacilityType, FactType, ImportBatch,
                      ImportBatchStatus, ImportIssue, InteractivePreset,
-                     IssueCategory, Panchayat, PhysicalProgressImage,
+                     IssueCategory, IssueSeverity, Panchayat,
+                     PhysicalProgressImage,
                      PhysicalProgressPhoto, PhysicalWorkType,
                      PresentationPreset, Project, ProjectStatus, ReportRun,
                      Scheme, Subdivision, UnitMaster)
@@ -169,8 +170,9 @@ def _serialize_batch(batch: ImportBatch, request=None):
 ISSUE_PREVIEW_LIMIT = 2000
 
 
-def _issue_will_import(_issue: ImportIssue) -> bool:
-    return True
+def _issue_will_import(issue: ImportIssue) -> bool:
+    # Only blockers (bad / duplicate Project Code) stop a row; warnings import.
+    return issue.severity != IssueSeverity.BLOCKER
 
 
 def _serialize_issue(issue: ImportIssue):
@@ -221,8 +223,9 @@ def _ingest_preview(
             }
             grouped[key] = item
         item["issue_types"].append(issue.issue_type)
-        if not _issue_will_import(issue):
+        if not _issue_will_import(issue) and item["will_import"]:
             item["will_import"] = False
+            skip_rows += 1
     return {
         "issues": [_serialize_issue(issue) for issue in issues],
         "issue_rows": list(grouped.values()),
@@ -2109,6 +2112,22 @@ def ingest_template(request):
     filename = excel_filename("Import sample")
     response = HttpResponse(
         build_import_template_bytes(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+@login_required
+@require_GET
+def ingest_export(request):
+    """Download full data: every visible project with its Project Code, in the
+    import layout, so it can be edited and uploaded back to update them."""
+    from .project_export import build_project_export_bytes, export_rows
+
+    filename = excel_filename("Full data for update")
+    response = HttpResponse(
+        build_project_export_bytes(export_rows(request)),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'

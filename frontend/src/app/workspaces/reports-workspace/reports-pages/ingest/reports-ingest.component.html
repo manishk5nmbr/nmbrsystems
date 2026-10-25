@@ -53,6 +53,22 @@
             LoA files are attached in the form, not in Excel.
           </span>
         </div>
+        <div class="form__field">
+          <span class="form__label">Update existing data</span>
+          <app-btn
+            variant="secondary"
+            type="button"
+            [loading]="exportBusy()"
+            [disabled]="busy() || clearing() || exportBusy()"
+            (click)="downloadFullData()"
+          >
+            {{ exportBusy() ? 'Preparing file…' : 'Download full data' }}
+          </app-btn>
+          <span class="form__hint">
+            Every project with its Project Code. Edit in Excel and import it back here — rows
+            update by Project Code, blank cells keep saved values. Download a fresh copy each time.
+          </span>
+        </div>
         <div class="form__field form__field--wide">
           <label for="file">Excel (.xlsx) *</label>
           <input

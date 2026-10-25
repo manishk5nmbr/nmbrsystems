@@ -129,6 +129,7 @@ urlpatterns = [
     ),
     path("ingest/", views.ingest_upload, name="ingest_upload"),
     path("ingest/template/", views.ingest_template, name="ingest_template"),
+    path("ingest/export/", views.ingest_export, name="ingest_export"),
     path("ingest/clear/", views.ingest_clear, name="ingest_clear"),
     path("cleanup/", views.cleanup_profile, name="cleanup_profile"),
     path("cleanup/merge/", views.cleanup_merge, name="cleanup_merge"),
