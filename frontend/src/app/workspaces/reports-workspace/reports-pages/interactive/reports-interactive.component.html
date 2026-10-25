@@ -226,9 +226,9 @@
       </div>
     } @else {
       <ol class="wizard__steps" aria-label="Report setup">
-        <li class="is-active">1 · Sheets</li>
-        <li>2 · Filters</li>
-        <li>3 · Columns</li>
+        <li class="is-active is-cursor-step" (click)="goToStep(1)">1 · Sheets</li>
+        <li class="is-cursor-step" (click)="goToStep(2)">2 · Filters</li>
+        <li class="is-cursor-step" (click)="goToStep(3)">3 · Columns</li>
         <li>4 · Preview &amp; download</li>
       </ol>
       <div class="wizard__body">
@@ -260,14 +260,15 @@
         </div>
         <footer class="wizard__foot">
           <app-btn (click)="goToFilters()">Next · filter the register</app-btn>
+          <app-btn (click)="goToSavedReports()">Back to saved reports</app-btn>
         </footer>
       </div>
     }
   } @else if (step() === 2) {
     <ol class="wizard__steps" aria-label="Report setup">
-      <li class="is-done">1 · Sheets</li>
-      <li class="is-active">2 · Filters</li>
-      <li>3 · Columns</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(1)">1 · Sheets</li>
+      <li class="is-active is-cursor-step" (click)="goToStep(2)">2 · Filters</li>
+      <li class="is-cursor-step" (click)="goToStep(3)">3 · Columns</li>
       <li>4 · Preview &amp; download</li>
     </ol>
     <div class="wizard__body">
@@ -589,9 +590,9 @@
     </div>
   } @else if (step() === 3) {
     <ol class="wizard__steps" aria-label="Report setup">
-      <li class="is-done">1 · Sheets</li>
-      <li class="is-done">2 · Filters</li>
-      <li class="is-active">3 · Columns</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(1)">1 · Sheets</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(2)">2 · Filters</li>
+      <li class="is-active is-cursor-step" (click)="goToStep(3)">3 · Columns</li>
       <li>4 · Preview &amp; download</li>
     </ol>
     <div class="wizard__body">
@@ -648,9 +649,9 @@
     </div>
   } @else {
     <ol class="wizard__steps" aria-label="Report setup">
-      <li class="is-done">1 · Sheets</li>
-      <li class="is-done">2 · Filters</li>
-      <li class="is-done">3 · Columns</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(1)">1 · Sheets</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(2)">2 · Filters</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(3)">3 · Columns</li>
       <li class="is-active">4 · Preview &amp; download</li>
     </ol>
     <div class="wizard__summary">

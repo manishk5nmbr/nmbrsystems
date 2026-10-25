@@ -96,6 +96,10 @@
   .is-done {
     color: var(--gpms-text);
   }
+
+  .is-cursor-step {
+    cursor: pointer;
+  }
 }
 
 .home-tabs {

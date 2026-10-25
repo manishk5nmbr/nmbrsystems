@@ -509,6 +509,22 @@ export class ReportsInteractiveComponent {
     this.step.set(3);
   }
 
+  protected goToStep(n: number): void {
+    const current = this.step();
+    if (n < 1 || n > 3 || n === current) {
+      return;
+    }
+    if (n < current) {
+      this.error.set('');
+      this.step.set(n as WizardStep);
+    } else if (current === 1) {
+      // Same path as "Next": the filters step loads the setup the later steps need.
+      this.goToFilters();
+    } else {
+      this.goToColumns();
+    }
+  }
+
   protected goToSheets(): void {
     this.step.set(1);
     this.homeTab.set('new');
@@ -522,6 +538,10 @@ export class ReportsInteractiveComponent {
     this.step.set(1);
     this.homeTab.set('new');
     this.openFilter = null;
+  }
+
+   protected goToSavedReports(): void {
+    this.homeTab.set('saved');
   }
 
   protected buildReport(): void {
