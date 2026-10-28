@@ -426,9 +426,22 @@
           </p>
         </section>
         @for (group of filterGroups(); track group.id) {
-          <section class="picker-group">
+          <section
+            class="picker-group picker-group--collapsible"
+            [class.picker-group--collapsed]="!isGroupOpen(group)"
+          >
             <header>
-              <h3>{{ group.label }}</h3>
+              <h3>
+                <button
+                  type="button"
+                  class="picker-group__toggle"
+                  [attr.aria-expanded]="isGroupOpen(group)"
+                  (click)="toggleGroup(group)"
+                >
+                  <span class="picker-group__chevron" aria-hidden="true"></span>
+                  {{ group.label }}
+                </button>
+              </h3>
             </header>
             @if (group.id === 'search') {
               <div class="compare-grid">

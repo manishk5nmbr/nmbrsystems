@@ -1,0 +1,75 @@
+// Collapsible filter sections (Text search, Amounts, Dates, ...) on the Filters step.
+// Shared by the Interactive report and Presentations; list it after
+// reports-interactive.component.scss so these rules override the base .picker-group ones.
+// Collapsing only hides the controls, so entered filter values stay applied.
+
+.picker-group {
+  &--collapsible {
+    border: 1px solid var(--gpms-border);
+    border-radius: 10px;
+    background: var(--gpms-surface);
+
+    > header {
+      margin-bottom: 0;
+      border-radius: 9px 9px 0 0;
+      background: #f5f6ff;
+    }
+
+    > :not(header) {
+      margin: 0.75rem;
+    }
+
+    h3 {
+      flex: 1;
+      font-size: 0.85rem;
+      letter-spacing: 0;
+      text-transform: none;
+      color: var(--gpms-text);
+    }
+  }
+
+  &--collapsed {
+    > header {
+      border-radius: 9px;
+    }
+
+    > :not(header) {
+      display: none;
+    }
+  }
+
+  &__toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.6rem 0.8rem;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--gpms-primary);
+      outline-offset: -2px;
+    }
+  }
+
+  &__chevron {
+    width: 0.45rem;
+    height: 0.45rem;
+    margin: 0 0.1rem 0.15rem;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.15s ease;
+  }
+
+  &--collapsed &__chevron {
+    margin-bottom: 0;
+    transform: rotate(-45deg);
+  }
+}

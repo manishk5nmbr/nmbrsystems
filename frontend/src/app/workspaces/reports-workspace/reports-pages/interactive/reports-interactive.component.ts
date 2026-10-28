@@ -126,7 +126,11 @@ interface PresetCompare {
   selector: 'app-reports-interactive',
   imports: [FormsModule, NgTemplateOutlet, Btn, Spinner],
   templateUrl: './reports-interactive.component.html',
-  styleUrls: ['../r1/reports-r1.component.scss', './reports-interactive.component.scss'],
+  styleUrls: [
+    '../r1/reports-r1.component.scss',
+    './reports-interactive.component.scss',
+    './report-filter-sections.scss',
+  ],
   host: {
     '[class.workbook-mode]': 'step() === 4',
   },
@@ -212,6 +216,9 @@ export class ReportsInteractiveComponent {
   protected readonly maxConditions = MAX_CONDITIONS;
   protected keyword: Required<SetupKeyword> = { ...EMPTY_KEYWORD };
   protected openTextKey: string | null = 'district';
+  // Expanded filter sections: Text search starts open, the rest folded.
+  // Folding only hides a section, its filter values stay applied.
+  protected openGroups: Record<string, boolean> = { search: true };
   protected textSearch = '';
   protected saveTitle = '';
   protected saveDesc = '';
@@ -806,6 +813,26 @@ export class ReportsInteractiveComponent {
     this.openTextKey = this.openTextKey === key ? null : key;
   }
 
+  /** A section the user has not touched opens by itself when it holds an active filter. */
+  protected isGroupOpen(group: { id: string; facets: SetupFacet[] }): boolean {
+    return this.openGroups[group.id] ?? this.groupHasActiveFilter(group.facets);
+  }
+
+  protected toggleGroup(group: { id: string; facets: SetupFacet[] }): void {
+    this.openGroups = { ...this.openGroups, [group.id]: !this.isGroupOpen(group) };
+  }
+
+  private groupHasActiveFilter(facets: SetupFacet[]): boolean {
+    const filters = this.buildSetupFilters();
+    return facets.some(
+      (facet) =>
+        facet.key in (filters.text || {}) ||
+        facet.key in (filters.number || {}) ||
+        facet.key in (filters.date || {}) ||
+        facet.key in (filters.text_match || {}),
+    );
+  }
+
   protected visibleTextValues(facet: SetupFacet): SetupFacetValue[] {
     const search = this.textSearch.trim().toLowerCase();
     const values = facet.values || [];
@@ -1086,6 +1113,7 @@ export class ReportsInteractiveComponent {
     this.dateRules = {};
     this.textMatch = {};
     this.keyword = { ...EMPTY_KEYWORD };
+    this.openGroups = { search: true };
   }
 
   protected needsDistrictHint(): boolean {
@@ -1510,6 +1538,7 @@ export class ReportsInteractiveComponent {
     this.numberRules = number;
     this.dateRules = date;
     this.textMatch = textMatch;
+    this.openGroups = { search: true };
     this.keyword = { ...EMPTY_KEYWORD, ...(filters?.keyword || {}) } as Required<SetupKeyword>;
   }
 

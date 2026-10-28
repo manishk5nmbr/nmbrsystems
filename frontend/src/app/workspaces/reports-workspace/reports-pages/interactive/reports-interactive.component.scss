@@ -531,35 +531,25 @@
   }
 }
 
+// Several filters side by side; columns drop to two / one as the page narrows.
 .compare-grid {
   display: grid;
-  gap: 0.45rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: 0.85rem 1rem;
 }
 
+// Label sits above its conditions so each filter fits in one grid column.
 .compare-row {
-  display: grid;
-  grid-template-columns: minmax(9rem, 1fr) minmax(0, 2.6fr);
-  gap: 0.45rem;
-  align-items: start;
-  padding-bottom: 0.45rem;
-  border-bottom: 1px solid var(--gpms-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
   font-size: 0.78rem;
   font-weight: 600;
 
-  &:last-child {
-    border-bottom: 0;
-  }
-
-  &__label {
-    padding-top: 0.45rem;
-  }
-
-  @media (max-width: 640px) {
-    grid-template-columns: 1fr;
-
-    &__label {
-      padding-top: 0;
-    }
+  > .conditions {
+    flex: none;
+    align-self: stretch;
   }
 }
 
@@ -586,7 +576,7 @@
 
 .condition {
   display: grid;
-  grid-template-columns: 9.5rem minmax(0, 1fr) auto;
+  grid-template-columns: 8rem minmax(0, 1fr) auto;
   gap: 0.4rem;
   align-items: center;
   width: 100%;
@@ -597,9 +587,17 @@
     gap: 0.35rem;
     align-items: center;
 
+    // From / To need the full column width, so they wrap under the operator.
     &--range {
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      grid-column: 1 / -1;
+      grid-row: 2;
     }
+  }
+
+  > .condition__values--range + .condition__remove {
+    grid-column: 3;
+    grid-row: 1;
   }
 
   // Keeps the remove button in the last column when the op has no value input.

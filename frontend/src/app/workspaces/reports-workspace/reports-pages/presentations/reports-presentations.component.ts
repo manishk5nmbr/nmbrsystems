@@ -121,6 +121,7 @@ const DEFAULT_SETTINGS: PresentationSettings = {
   styleUrls: [
     '../r1/reports-r1.component.scss',
     '../interactive/reports-interactive.component.scss',
+    '../interactive/report-filter-sections.scss',
     './reports-presentations.component.scss',
   ],
 })
@@ -135,6 +136,9 @@ export class ReportsPresentationsComponent {
   protected saveTitle = '';
   protected saveDescription = '';
   protected openTextKey: string | null = null;
+  // Expanded filter sections: Text search starts open, the rest folded.
+  // Folding only hides a section, its filter values stay applied.
+  protected openGroups: Record<string, boolean> = { search: true };
   protected textSearch = '';
   protected textSelected: Record<string, string[]> = {};
   protected numberRules: Record<string, RuleGroup<SetupRangeRule>> = {};
@@ -1369,6 +1373,26 @@ export class ReportsPresentationsComponent {
     this.openTextKey = this.openTextKey === key ? null : key;
   }
 
+  /** A section the user has not touched opens by itself when it holds an active filter. */
+  protected isGroupOpen(group: { id: string; facets: SetupFacet[] }): boolean {
+    return this.openGroups[group.id] ?? this.groupHasActiveFilter(group.facets);
+  }
+
+  protected toggleGroup(group: { id: string; facets: SetupFacet[] }): void {
+    this.openGroups = { ...this.openGroups, [group.id]: !this.isGroupOpen(group) };
+  }
+
+  private groupHasActiveFilter(facets: SetupFacet[]): boolean {
+    const filters = this.buildSetupFilters();
+    return facets.some(
+      (facet) =>
+        facet.key in (filters.text || {}) ||
+        facet.key in (filters.number || {}) ||
+        facet.key in (filters.date || {}) ||
+        facet.key in (filters.text_match || {}),
+    );
+  }
+
   protected visibleTextValues(facet: SetupFacet): SetupFacetValue[] {
     const search = this.textSearch.trim().toLowerCase();
     const values = facet.values || [];
@@ -1865,6 +1889,7 @@ export class ReportsPresentationsComponent {
     this.numberRules = {};
     this.dateRules = {};
     this.textMatch = {};
+    this.openGroups = { search: true };
     for (const [key, values] of Object.entries(filters?.text || {})) {
       this.textSelected[key] = [...values];
     }
