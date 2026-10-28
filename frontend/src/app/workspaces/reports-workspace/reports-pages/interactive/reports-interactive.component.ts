@@ -129,6 +129,7 @@ interface PresetCompare {
   styleUrls: [
     '../r1/reports-r1.component.scss',
     './reports-interactive.component.scss',
+    './report-saved-reports.scss',
     './report-filter-sections.scss',
   ],
   host: {

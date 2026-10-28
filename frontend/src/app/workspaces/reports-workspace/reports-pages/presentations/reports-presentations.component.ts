@@ -121,6 +121,7 @@ const DEFAULT_SETTINGS: PresentationSettings = {
   styleUrls: [
     '../r1/reports-r1.component.scss',
     '../interactive/reports-interactive.component.scss',
+    '../interactive/report-saved-reports.scss',
     '../interactive/report-filter-sections.scss',
     './reports-presentations.component.scss',
   ],
