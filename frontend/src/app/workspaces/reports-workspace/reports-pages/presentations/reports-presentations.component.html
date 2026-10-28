@@ -506,9 +506,16 @@
         }
       }
       <footer class="wizard__foot">
+        @if (filterNextBlockedReason(); as reason) {
+          <p class="wizard__block" id="filter-next-reason" role="status">{{ reason }}</p>
+        }
         <div class="wizard__actions">
           <app-btn variant="ghost" (click)="goToTemplate()">Back</app-btn>
-          <app-btn (click)="goToSettings()" [disabled]="setupLoading()">
+          <app-btn
+            (click)="goToSettings()"
+            [disabled]="setupLoading()"
+            [attr.aria-describedby]="filterNextBlockedReason() ? 'filter-next-reason' : null"
+          >
             Next · PPT settings
           </app-btn>
         </div>

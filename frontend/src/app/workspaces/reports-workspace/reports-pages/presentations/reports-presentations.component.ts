@@ -233,6 +233,14 @@ export class ReportsPresentationsComponent {
     const projects = setup.row_count;
     return `${projects} project${projects === 1 ? '' : 's'} match`;
   });
+  protected readonly filterNextBlockedReason = computed(() => {
+    if (this.setupLoading()) {
+      return this.setup()
+        ? 'Updating the project count for these filters…'
+        : 'Counting how many projects these filters match…';
+    }
+    return '';
+  });
   protected readonly slides = computed(() => this.preview()?.slides || []);
 
   protected toggleZoom(): void {
