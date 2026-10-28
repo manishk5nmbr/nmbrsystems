@@ -484,7 +484,20 @@ export interface InteractivePresetFilterItem {
   summary: string;
 }
 
-export interface InteractivePreset extends InteractivePresetPayload {
+/** Ownership flags the backend adds to every saved Excel / PPT report. */
+export interface PresetSharing {
+  is_global: boolean;
+  owner_id: number | null;
+  is_mine: boolean;
+  can_manage: boolean;
+}
+
+export interface PresetList<T> {
+  items: T[];
+  is_admin: boolean;
+}
+
+export interface InteractivePreset extends InteractivePresetPayload, PresetSharing {
   id: number;
   sheet_by_label: string;
   column_count: number;
@@ -709,10 +722,11 @@ export interface PresentationPresetPayload {
   settings?: PresentationSettings;
 }
 
-export interface PresentationPreset extends PresentationPresetPayload {
+export interface PresentationPreset extends PresentationPresetPayload, PresetSharing {
   id: number;
   template_name: string;
   filter_count: number;
+  filter_items?: InteractivePresetFilterItem[];
   created_by: string;
   created_date: string;
   updated_date: string;
@@ -1108,9 +1122,17 @@ export class ReportsApiService {
   }
 
   interactivePresets() {
-    return this.http.get<{ items: InteractivePreset[] }>(`${this.apiUrl}/interactive/presets/`, {
+    return this.http.get<PresetList<InteractivePreset>>(`${this.apiUrl}/interactive/presets/`, {
       withCredentials: true,
     });
+  }
+
+  shareInteractivePreset(id: number, isGlobal: boolean) {
+    return this.http.post<{ item: InteractivePreset }>(
+      `${this.apiUrl}/interactive/presets/${id}/share/`,
+      { is_global: isGlobal },
+      { withCredentials: true },
+    );
   }
 
   saveInteractivePreset(payload: InteractivePresetPayload) {
@@ -1176,9 +1198,17 @@ export class ReportsApiService {
   }
 
   presentationPresets() {
-    return this.http.get<{ items: PresentationPreset[] }>(`${this.apiUrl}/presentations/presets/`, {
+    return this.http.get<PresetList<PresentationPreset>>(`${this.apiUrl}/presentations/presets/`, {
       withCredentials: true,
     });
+  }
+
+  sharePresentationPreset(id: number, isGlobal: boolean) {
+    return this.http.post<{ item: PresentationPreset }>(
+      `${this.apiUrl}/presentations/presets/${id}/share/`,
+      { is_global: isGlobal },
+      { withCredentials: true },
+    );
   }
 
   savePresentationPreset(payload: PresentationPresetPayload) {

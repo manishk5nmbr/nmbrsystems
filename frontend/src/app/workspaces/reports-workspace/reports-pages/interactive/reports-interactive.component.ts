@@ -37,6 +37,14 @@ import {
 } from '../../reports-services/reports-api.service';
 import { DistrictScopeService } from '../../reports-services/district-scope.service';
 import { ReportsColumnOrderService } from '../../reports-services/reports-column-order.service';
+import { PresetTab, presetOwners, presetsForTab } from '../../reports-services/preset-tabs';
+import {
+  CompareRow,
+  ListDiff,
+  compareFilters,
+  compareLabel,
+  compareLists,
+} from '../../reports-services/preset-compare';
 import { MASTER_EXCEL_COLUMNS } from '../projects/excel-columns';
 
 const BLANK = '__blank__';
@@ -103,7 +111,16 @@ const DEFAULT_TEXT_OPS: [string, string][] = [
 const EMPTY_KEYWORD: Required<SetupKeyword> = { value: '', field: '', mode: 'all' };
 
 type WizardStep = 1 | 2 | 3 | 4;
-type HomeTab = 'saved' | 'new';
+type HomeTab = PresetTab | 'new';
+
+/** Side-by-side setup diff of two saved reports (sheet split, filters, columns). */
+interface PresetCompare {
+  a: InteractivePreset;
+  b: InteractivePreset;
+  sheetSame: boolean;
+  filters: CompareRow[];
+  columns: ListDiff<ReportColumn>;
+}
 
 @Component({
   selector: 'app-reports-interactive',
@@ -175,7 +192,12 @@ export class ReportsInteractiveComponent {
   protected readonly maxSheets = signal(300);
   protected readonly presets = signal<InteractivePreset[]>([]);
   protected readonly activePreset = signal<InteractivePreset | null>(null);
-  protected readonly homeTab = signal<HomeTab>('saved');
+  protected readonly homeTab = signal<HomeTab>('mine');
+  protected readonly isAdmin = signal(false);
+  protected readonly ownerFilter = signal<number | null>(null);
+  protected readonly sharingPresetId = signal<number | null>(null);
+  protected readonly compareFrom = signal<InteractivePreset | null>(null);
+  protected readonly compareToId = signal<number | null>(null);
   protected readonly saveOpen = signal(false);
   protected readonly saveAsNew = signal(false);
   protected readonly savingPreset = signal(false);
@@ -331,9 +353,13 @@ export class ReportsInteractiveComponent {
   protected readonly previewBlockedReason = computed(() =>
     this.selectedCount() ? '' : 'Select at least one column to build the preview.',
   );
+  protected readonly presetOwners = computed(() => presetOwners(this.presets()));
+  protected readonly mineCount = computed(() => presetsForTab(this.presets(), 'mine').length);
+  protected readonly globalCount = computed(() => presetsForTab(this.presets(), 'global').length);
   protected readonly visiblePresets = computed(() => {
     const search = this.presetSearch().trim().toLowerCase();
-    const items = this.presets();
+    const tab = this.homeTab();
+    const items = tab === 'new' ? [] : presetsForTab(this.presets(), tab, this.ownerFilter());
     if (!search) {
       return items;
     }
@@ -350,6 +376,25 @@ export class ReportsInteractiveComponent {
       return hay.includes(search);
     });
   });
+  protected readonly compareOptions = computed(() => {
+    const from = this.compareFrom();
+    return from ? this.presets().filter((item) => item.id !== from.id) : [];
+  });
+  protected readonly compareResult = computed<PresetCompare | null>(() => {
+    const a = this.compareFrom();
+    const b = this.presets().find((item) => item.id === this.compareToId());
+    if (!a || !b) {
+      return null;
+    }
+    return {
+      a,
+      b,
+      sheetSame: (a.sheet_by || '') === (b.sheet_by || ''),
+      filters: compareFilters(this.presetFilters(a), this.presetFilters(b)),
+      columns: compareLists(this.presetColumns(a), this.presetColumns(b), (col) => col.key),
+    };
+  });
+  protected readonly compareLabel = compareLabel;
 
   constructor() {
     this.route.queryParamMap.subscribe((params) => {
@@ -541,7 +586,7 @@ export class ReportsInteractiveComponent {
   }
 
    protected goToSavedReports(): void {
-    this.homeTab.set('saved');
+    this.homeTab.set('mine');
   }
 
   protected buildReport(): void {
@@ -1313,6 +1358,7 @@ export class ReportsInteractiveComponent {
     this.api.interactivePresets().subscribe({
       next: (res) => {
         this.presets.set(res.items || []);
+        this.isAdmin.set(!!res.is_admin);
         this.tryApplyPendingPreset();
       },
       error: () => this.presets.set([]),
@@ -1343,8 +1389,33 @@ export class ReportsInteractiveComponent {
     this.deletingPresetId = null;
   }
 
-  protected presetSerial(item: InteractivePreset): number {
-    return this.presets().findIndex((row) => row.id === item.id) + 1;
+  protected togglePresetGlobal(item: InteractivePreset): void {
+    if (this.sharingPresetId() != null) {
+      return;
+    }
+    this.sharingPresetId.set(item.id);
+    this.api.shareInteractivePreset(item.id, !item.is_global).subscribe({
+      next: (res) => {
+        this.presets.update((list) => list.map((row) => (row.id === item.id ? res.item : row)));
+        this.sharingPresetId.set(null);
+      },
+      error: (err) => {
+        this.error.set(err?.error?.error || 'Could not change who can see this report.');
+        this.sharingPresetId.set(null);
+      },
+    });
+  }
+
+  protected openCompare(item: InteractivePreset): void {
+    this.compareFrom.set(item);
+    // Comparing your own report against a global one is the common case — preselect it.
+    const firstGlobal = this.presets().find((row) => row.id !== item.id && row.is_global);
+    this.compareToId.set(firstGlobal?.id ?? null);
+  }
+
+  protected closeCompare(): void {
+    this.compareFrom.set(null);
+    this.compareToId.set(null);
   }
 
   protected presetColumns(item: InteractivePreset): ReportColumn[] {
@@ -1497,7 +1568,8 @@ export class ReportsInteractiveComponent {
     const current = this.activePreset();
     this.saveTitle = current?.title || '';
     this.saveDesc = current?.description || '';
-    this.saveAsNew.set(!current);
+    // Someone else's global report can only be saved as your own copy.
+    this.saveAsNew.set(!current?.can_manage);
     this.saveError = '';
     this.saveOpen.set(true);
   }
@@ -1535,7 +1607,7 @@ export class ReportsInteractiveComponent {
     const payload = this.selectionPayload();
     const current = this.activePreset();
     const req =
-      current && !this.saveAsNew()
+      current?.can_manage && !this.saveAsNew()
         ? this.api.updateInteractivePreset(current.id, payload)
         : this.api.saveInteractivePreset(payload);
     req.subscribe({

@@ -10,9 +10,9 @@ SOFTWARE_MODULES = [
     {"key": "dashboard", "name": "Dashboard"},
     {"key": "projects", "name": "Projects"},
     {"key": "ingest", "name": "Data Management"},
-    {"key": "interactive", "name": "Interactive Report"},
+    {"key": "interactive", "name": "Interactive Excel Report"},
     {"key": "abstract", "name": "Abstract Summary"},
-    {"key": "presentations", "name": "Presentations"},
+    {"key": "presentations", "name": "Interactive PPT Reports"},
 ]
 
 DEFAULT_MODULES = [item["key"] for item in SOFTWARE_MODULES]

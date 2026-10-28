@@ -20,7 +20,7 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
   },
   { label: 'Data Management', route: '/reports/ingest', icon: 'folder', group: 'Register', module: 'ingest' },
   {
-    label: 'Interactive Report',
+    label: 'Interactive Excel Report',
     route: '/reports/interactive',
     icon: 'chart',
     group: 'Report Templates',
@@ -34,7 +34,7 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
     module: 'abstract',
   },
   {
-    label: 'Presentations',
+    label: 'Interactive PPT Reports',
     route: '/reports/presentations',
     icon: 'chart',
     group: 'Report Templates',

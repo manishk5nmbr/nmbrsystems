@@ -37,6 +37,8 @@ from .presentations import (build_presentation_photos, build_presentation_previe
                             presentation_pptx_response,
                             preset_config_from_payload as presentation_preset_config,
                             serialize_preset as serialize_presentation_preset)
+from .preset_sharing import (can_manage_preset, sharing_fields,
+                             visible_presets)
 from .models import (DEFAULT_AGENCY_TYPES, DEFAULT_CONSULTANT_TYPES,
                      DEFAULT_COUNTRY_CODE, DEFAULT_EVENT_TYPES,
                      DEFAULT_FACT_TYPES, DEFAULT_ISSUE_CATEGORIES,
@@ -2761,19 +2763,43 @@ def interactive_export(request):
         )
 
 
-def _serialize_preset_row(row):
+def _serialize_preset_row(row, user):
     item = serialize_preset(row)
+    item.update(sharing_fields(row, user))
     item["created_date"] = _fmt_dt(row.created_date)
     item["updated_date"] = _fmt_dt(row.updated_date)
     return item
+
+
+def _preset_list_response(rows, serialize, user):
+    from authentication.access import is_state_level
+
+    return JsonResponse(
+        {
+            "items": [serialize(row, user) for row in rows],
+            "is_admin": is_state_level(user),
+        }
+    )
+
+
+def _preset_share(request, row, serialize):
+    payload = parse_request_body(request) or {}
+    row.is_global = parse_bool(payload.get("is_global"), False)
+    row.save(update_fields=["is_global", "updated_date"])
+    return JsonResponse({"item": serialize(row, request.user)})
+
+
+PRESET_OWNER_ONLY = "Only the owner can change this saved report. Save it as a copy instead."
 
 
 @login_required
 @csrf_exempt
 def interactive_presets(request):
     if request.method == "GET":
-        rows = InteractivePreset.objects.select_related("created_by")
-        return JsonResponse({"items": [_serialize_preset_row(row) for row in rows]})
+        rows = visible_presets(
+            InteractivePreset.objects.select_related("created_by"), request.user
+        )
+        return _preset_list_response(rows, _serialize_preset_row, request.user)
     if request.method != "POST":
         return method_not_allowed()
     payload = parse_request_body(request) or {}
@@ -2783,25 +2809,25 @@ def interactive_presets(request):
         return JsonResponse({"error": str(exc)}, status=400)
     row = InteractivePreset.objects.create(created_by=request.user, **fields)
     return JsonResponse(
-        {"item": _serialize_preset_row(row)},
+        {"item": _serialize_preset_row(row, request.user)},
         status=201,
     )
 
 
-def _preset_or_404(preset_id):
-    try:
-        return InteractivePreset.objects.select_related("created_by").get(pk=preset_id)
-    except InteractivePreset.DoesNotExist:
-        return None
+def _preset_or_404(preset_id, user):
+    qs = visible_presets(InteractivePreset.objects.select_related("created_by"), user)
+    return qs.filter(pk=preset_id).first()
 
 
 @login_required
 @csrf_exempt
 @require_POST
 def interactive_preset_item(request, preset_id):
-    row = _preset_or_404(preset_id)
+    row = _preset_or_404(preset_id, request.user)
     if row is None:
         return JsonResponse({"error": "Saved report not found."}, status=404)
+    if not can_manage_preset(request.user, row):
+        return JsonResponse({"error": PRESET_OWNER_ONLY}, status=403)
     payload = parse_request_body(request) or {}
     try:
         fields = preset_config_from_payload(payload)
@@ -2810,22 +2836,37 @@ def interactive_preset_item(request, preset_id):
     for key, value in fields.items():
         setattr(row, key, value)
     row.save()
-    return JsonResponse({"item": _serialize_preset_row(row)})
+    return JsonResponse({"item": _serialize_preset_row(row, request.user)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def interactive_preset_share(request, preset_id):
+    row = _preset_or_404(preset_id, request.user)
+    if row is None:
+        return JsonResponse({"error": "Saved report not found."}, status=404)
+    if not can_manage_preset(request.user, row):
+        return JsonResponse({"error": PRESET_OWNER_ONLY}, status=403)
+    return _preset_share(request, row, _serialize_preset_row)
 
 
 @login_required
 @csrf_exempt
 @require_POST
 def interactive_preset_delete(request, preset_id):
-    row = _preset_or_404(preset_id)
+    row = _preset_or_404(preset_id, request.user)
     if row is None:
         return JsonResponse({"error": "Saved report not found."}, status=404)
+    if not can_manage_preset(request.user, row):
+        return JsonResponse({"error": PRESET_OWNER_ONLY}, status=403)
     row.delete()
     return JsonResponse({"message": "Saved report removed.", "id": preset_id})
 
 
-def _serialize_presentation_preset_row(row):
+def _serialize_presentation_preset_row(row, user):
     item = serialize_presentation_preset(row)
+    item.update(sharing_fields(row, user))
     item["created_date"] = _fmt_dt(row.created_date)
     item["updated_date"] = _fmt_dt(row.updated_date)
     return item
@@ -2945,9 +2986,11 @@ def presentations_export(request):
 @csrf_exempt
 def presentations_presets(request):
     if request.method == "GET":
-        rows = PresentationPreset.objects.select_related("created_by")
-        return JsonResponse(
-            {"items": [_serialize_presentation_preset_row(row) for row in rows]}
+        rows = visible_presets(
+            PresentationPreset.objects.select_related("created_by"), request.user
+        )
+        return _preset_list_response(
+            rows, _serialize_presentation_preset_row, request.user
         )
     if request.method != "POST":
         return method_not_allowed()
@@ -2958,25 +3001,25 @@ def presentations_presets(request):
         return JsonResponse({"error": str(exc)}, status=400)
     row = PresentationPreset.objects.create(created_by=request.user, **fields)
     return JsonResponse(
-        {"item": _serialize_presentation_preset_row(row)},
+        {"item": _serialize_presentation_preset_row(row, request.user)},
         status=201,
     )
 
 
-def _presentation_preset_or_404(preset_id):
-    try:
-        return PresentationPreset.objects.select_related("created_by").get(pk=preset_id)
-    except PresentationPreset.DoesNotExist:
-        return None
+def _presentation_preset_or_404(preset_id, user):
+    qs = visible_presets(PresentationPreset.objects.select_related("created_by"), user)
+    return qs.filter(pk=preset_id).first()
 
 
 @login_required
 @csrf_exempt
 @require_POST
 def presentations_preset_item(request, preset_id):
-    row = _presentation_preset_or_404(preset_id)
+    row = _presentation_preset_or_404(preset_id, request.user)
     if row is None:
         return JsonResponse({"error": "Saved presentation not found."}, status=404)
+    if not can_manage_preset(request.user, row):
+        return JsonResponse({"error": PRESET_OWNER_ONLY}, status=403)
     payload = parse_request_body(request) or {}
     try:
         fields = presentation_preset_config(payload)
@@ -2985,16 +3028,30 @@ def presentations_preset_item(request, preset_id):
     for key, value in fields.items():
         setattr(row, key, value)
     row.save()
-    return JsonResponse({"item": _serialize_presentation_preset_row(row)})
+    return JsonResponse({"item": _serialize_presentation_preset_row(row, request.user)})
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def presentations_preset_share(request, preset_id):
+    row = _presentation_preset_or_404(preset_id, request.user)
+    if row is None:
+        return JsonResponse({"error": "Saved presentation not found."}, status=404)
+    if not can_manage_preset(request.user, row):
+        return JsonResponse({"error": PRESET_OWNER_ONLY}, status=403)
+    return _preset_share(request, row, _serialize_presentation_preset_row)
 
 
 @login_required
 @csrf_exempt
 @require_POST
 def presentations_preset_delete(request, preset_id):
-    row = _presentation_preset_or_404(preset_id)
+    row = _presentation_preset_or_404(preset_id, request.user)
     if row is None:
         return JsonResponse({"error": "Saved presentation not found."}, status=404)
+    if not can_manage_preset(request.user, row):
+        return JsonResponse({"error": PRESET_OWNER_ONLY}, status=403)
     row.delete()
     return JsonResponse({"message": "Saved presentation removed.", "id": preset_id})
 
@@ -3118,12 +3175,13 @@ def column_layouts(request):
         for row in ReportColumnLayout.objects.all()
     }
     items = []
-    for spec in report_specs():
+    for spec in report_specs(request.user):
         row = saved.get(spec["code"]) or {}
         payload = serialize_layout(
             spec["code"],
             row.get("column_keys"),
             row.get("hidden_keys"),
+            user=request.user,
         )
         if payload:
             items.append(payload)
@@ -3143,7 +3201,7 @@ def column_layout_item(request, code):
 
     code = (code or "").strip()
     if request.method == "GET":
-        payload = serialize_layout(code)
+        payload = serialize_layout(code, user=request.user)
         if not payload:
             return JsonResponse({"error": "Unknown report"}, status=404)
         payload["can_edit"] = _is_reports_su(request.user)
@@ -3167,7 +3225,7 @@ def column_layout_item(request, code):
         },
     )
     sync_interactive_preset_columns(code, keys, hidden)
-    payload = serialize_layout(code, row.column_keys, row.hidden_keys)
+    payload = serialize_layout(code, row.column_keys, row.hidden_keys, user=request.user)
     payload["can_edit"] = True
     return JsonResponse(payload)
 

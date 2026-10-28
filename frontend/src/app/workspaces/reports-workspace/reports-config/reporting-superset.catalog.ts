@@ -43,7 +43,7 @@ export const SUPERSET_SCREENS: SupersetScreen[] = [
   },
   {
     key: 'interactive',
-    name: 'Interactive Report',
+    name: 'Interactive Excel Report',
     route: '/reports/interactive',
     reads: 'superset',
     grain: 'One row per project',

@@ -168,20 +168,22 @@ def default_column_pairs(code: str) -> list[tuple[str, str]]:
     return []
 
 
-def report_specs() -> list[dict]:
+def report_specs(user) -> list[dict]:
+    """Layout targets ``user`` may see; saved reports follow ``visible_presets``."""
     from .abstract import ABS_NAME
     from .models import InteractivePreset
+    from .preset_sharing import visible_presets
 
     specs = [
         {"code": "project-master", "name": "Projects", "group": "Register"},
         {
             "code": "interactive",
-            "name": "Interactive Report",
+            "name": "Interactive Excel Report",
             "group": "Report Templates",
         },
         {"code": "ABS", "name": ABS_NAME, "group": "Report Templates"},
     ]
-    for preset in InteractivePreset.objects.order_by("title", "id"):
+    for preset in visible_presets(InteractivePreset.objects.order_by("title", "id"), user):
         specs.append(
             {
                 "code": interactive_preset_code(preset.id),
@@ -196,8 +198,10 @@ def serialize_layout(
     code: str,
     saved: list[str] | None = None,
     saved_hidden: list[str] | None = None,
+    *,
+    user,
 ) -> dict | None:
-    spec = next((item for item in report_specs() if item["code"] == code), None)
+    spec = next((item for item in report_specs(user) if item["code"] == code), None)
     defaults = default_column_pairs(code)
     if not spec or not defaults:
         return None

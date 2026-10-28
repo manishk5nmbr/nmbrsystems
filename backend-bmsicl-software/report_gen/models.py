@@ -813,6 +813,8 @@ class InteractivePreset(BaseModel):
     sheet_by = models.CharField(max_length=64, blank=True)
     columns = models.JSONField(default=list)
     setup_filters = models.JSONField(default=dict, blank=True)
+    # Global reports are listed for every user; private ones only for the owner (and admins).
+    is_global = models.BooleanField(default=False)
     created_by = models.ForeignKey(
         "authentication.User",
         null=True,
@@ -836,6 +838,7 @@ class PresentationPreset(BaseModel):
     deck_title = models.CharField(max_length=200, blank=True)
     setup_filters = models.JSONField(default=dict, blank=True)
     settings = models.JSONField(default=dict, blank=True)
+    is_global = models.BooleanField(default=False)
     created_by = models.ForeignKey(
         "authentication.User",
         null=True,

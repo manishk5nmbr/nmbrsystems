@@ -15,14 +15,14 @@
         </details>
       }
     } @else if (step() === 4 && how()) {
-      <h1>Interactive Report</h1>
+      <h1>Interactive Excel Report</h1>
       <details>
         <summary>How this report is built</summary>
         <p>{{ how() }}</p>
         <p>{{ significance() }}</p>
       </details>
     } @else {
-      <h1>Interactive Report</h1>
+      <h1>Interactive Excel Report</h1>
       <p>
         Build any Excel from Project metadata. Choose how sheets are grouped, filter the register
         (districts, amounts, dates), pick columns, then download. Save a setup to reuse it later.
@@ -90,13 +90,35 @@
       <button
         type="button"
         role="tab"
-        [class.is-active]="homeTab() === 'saved'"
-        [attr.aria-selected]="homeTab() === 'saved'"
-        (click)="setHomeTab('saved')"
+        [class.is-active]="homeTab() === 'mine'"
+        [attr.aria-selected]="homeTab() === 'mine'"
+        (click)="setHomeTab('mine')"
       >
-        Saved Reports
-        <span class="home-tabs__count">{{ presets().length }}</span>
+        My Reports
+        <span class="home-tabs__count">{{ mineCount() }}</span>
       </button>
+      <button
+        type="button"
+        role="tab"
+        [class.is-active]="homeTab() === 'global'"
+        [attr.aria-selected]="homeTab() === 'global'"
+        (click)="setHomeTab('global')"
+      >
+        Global Reports
+        <span class="home-tabs__count">{{ globalCount() }}</span>
+      </button>
+      @if (isAdmin()) {
+        <button
+          type="button"
+          role="tab"
+          [class.is-active]="homeTab() === 'users'"
+          [attr.aria-selected]="homeTab() === 'users'"
+          (click)="setHomeTab('users')"
+        >
+          All Users
+          <span class="home-tabs__count">{{ presets().length }}</span>
+        </button>
+      }
       <button
         type="button"
         role="tab"
@@ -107,14 +129,40 @@
         New Report
       </button>
     </div>
-    @if (homeTab() === 'saved') {
+    @if (homeTab() !== 'new') {
       <div class="saved">
         <header class="saved__head">
           <div>
-            <h2>Saved reports</h2>
-            <p>Reuse a stored sheet split, filters, and columns without setting them up again.</p>
+            @switch (homeTab()) {
+              @case ('global') {
+                <h2>Global reports</h2>
+                <p>Reports any user has shared with everyone. Use one, or compare it with yours.</p>
+              }
+              @case ('users') {
+                <h2>All users' reports</h2>
+                <p>Every saved report, private and global. Pick a user to see only theirs.</p>
+              }
+              @default {
+                <h2>My reports</h2>
+                <p>Reuse a stored sheet split, filters, and columns without setting them up again.</p>
+              }
+            }
           </div>
           <div class="saved__tools">
+            @if (homeTab() === 'users') {
+              <label class="wizard__search saved__search">
+                User
+                <select
+                  [ngModel]="ownerFilter()"
+                  (ngModelChange)="ownerFilter.set($event)"
+                >
+                  <option [ngValue]="null">All users</option>
+                  @for (owner of presetOwners(); track owner.id) {
+                    <option [ngValue]="owner.id">{{ owner.name }}</option>
+                  }
+                </select>
+              </label>
+            }
             <label class="wizard__search saved__search">
               Search saved
               <input
@@ -126,38 +174,63 @@
             </label>
           </div>
         </header>
-        @if (!presets().length) {
+        @if (!visiblePresets().length) {
           <p class="saved__empty">
-            No saved reports yet.
-            <button type="button" class="ghost" (click)="startNew()">Create a new report</button>
+            @if (presetSearch().trim()) {
+              No saved reports match that search.
+            } @else if (homeTab() === 'global') {
+              No global reports yet. Use <strong>Make global</strong> on one of your reports to
+              share it.
+            } @else {
+              No saved reports yet.
+              <button type="button" class="ghost" (click)="startNew()">Create a new report</button>
+            }
           </p>
-        } @else if (!visiblePresets().length) {
-          <p class="saved__empty">No saved reports match that search.</p>
         } @else {
           <div class="saved-list">
-            @for (item of visiblePresets(); track item.id) {
+            @for (item of visiblePresets(); track item.id; let i = $index) {
               <article class="saved-card" [class.saved-card--on]="activePreset()?.id === item.id">
                 <div class="saved-card__top">
                   <div class="saved-card__copy">
                     <div class="saved-card__title">
-                      <span class="saved-card__sn">{{ presetSerial(item) }}</span>
+                      <span class="saved-card__sn">{{ i + 1 }}</span>
                       <strong>{{ item.title }}</strong>
+                      <span class="share-pill" [class.share-pill--global]="item.is_global">{{
+                        item.is_global ? 'Global' : 'Private'
+                      }}</span>
                     </div>
+                    @if (!item.is_mine) {
+                      <p class="saved-card__owner">By {{ item.created_by || 'Unknown user' }}</p>
+                    }
                     @if (item.description) {
                       <p>{{ item.description }}</p>
                     }
                   </div>
                   <div class="saved-card__actions">
                     <app-btn size="sm" (click)="usePreset(item)">Use</app-btn>
-                    <app-btn variant="secondary" size="sm" (click)="editPreset(item)">Edit</app-btn>
-                    <button
-                      type="button"
-                      class="ghost"
-                      [class.ghost--danger]="deletingPresetId === item.id"
-                      (click)="confirmDeletePreset(item, $event)"
+                    <app-btn variant="secondary" size="sm" (click)="editPreset(item)">{{
+                      item.can_manage ? 'Edit' : 'Copy &amp; edit'
+                    }}</app-btn>
+                    <app-btn variant="secondary" size="sm" (click)="openCompare(item)"
+                      >Compare</app-btn
                     >
-                      {{ deletingPresetId === item.id ? 'Confirm delete' : 'Delete' }}
-                    </button>
+                    @if (item.can_manage) {
+                      <app-btn
+                        variant="secondary"
+                        size="sm"
+                        [loading]="sharingPresetId() === item.id"
+                        (click)="togglePresetGlobal(item)"
+                        >{{ item.is_global ? 'Make private' : 'Make global' }}</app-btn
+                      >
+                      <app-btn
+                        variant="secondary"
+                        size="sm"
+                        class="btn-delete"
+                        [class.btn-delete--confirm]="deletingPresetId === item.id"
+                        (click)="confirmDeletePreset(item, $event)"
+                        >{{ deletingPresetId === item.id ? 'Confirm delete' : 'Delete' }}</app-btn
+                      >
+                    }
                   </div>
                 </div>
                 <dl class="saved-card__meta">
@@ -673,7 +746,7 @@
   <div class="workbook" [class.workbook--zoomed]="zoomed()">
     <header class="toolbar">
       <div class="toolbar__title">
-        <h1>{{ activeSheet()?.name || 'Interactive Report' }}</h1>
+        <h1>{{ activeSheet()?.name || 'Interactive Excel Report' }}</h1>
         <p>
           Filter any visible column. Rows follow
           <strong>{{ orderByLabel() }}</strong>
@@ -894,8 +967,8 @@
     >
       <header class="edit-modal__head">
         <div>
-          <p class="edit-modal__kicker">Interactive Report</p>
-          <h2>{{ activePreset() && !saveAsNew() ? 'Update saved report' : 'Save this setup' }}</h2>
+          <p class="edit-modal__kicker">Interactive Excel Report</p>
+          <h2>{{ activePreset()?.can_manage && !saveAsNew() ? 'Update saved report' : 'Save this setup' }}</h2>
         </div>
         <button
           type="button"
@@ -933,7 +1006,7 @@
             placeholder="Optional note about who this report is for"
           ></textarea>
         </label>
-        @if (activePreset()) {
+        @if (activePreset()?.can_manage) {
           <label class="save-as-new">
             <input
               type="checkbox"
@@ -954,10 +1027,114 @@
             [loading]="savingPreset()"
             [disabled]="savingPreset() || !saveTitle.trim()"
           >
-            {{ savingPreset() ? 'Saving…' : activePreset() && !saveAsNew() ? 'Update' : 'Save' }}
+            {{ savingPreset() ? 'Saving…' : activePreset()?.can_manage && !saveAsNew() ? 'Update' : 'Save' }}
           </app-btn>
         </div>
       </footer>
+    </div>
+  </div>
+}
+
+@if (compareFrom(); as from) {
+  <div class="edit-modal" (click)="closeCompare()">
+    <div
+      class="edit-modal__panel compare-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Compare saved reports"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="edit-modal__head">
+        <div>
+          <p class="edit-modal__kicker">Compare saved reports</p>
+          <h2>{{ from.title }}</h2>
+        </div>
+        <button type="button" class="edit-modal__close" (click)="closeCompare()">Close</button>
+      </header>
+      <div class="edit-modal__body">
+        <label class="rename-field">
+          Compare with
+          <select [ngModel]="compareToId()" (ngModelChange)="compareToId.set($event)">
+            <option [ngValue]="null" disabled>Pick a report…</option>
+            @for (item of compareOptions(); track item.id) {
+              <option [ngValue]="item.id">{{ compareLabel(item) }}</option>
+            }
+          </select>
+        </label>
+
+        @if (!compareOptions().length) {
+          <p class="edit-modal__hint">There is no other saved report to compare with yet.</p>
+        } @else if (compareResult(); as cmp) {
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th></th>
+                <th>A · {{ compareLabel(cmp.a) }}</th>
+                <th>B · {{ compareLabel(cmp.b) }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr [class]="cmp.sheetSame ? 'is-same' : 'is-changed'">
+                <th>Sheets</th>
+                <td>{{ cmp.a.sheet_by_label || 'One sheet (no grouping)' }}</td>
+                <td>{{ cmp.b.sheet_by_label || 'One sheet (no grouping)' }}</td>
+              </tr>
+              @for (row of cmp.filters; track row.key) {
+                <tr [class]="'is-' + row.state">
+                  <th>Filter · {{ row.label }}</th>
+                  <td>{{ row.a }}</td>
+                  <td>{{ row.b }}</td>
+                </tr>
+              } @empty {
+                <tr class="is-same">
+                  <th>Filters</th>
+                  <td colspan="2">Neither report has filters</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+
+          <div class="compare-cols">
+            <div>
+              <h3>Only in A · {{ cmp.columns.onlyA.length }}</h3>
+              <div class="saved-chips">
+                @for (col of cmp.columns.onlyA; track col.key) {
+                  <span class="saved-chip compare-chip--a">{{ col.label }}</span>
+                } @empty {
+                  <span class="saved-card__muted">None</span>
+                }
+              </div>
+            </div>
+            <div>
+              <h3>Only in B · {{ cmp.columns.onlyB.length }}</h3>
+              <div class="saved-chips">
+                @for (col of cmp.columns.onlyB; track col.key) {
+                  <span class="saved-chip compare-chip--b">{{ col.label }}</span>
+                } @empty {
+                  <span class="saved-card__muted">None</span>
+                }
+              </div>
+            </div>
+            <div>
+              <h3>
+                In both · {{ cmp.columns.both.length }}
+                @if (cmp.columns.both.length > 1) {
+                  <span class="saved-card__note">{{
+                    cmp.columns.sameOrder ? 'same order' : 'different order'
+                  }}</span>
+                }
+              </h3>
+              <div class="saved-chips">
+                @for (col of cmp.columns.both; track col.key) {
+                  <span class="saved-chip">{{ col.label }}</span>
+                } @empty {
+                  <span class="saved-card__muted">None</span>
+                }
+              </div>
+            </div>
+          </div>
+        }
+      </div>
     </div>
   </div>
 }

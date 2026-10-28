@@ -18,6 +18,7 @@ from pptx.util import Inches, Pt
 
 from .abstract import BUCKET_KEYS, bucket_key
 from .interactive import (FILTER_OPS, TEXT_MATCH_OPS, _apply_setup_filters,
+                          _preset_filter_items,
                           _column_catalog, _filter_count, category_runs,
                           _normalize_setup_filters, _project_rows,
                           build_interactive_preview, build_interactive_setup)
@@ -962,8 +963,12 @@ def presentation_meta(request=None):
     if request is not None:
         from .interactive import serialize_preset
         from .models import InteractivePreset
+        from .preset_sharing import visible_presets
 
-        for row in InteractivePreset.objects.select_related("created_by").all()[:200]:
+        rows = visible_presets(
+            InteractivePreset.objects.select_related("created_by"), request.user
+        )
+        for row in rows[:200]:
             item = serialize_preset(row)
             interactive_presets.append(
                 {
@@ -1135,8 +1140,17 @@ def _resolve_source_table(
         }
     if stype == "interactive_preset":
         from .models import InteractivePreset
+        from .preset_sharing import visible_presets
 
-        preset = InteractivePreset.objects.filter(pk=source.get("preset_id")).first()
+        # A private preset looks exactly like a missing one; no request means no user.
+        user = getattr(request, "user", None)
+        preset = None
+        if user is not None:
+            preset = (
+                visible_presets(InteractivePreset.objects.all(), user)
+                .filter(pk=source.get("preset_id"))
+                .first()
+            )
         if preset is None:
             return {
                 "label": label or "Interactive report",
@@ -2206,6 +2220,7 @@ def serialize_preset(row):
         },
         "settings": settings,
         "filter_count": _filter_count(filters),
+        "filter_items": _preset_filter_items(filters),
         "created_by": actor,
         "created_date": row.created_date,
         "updated_date": row.updated_date,

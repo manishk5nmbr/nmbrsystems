@@ -32,6 +32,28 @@ import {
   SetupTextRule,
   localIsoDate,
 } from '../../reports-services/reports-api.service';
+import { PresetTab, presetOwners, presetsForTab } from '../../reports-services/preset-tabs';
+import {
+  CompareRow,
+  ListDiff,
+  compareFilters,
+  compareLabel,
+  compareLists,
+} from '../../reports-services/preset-compare';
+
+/** One enabled slide of a saved deck, as shown in the compare dialog. */
+interface CompareSlide {
+  key: string;
+  label: string;
+}
+
+/** Side-by-side setup diff of two saved decks (template, title, filters, slides). */
+interface DeckCompare {
+  a: PresentationPreset;
+  b: PresentationPreset;
+  rows: CompareRow[];
+  slides: ListDiff<CompareSlide>;
+}
 
 const DEFAULT_ROW_COUNT = 7;
 
@@ -133,7 +155,13 @@ export class ReportsPresentationsComponent {
 
   protected readonly step = signal(1);
   protected readonly zoomed = signal(false);
-  protected readonly homeTab = signal<'saved' | 'new'>('new');
+  protected readonly homeTab = signal<PresetTab | 'new'>('new');
+  protected readonly isAdmin = signal(false);
+  protected readonly ownerFilter = signal<number | null>(null);
+  protected readonly sharingPresetId = signal<number | null>(null);
+  protected readonly compareFrom = signal<PresentationPreset | null>(null);
+  protected readonly compareToId = signal<number | null>(null);
+  protected readonly compareLabel = compareLabel;
   protected readonly metaLoading = signal(true);
   protected readonly setupLoading = signal(false);
   protected readonly previewLoading = signal(false);
@@ -211,9 +239,13 @@ export class ReportsPresentationsComponent {
     this.zoomed.update((isZoomed) => !isZoomed);
   }
 
+  protected readonly presetOwners = computed(() => presetOwners(this.presets()));
+  protected readonly mineCount = computed(() => presetsForTab(this.presets(), 'mine').length);
+  protected readonly globalCount = computed(() => presetsForTab(this.presets(), 'global').length);
   protected readonly visiblePresets = computed(() => {
     const search = this.presetSearch().trim().toLowerCase();
-    const items = this.presets();
+    const tab = this.homeTab();
+    const items = tab === 'new' ? [] : presetsForTab(this.presets(), tab, this.ownerFilter());
     if (!search) {
       return items;
     }
@@ -224,6 +256,43 @@ export class ReportsPresentationsComponent {
       return hay.includes(search);
     });
   });
+  protected readonly compareOptions = computed(() => {
+    const from = this.compareFrom();
+    return from ? this.presets().filter((item) => item.id !== from.id) : [];
+  });
+  protected readonly compareResult = computed<DeckCompare | null>(() => {
+    const a = this.compareFrom();
+    const b = this.presets().find((item) => item.id === this.compareToId());
+    if (!a || !b) {
+      return null;
+    }
+    const titleA = a.deck_title || a.settings?.title || '—';
+    const titleB = b.deck_title || b.settings?.title || '—';
+    const rows: CompareRow[] = [
+      {
+        key: 'template',
+        label: 'Template',
+        a: a.template_name,
+        b: b.template_name,
+        state: a.template === b.template ? 'same' : 'changed',
+      },
+      {
+        key: 'deck_title',
+        label: 'Deck title',
+        a: titleA,
+        b: titleB,
+        state: titleA === titleB ? 'same' : 'changed',
+      },
+      ...compareFilters(a.filter_items || [], b.filter_items || []),
+    ];
+    return {
+      a,
+      b,
+      rows,
+      slides: compareLists(this.compareSlides(a), this.compareSlides(b), (slide) => slide.key),
+    };
+  });
+
   protected readonly filterBlockedReason = (): string => {
     const count = this.setup()?.row_count;
     const max = this.settings.max_projects || this.maxFlagship();
@@ -578,9 +647,50 @@ export class ReportsPresentationsComponent {
     this.deletingPresetId = null;
   }
 
-  protected setHomeTab(tab: 'saved' | 'new'): void {
+  protected setHomeTab(tab: PresetTab | 'new'): void {
     this.homeTab.set(tab);
     this.deletingPresetId = null;
+  }
+
+  protected openCompare(item: PresentationPreset): void {
+    this.compareFrom.set(item);
+    const firstGlobal = this.presets().find((row) => row.id !== item.id && row.is_global);
+    this.compareToId.set(firstGlobal?.id ?? null);
+  }
+
+  protected closeCompare(): void {
+    this.compareFrom.set(null);
+    this.compareToId.set(null);
+  }
+
+  /** Enabled slides only; matched across decks by layout + title (slide ids differ per deck). */
+  private compareSlides(item: PresentationPreset): CompareSlide[] {
+    return (item.settings?.slides || [])
+      .filter((slide) => slide.enabled !== false)
+      .map((slide) => {
+        const layout = this.layoutLabel(slide.layout);
+        return {
+          key: `${slide.layout}:${(slide.title || '').trim().toLowerCase()}`,
+          label: slide.title ? `${slide.title} · ${layout}` : layout,
+        };
+      });
+  }
+
+  protected togglePresetGlobal(item: PresentationPreset): void {
+    if (this.sharingPresetId() != null) {
+      return;
+    }
+    this.sharingPresetId.set(item.id);
+    this.api.sharePresentationPreset(item.id, !item.is_global).subscribe({
+      next: (res) => {
+        this.presets.update((list) => list.map((row) => (row.id === item.id ? res.item : row)));
+        this.sharingPresetId.set(null);
+      },
+      error: (err) => {
+        this.error.set(err?.error?.error || 'Could not change who can see this presentation.');
+        this.sharingPresetId.set(null);
+      },
+    });
   }
 
   protected startNew(): void {
@@ -1625,7 +1735,8 @@ export class ReportsPresentationsComponent {
     const active = this.activePreset();
     this.saveTitle = active?.title || this.settings.title || this.selectedTemplate()?.name || '';
     this.saveDescription = active?.description || '';
-    this.saveAsNew.set(!active);
+    // Someone else's global deck can only be saved as your own copy.
+    this.saveAsNew.set(!active?.can_manage);
     this.saveOpen.set(true);
   }
 
@@ -1659,7 +1770,7 @@ export class ReportsPresentationsComponent {
     };
     const active = this.activePreset();
     const req =
-      active && !this.saveAsNew()
+      active?.can_manage && !this.saveAsNew()
         ? this.api.updatePresentationPreset(active.id, payload)
         : this.api.savePresentationPreset(payload);
     req.subscribe({
@@ -1678,7 +1789,10 @@ export class ReportsPresentationsComponent {
 
   private loadPresets(): void {
     this.api.presentationPresets().subscribe({
-      next: (res) => this.presets.set(res.items || []),
+      next: (res) => {
+        this.presets.set(res.items || []);
+        this.isAdmin.set(!!res.is_admin);
+      },
       error: () => this.presets.set([]),
     });
   }

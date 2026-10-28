@@ -906,7 +906,7 @@ def build_interactive_preview(sheet_by, columns, as_on_date=None, setup_filters=
     )
     return {
         "code": "INTERACTIVE",
-        "name": "Interactive Report",
+        "name": "Interactive Excel Report",
         "how": how,
         "significance": (
             "Build a custom Excel from the live register: choose the sheet split, "

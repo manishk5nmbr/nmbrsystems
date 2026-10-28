@@ -863,8 +863,17 @@
 
   &__actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: 0.75rem;
+  }
+
+  &__owner {
+    margin: 0.15rem 0 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--gpms-text-muted);
   }
 
   &__meta {
@@ -955,6 +964,105 @@
 }
 
 .ghost--danger {
+  color: #b42318;
+}
+
+// Delete matches the other card buttons; red text, and a red outline while confirming.
+:host ::ng-deep .btn-delete .btn {
+  color: #b42318;
+}
+
+:host ::ng-deep .btn-delete--confirm .btn {
+  border-color: #b42318;
+  background: #fef3f2;
+}
+
+.share-pill {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--gpms-border);
+  color: var(--gpms-text-muted);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+
+  &--global {
+    border-color: transparent;
+    background: var(--gpms-primary-muted);
+    color: var(--gpms-primary-dark);
+  }
+}
+
+.edit-modal__panel.compare-panel {
+  width: min(56rem, 100%);
+}
+
+.compare-table {
+  width: 100%;
+  margin-top: 0.9rem;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+
+  th,
+  td {
+    padding: 0.45rem 0.6rem;
+    border-bottom: 1px solid var(--gpms-border);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  thead th {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--gpms-text-muted);
+  }
+
+  tbody th {
+    width: 11rem;
+    font-weight: 700;
+  }
+
+  tr.is-same td {
+    color: var(--gpms-text-muted);
+  }
+
+  tr.is-changed td {
+    background: #fffaeb;
+  }
+
+  tr.is-only-a td:nth-of-type(1),
+  tr.is-only-b td:nth-of-type(2) {
+    background: #ecfdf3;
+  }
+}
+
+.compare-cols {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 1rem;
+
+  @media (min-width: 720px) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  h3 {
+    margin: 0 0 0.4rem;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--gpms-text-muted);
+  }
+}
+
+.saved-chip.compare-chip--a {
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.saved-chip.compare-chip--b {
+  background: #fef3f2;
   color: #b42318;
 }
 
