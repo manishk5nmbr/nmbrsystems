@@ -571,6 +571,9 @@ export class ReportsInteractiveComponent {
     if (n < current) {
       this.error.set('');
       this.step.set(n as WizardStep);
+      if (n === 2) {
+        this.loadSetup();
+      }
     } else if (current === 1) {
       // Same path as "Next": the filters step loads the setup the later steps need.
       this.goToFilters();
@@ -585,7 +588,9 @@ export class ReportsInteractiveComponent {
   }
 
   protected goBackToFilters(): void {
+    this.error.set('');
     this.step.set(2);
+    this.loadSetup();
   }
 
   protected changeSetup(): void {

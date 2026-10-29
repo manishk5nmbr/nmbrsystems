@@ -481,7 +481,7 @@
                     <button
                       type="button"
                       class="filter-card__head"
-                      (click)="toggleTextPanel(facet.key)"
+                      (click)="toggleTextPanel(facet.key); $event.stopPropagation()"
                     >
                       <strong>{{ facet.label }}</strong>
                       <span>{{ textSelectedCount(facet) }}</span>
