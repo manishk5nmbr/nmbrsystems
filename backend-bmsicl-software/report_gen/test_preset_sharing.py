@@ -94,11 +94,100 @@ class PresetSharingMixin:
         self.assertEqual(self.share(True).status_code, 200)
         self.assertEqual(self.post("delete/").status_code, 200)
 
+    # --- Copy to My Reports / one copy per report in Global ---
+
+    def create(self, **changes):
+        response = self.client.post(
+            self.endpoint, {**self.payload, **changes}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        return response.json()["item"]
+
+    def item_post(self, item, path, data=None):
+        return self.client.post(
+            f"{self.endpoint}{item['id']}/{path}",
+            data or {},
+            content_type="application/json",
+        )
+
+    def test_any_user_can_copy_global_report_to_my_reports(self):
+        self.share(True)
+        for user in (self.other, self.admin):
+            self.client.force_login(user)
+            response = self.post("copy/")
+            self.assertEqual(response.status_code, 201, response.content)
+            copy = response.json()["item"]
+            self.assertEqual(copy["title"], f"{self.payload['title']} (copy)")
+            self.assertTrue(copy["is_mine"])
+            self.assertFalse(copy["is_global"])
+            self.assertEqual(copy["owner_id"], user.id)
+
+    def test_copy_keeps_original_in_global(self):
+        self.share(True)
+        self.client.force_login(self.other)
+        self.post("copy/")
+        rows = {row["id"]: row for row in self.listed()["items"]}
+        self.assertEqual(len(rows), 2)
+        original = rows[self.item["id"]]
+        self.assertTrue(original["is_global"])
+        self.assertTrue(original["in_my_reports"])
+        self.client.force_login(self.owner)
+        self.assertEqual(len(self.listed()["items"]), 1)
+
+    def test_same_report_is_copied_only_once(self):
+        self.share(True)
+        self.client.force_login(self.other)
+        self.assertFalse(self.listed()["items"][0]["in_my_reports"])
+        self.assertEqual(self.post("copy/").status_code, 201)
+        again = self.post("copy/")
+        self.assertEqual(again.status_code, 409)
+        self.assertEqual(again.json()["error"], "This report is already in your My Reports.")
+
+    def test_owner_and_private_reports_cannot_be_copied(self):
+        self.share(True)
+        self.assertEqual(self.post("copy/").status_code, 409)
+        self.share(False)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.post("copy/").status_code, 400)
+        self.client.force_login(self.other)
+        self.assertEqual(self.post("copy/").status_code, 404)
+
+    def test_copy_cannot_be_made_global_again(self):
+        self.share(True)
+        self.client.force_login(self.other)
+        copy = self.post("copy/").json()["item"]
+        response = self.item_post(copy, "share/", {"is_global": True})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"], "This report is already in Global Reports.")
+
+    def test_same_report_from_another_user_cannot_go_global(self):
+        self.share(True)
+        self.client.force_login(self.other)
+        same = self.create(title="Different name")
+        response = self.item_post(same, "share/", {"is_global": True})
+        self.assertEqual(response.status_code, 409)
+        different = self.create(title="Other report", **self.changed)
+        self.assertEqual(
+            self.item_post(different, "share/", {"is_global": True}).status_code, 200
+        )
+
+    def test_global_report_cannot_be_edited_into_a_duplicate(self):
+        self.share(True)
+        self.client.force_login(self.other)
+        mine = self.create(title="Mine", **self.changed)
+        self.item_post(mine, "share/", {"is_global": True})
+        response = self.item_post(mine, "", {**self.payload, "title": "Mine"})
+        self.assertEqual(response.status_code, 409)
+        # Renaming alone is always allowed, even for existing duplicates.
+        renamed = self.item_post(mine, "", {**self.payload, **self.changed, "title": "New"})
+        self.assertEqual(renamed.status_code, 200)
+
 
 @NO_TOOLBAR
 class InteractivePresetSharingTests(PresetSharingMixin, TestCase):
     endpoint = "/api/app/report-gen/interactive/presets/"
     payload = {"title": "District sheets", "sheet_by": "", "columns": ["district"]}
+    changed = {"columns": ["district", "aa_amount"]}
 
     def test_list_includes_filter_and_column_details(self):
         row = self.listed()["items"][0]
@@ -110,6 +199,7 @@ class InteractivePresetSharingTests(PresetSharingMixin, TestCase):
 class PresentationPresetSharingTests(PresetSharingMixin, TestCase):
     endpoint = "/api/app/report-gen/presentations/presets/"
     payload = {"title": "Monthly deck", "template": "custom_deck"}
+    changed = {"template": "scheme_abstract"}
 
     def test_list_includes_filter_items_for_compare(self):
         row = self.listed()["items"][0]

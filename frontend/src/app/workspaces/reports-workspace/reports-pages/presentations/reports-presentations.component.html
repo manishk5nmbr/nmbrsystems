@@ -178,13 +178,27 @@
                   </div>
                   <div class="saved-card__actions">
                     <app-btn size="sm" (click)="usePreset(item)">Use</app-btn>
-                    <app-btn variant="secondary" size="sm" (click)="editPreset(item)">{{
-                      item.can_manage ? 'Edit' : 'Copy &amp; edit'
-                    }}</app-btn>
+                    <!-- Edit is hidden on Global Reports for now; drop the tab check to bring it back. -->
+                    @if (homeTab() !== 'global') {
+                      <app-btn variant="secondary" size="sm" (click)="editPreset(item)">{{
+                        item.can_manage ? 'Edit' : 'Copy &amp; edit'
+                      }}</app-btn>
+                    }
                     <app-btn variant="secondary" size="sm" (click)="openCompare(item)"
                       >Compare</app-btn
                     >
-                    @if (item.can_manage) {
+                    @if (homeTab() === 'global') {
+                      @if (!item.is_mine) {
+                        <app-btn
+                          variant="secondary"
+                          size="sm"
+                          [loading]="copyingPresetId() === item.id"
+                          [disabled]="item.in_my_reports"
+                          (click)="copyPresetToMine(item)"
+                          >{{ item.in_my_reports ? '✓ In My Reports' : 'Copy to My Reports' }}</app-btn
+                        >
+                      }
+                    } @else if (item.can_manage) {
                       <app-btn
                         variant="secondary"
                         size="sm"
@@ -192,6 +206,8 @@
                         (click)="togglePresetGlobal(item)"
                         >{{ item.is_global ? 'Make private' : 'Make global' }}</app-btn
                       >
+                    }
+                    @if (item.can_manage) {
                       <app-btn
                         variant="secondary"
                         size="sm"

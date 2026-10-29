@@ -173,6 +173,11 @@ urlpatterns = [
         name="interactive_preset_share",
     ),
     path(
+        "interactive/presets/<int:preset_id>/copy/",
+        views.interactive_preset_copy,
+        name="interactive_preset_copy",
+    ),
+    path(
         "interactive/presets/<int:preset_id>/delete/",
         views.interactive_preset_delete,
         name="interactive_preset_delete",
@@ -212,6 +217,11 @@ urlpatterns = [
         "presentations/presets/<int:preset_id>/share/",
         views.presentations_preset_share,
         name="presentations_preset_share",
+    ),
+    path(
+        "presentations/presets/<int:preset_id>/copy/",
+        views.presentations_preset_copy,
+        name="presentations_preset_copy",
     ),
     path(
         "presentations/presets/<int:preset_id>/delete/",

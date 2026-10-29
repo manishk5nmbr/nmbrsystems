@@ -201,6 +201,7 @@ export class ReportsInteractiveComponent {
   protected readonly isAdmin = signal(false);
   protected readonly ownerFilter = signal<number | null>(null);
   protected readonly sharingPresetId = signal<number | null>(null);
+  protected readonly copyingPresetId = signal<number | null>(null);
   protected readonly compareFrom = signal<InteractivePreset | null>(null);
   protected readonly compareToId = signal<number | null>(null);
   protected readonly saveOpen = signal(false);
@@ -1431,6 +1432,28 @@ export class ReportsInteractiveComponent {
       error: (err) => {
         this.error.set(err?.error?.error || 'Could not change who can see this report.');
         this.sharingPresetId.set(null);
+      },
+    });
+  }
+
+  /** Private copy of a Global report in My Reports; the Global one stays as it is. */
+  protected copyPresetToMine(item: InteractivePreset): void {
+    if (this.copyingPresetId() != null || item.in_my_reports) {
+      return;
+    }
+    this.copyingPresetId.set(item.id);
+    this.error.set('');
+    this.api.copyInteractivePreset(item.id).subscribe({
+      next: (res) => {
+        this.presets.update((list) => [
+          res.item,
+          ...list.map((row) => (row.id === item.id ? { ...row, in_my_reports: true } : row)),
+        ]);
+        this.copyingPresetId.set(null);
+      },
+      error: (err) => {
+        this.error.set(err?.error?.error || 'Could not copy this report to My Reports.');
+        this.copyingPresetId.set(null);
       },
     });
   }

@@ -490,6 +490,8 @@ export interface PresetSharing {
   owner_id: number | null;
   is_mine: boolean;
   can_manage: boolean;
+  /** Mine, or I already have a copy with the same settings. */
+  in_my_reports: boolean;
 }
 
 export interface PresetList<T> {
@@ -1136,6 +1138,14 @@ export class ReportsApiService {
     );
   }
 
+  copyInteractivePreset(id: number) {
+    return this.http.post<{ item: InteractivePreset }>(
+      `${this.apiUrl}/interactive/presets/${id}/copy/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
   saveInteractivePreset(payload: InteractivePresetPayload) {
     return this.http.post<{ item: InteractivePreset }>(
       `${this.apiUrl}/interactive/presets/`,
@@ -1208,6 +1218,14 @@ export class ReportsApiService {
     return this.http.post<{ item: PresentationPreset }>(
       `${this.apiUrl}/presentations/presets/${id}/share/`,
       { is_global: isGlobal },
+      { withCredentials: true },
+    );
+  }
+
+  copyPresentationPreset(id: number) {
+    return this.http.post<{ item: PresentationPreset }>(
+      `${this.apiUrl}/presentations/presets/${id}/copy/`,
+      {},
       { withCredentials: true },
     );
   }

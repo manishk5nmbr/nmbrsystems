@@ -37,8 +37,9 @@ from .presentations import (build_presentation_photos, build_presentation_previe
                             presentation_pptx_response,
                             preset_config_from_payload as presentation_preset_config,
                             serialize_preset as serialize_presentation_preset)
-from .preset_sharing import (can_manage_preset, sharing_fields,
-                             visible_presets)
+from .preset_sharing import (can_manage_preset, copy_preset, global_duplicate,
+                             my_signatures, owned_duplicate, preset_signature,
+                             sharing_fields, visible_presets)
 from .models import (DEFAULT_AGENCY_TYPES, DEFAULT_CONSULTANT_TYPES,
                      DEFAULT_COUNTRY_CODE, DEFAULT_EVENT_TYPES,
                      DEFAULT_FACT_TYPES, DEFAULT_ISSUE_CATEGORIES,
@@ -2767,9 +2768,9 @@ def interactive_export(request):
         )
 
 
-def _serialize_preset_row(row, user):
+def _serialize_preset_row(row, user, mine=None):
     item = serialize_preset(row)
-    item.update(sharing_fields(row, user))
+    item.update(sharing_fields(row, user, mine))
     item["created_date"] = _fmt_dt(row.created_date)
     item["updated_date"] = _fmt_dt(row.updated_date)
     return item
@@ -2778,19 +2779,55 @@ def _serialize_preset_row(row, user):
 def _preset_list_response(rows, serialize, user):
     from authentication.access import is_state_level
 
+    rows = list(rows)
+    mine = my_signatures(rows, user)
     return JsonResponse(
         {
-            "items": [serialize(row, user) for row in rows],
+            "items": [serialize(row, user, mine) for row in rows],
             "is_admin": is_state_level(user),
         }
     )
 
 
+PRESET_ALREADY_GLOBAL = "This report is already in Global Reports."
+PRESET_ALREADY_MINE = "This report is already in your My Reports."
+PRESET_COPY_GLOBAL_ONLY = "Only Global reports can be copied to My Reports."
+
+
 def _preset_share(request, row, serialize):
     payload = parse_request_body(request) or {}
     row.is_global = parse_bool(payload.get("is_global"), False)
+    if row.is_global and global_duplicate(row) is not None:
+        return JsonResponse({"error": PRESET_ALREADY_GLOBAL}, status=409)
     row.save(update_fields=["is_global", "updated_date"])
     return JsonResponse({"item": serialize(row, request.user)})
+
+
+def _preset_update(request, row, fields, serialize):
+    """Save edits; a Global report may not be changed into a copy of another."""
+    before = preset_signature(row)
+    for key, value in fields.items():
+        setattr(row, key, value)
+    if (
+        row.is_global
+        and preset_signature(row) != before
+        and global_duplicate(row) is not None
+    ):
+        return JsonResponse({"error": PRESET_ALREADY_GLOBAL}, status=409)
+    row.save()
+    return JsonResponse({"item": serialize(row, request.user)})
+
+
+def _preset_copy(request, row, serialize):
+    """Copy a Global report into the user's My Reports as a private report."""
+    if row.created_by_id == request.user.id:
+        return JsonResponse({"error": PRESET_ALREADY_MINE}, status=409)
+    if not row.is_global:
+        return JsonResponse({"error": PRESET_COPY_GLOBAL_ONLY}, status=400)
+    if owned_duplicate(request.user, row) is not None:
+        return JsonResponse({"error": PRESET_ALREADY_MINE}, status=409)
+    copy = copy_preset(row, request.user)
+    return JsonResponse({"item": serialize(copy, request.user)}, status=201)
 
 
 PRESET_OWNER_ONLY = "Only the owner can change this saved report. Save it as a copy instead."
@@ -2837,10 +2874,7 @@ def interactive_preset_item(request, preset_id):
         fields = preset_config_from_payload(payload)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
-    for key, value in fields.items():
-        setattr(row, key, value)
-    row.save()
-    return JsonResponse({"item": _serialize_preset_row(row, request.user)})
+    return _preset_update(request, row, fields, _serialize_preset_row)
 
 
 @login_required
@@ -2858,6 +2892,16 @@ def interactive_preset_share(request, preset_id):
 @login_required
 @csrf_exempt
 @require_POST
+def interactive_preset_copy(request, preset_id):
+    row = _preset_or_404(preset_id, request.user)
+    if row is None:
+        return JsonResponse({"error": "Saved report not found."}, status=404)
+    return _preset_copy(request, row, _serialize_preset_row)
+
+
+@login_required
+@csrf_exempt
+@require_POST
 def interactive_preset_delete(request, preset_id):
     row = _preset_or_404(preset_id, request.user)
     if row is None:
@@ -2868,9 +2912,9 @@ def interactive_preset_delete(request, preset_id):
     return JsonResponse({"message": "Saved report removed.", "id": preset_id})
 
 
-def _serialize_presentation_preset_row(row, user):
+def _serialize_presentation_preset_row(row, user, mine=None):
     item = serialize_presentation_preset(row)
-    item.update(sharing_fields(row, user))
+    item.update(sharing_fields(row, user, mine))
     item["created_date"] = _fmt_dt(row.created_date)
     item["updated_date"] = _fmt_dt(row.updated_date)
     return item
@@ -3029,10 +3073,7 @@ def presentations_preset_item(request, preset_id):
         fields = presentation_preset_config(payload)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
-    for key, value in fields.items():
-        setattr(row, key, value)
-    row.save()
-    return JsonResponse({"item": _serialize_presentation_preset_row(row, request.user)})
+    return _preset_update(request, row, fields, _serialize_presentation_preset_row)
 
 
 @login_required
@@ -3045,6 +3086,16 @@ def presentations_preset_share(request, preset_id):
     if not can_manage_preset(request.user, row):
         return JsonResponse({"error": PRESET_OWNER_ONLY}, status=403)
     return _preset_share(request, row, _serialize_presentation_preset_row)
+
+
+@login_required
+@csrf_exempt
+@require_POST
+def presentations_preset_copy(request, preset_id):
+    row = _presentation_preset_or_404(preset_id, request.user)
+    if row is None:
+        return JsonResponse({"error": "Saved presentation not found."}, status=404)
+    return _preset_copy(request, row, _serialize_presentation_preset_row)
 
 
 @login_required
