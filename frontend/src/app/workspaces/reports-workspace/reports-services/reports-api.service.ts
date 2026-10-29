@@ -959,8 +959,9 @@ export class ReportsApiService {
     });
   }
 
-  downloadFullDataExport() {
+  downloadFullDataExport(layout: 'total' | 'district' = 'total') {
     return this.http.get(`${this.apiUrl}/ingest/export/`, {
+      params: layout === 'district' ? { layout } : {},
       responseType: 'blob',
       withCredentials: true,
     });

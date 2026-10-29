@@ -3,11 +3,16 @@
 Every project the user can see, one row each, keyed by Project Code and laid
 out with the same headers as the import sheet — so the file can be edited in
 Excel and uploaded back through Import to update those exact projects.
+
+The district-wise layout holds the same rows split into one sheet per
+district; import reads every sheet, so it round-trips the same way.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import re
+from collections import Counter
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
@@ -16,9 +21,18 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from .models import assign_missing_project_codes
-from .parser import IMPORT_TEMPLATE_COLUMNS
+from .parser import (
+    ALL_PROJECTS_SHEET_NAMES,
+    IMPORT_TEMPLATE_COLUMNS,
+    NO_DISTRICT_SHEET_TITLE,
+)
 
 EXPORT_SHEET_TITLE = "All Projects"
+NOTES_SHEET_TITLE = "Notes"
+
+# Excel sheet names: at most 31 characters, none of []:*?/\
+_SHEET_TITLE_MAX = 31
+_SHEET_TITLE_BAD_CHARS = re.compile(r"[\[\]:*?/\\]")
 
 # Import-template key -> master grid row key, where they differ.
 _ROW_KEY = {"ward": "ward_no"}
@@ -146,6 +160,19 @@ EXPORT_NOTES = [
     ),
 ]
 
+DISTRICT_NOTES = [
+    (
+        "District sheets",
+        "One sheet per district, A to Z. Upload this file as it is — every sheet is read. "
+        "The District Name column decides a project's district, not the sheet it is on.",
+    ),
+    (
+        NO_DISTRICT_SHEET_TITLE,
+        f"The '{NO_DISTRICT_SHEET_TITLE}' sheet (if present) lists projects with no district "
+        "saved. Fill District Name there to set one.",
+    ),
+]
+
 _HEADER_FILL = PatternFill("solid", fgColor="1F4E79")
 _READ_ONLY_FILL = PatternFill("solid", fgColor="7F7F7F")
 _CODE_FILL = PatternFill("solid", fgColor="EDEDED")
@@ -236,10 +263,75 @@ def _use_raw_percents(row: dict, project) -> None:
             row[key] = ""
 
 
-def build_project_export_bytes(rows: list[dict]) -> bytes:
+def _district_title(spellings: Counter) -> str:
+    """Saran x179 + saran x61 -> 'Saran': a capitalised spelling first, then
+    the most used one."""
+    return max(
+        spellings.items(), key=lambda item: (item[0][:1].isupper(), item[1])
+    )[0]
+
+
+def district_groups(rows: list[dict]) -> list[tuple[str, list[dict]]]:
+    """Rows grouped by district, ignoring case, A to Z; projects with no
+    district last. Every row lands in exactly one group, in its original order."""
+    groups: dict[str, list[dict]] = {}
+    spellings: dict[str, Counter] = {}
+    for row in rows:
+        name = str(row.get("district") or "").strip()
+        key = name.casefold()
+        groups.setdefault(key, []).append(row)
+        spellings.setdefault(key, Counter())[name] += 1
+    ordered = [
+        (_district_title(spellings[key]), groups[key])
+        for key in sorted(key for key in groups if key)
+    ]
+    if "" in groups:
+        ordered.append((NO_DISTRICT_SHEET_TITLE, groups[""]))
+    return ordered
+
+
+def _sheet_title(name: str, used: set[str]) -> str:
+    """A valid, unique (Excel ignores case) sheet name. Kept equal to the
+    district name whenever possible: import uses it when District is blank."""
+    base = _SHEET_TITLE_BAD_CHARS.sub(" ", name).strip()[:_SHEET_TITLE_MAX].strip()
+    base = base or NO_DISTRICT_SHEET_TITLE
+    title, n = base, 2
+    while title.casefold() in used:
+        suffix = f" ({n})"
+        title = base[: _SHEET_TITLE_MAX - len(suffix)] + suffix
+        n += 1
+    used.add(title.casefold())
+    return title
+
+
+def build_project_export_bytes(rows: list[dict], by_district: bool = False) -> bytes:
     workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = EXPORT_SHEET_TITLE
+    if by_district:
+        workbook.remove(workbook.active)
+        # An "All Projects" sheet would make import skip every other sheet.
+        used = {NOTES_SHEET_TITLE.casefold(), *ALL_PROJECTS_SHEET_NAMES}
+        for name, group in district_groups(rows):
+            sheet = workbook.create_sheet(_sheet_title(name, used))
+            # Sl. No. restarts on each sheet; import never reads it.
+            _write_projects_sheet(
+                sheet, [{**row, "sl_no": i} for i, row in enumerate(group, 1)]
+            )
+    else:
+        sheet = workbook.active
+        sheet.title = EXPORT_SHEET_TITLE
+        _write_projects_sheet(sheet, rows)
+
+    _write_notes_sheet(
+        workbook, EXPORT_NOTES + DISTRICT_NOTES if by_district else EXPORT_NOTES
+    )
+    workbook.active = 0
+
+    buffer = BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _write_projects_sheet(sheet, rows: list[dict]) -> None:
     header_align = Alignment(wrap_text=True, horizontal="center", vertical="center")
 
     for col, (key, label) in enumerate(EXPORT_COLUMNS, 1):
@@ -269,7 +361,9 @@ def build_project_export_bytes(rows: list[dict]) -> bytes:
     sheet.freeze_panes = "B2"
     sheet.row_dimensions[1].height = 36
 
-    notes = workbook.create_sheet("Notes")
+
+def _write_notes_sheet(workbook, entries: list[tuple[str, str]]) -> None:
+    notes = workbook.create_sheet(NOTES_SHEET_TITLE)
     notes["A1"] = "Topic"
     notes["B1"] = "How to update with this file"
     for cell in (notes["A1"], notes["B1"]):
@@ -277,13 +371,9 @@ def build_project_export_bytes(rows: list[dict]) -> bytes:
         cell.fill = _HEADER_FILL
     notes.column_dimensions["A"].width = 18
     notes.column_dimensions["B"].width = 96
-    for index, (topic, detail) in enumerate(EXPORT_NOTES, 2):
+    for index, (topic, detail) in enumerate(entries, 2):
         notes.cell(index, 1, topic)
         notes.cell(index, 2, detail)
         notes.cell(index, 2).alignment = Alignment(wrap_text=True, vertical="center")
         notes.row_dimensions[index].height = 36
     notes.freeze_panes = "A2"
-
-    buffer = BytesIO()
-    workbook.save(buffer)
-    return buffer.getvalue()

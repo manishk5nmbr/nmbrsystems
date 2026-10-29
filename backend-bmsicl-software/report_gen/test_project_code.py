@@ -13,6 +13,7 @@ from report_gen.models import (
     AdministrativeApproval,
     ConsultantMaster,
     ConsultantType,
+    District,
     ImportIssue,
     IssueSeverity,
     PhysicalProgress,
@@ -20,7 +21,11 @@ from report_gen.models import (
     project_code_for,
 )
 from report_gen.parser import parse_district_wise
-from report_gen.project_export import build_project_export_bytes, export_rows
+from report_gen.project_export import (
+    build_project_export_bytes,
+    district_groups,
+    export_rows,
+)
 from report_gen.services import apply_import_batch, create_import_batch
 
 HEADERS = [
@@ -36,7 +41,7 @@ HEADERS = [
 ]
 
 
-class ProjectCodeRoundTripTests(TestCase):
+class _ExportImportTestCase(TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -68,9 +73,11 @@ class ProjectCodeRoundTripTests(TestCase):
             ws.append(row)
         self._import(wb, date(2026, 9, 5))
 
-    def _download(self):
+    def _download(self, by_district=False):
         path = Path(self.tmp.name) / "download.xlsx"
-        path.write_bytes(build_project_export_bytes(export_rows()))
+        path.write_bytes(
+            build_project_export_bytes(export_rows(), by_district=by_district)
+        )
         return load_workbook(path)
 
     def _column(self, ws, label):
@@ -79,6 +86,8 @@ class ProjectCodeRoundTripTests(TestCase):
                 return cell.column
         raise AssertionError(f"missing column {label}")
 
+
+class ProjectCodeRoundTripTests(_ExportImportTestCase):
     def test_import_assigns_project_code(self):
         self._seed(
             [
@@ -282,3 +291,113 @@ class ProjectCodeRoundTripTests(TestCase):
                 project_name="HWC Beta", project_code__isnull=False
             ).exists()
         )
+
+
+def _project(sl, district, name):
+    block = f"{district} Sadar" if district else "Sadar"
+    return [sl, district, block, f"Loc {name}", name, "PM-ABHIM", 1.5, 40, "In Progress"]
+
+
+class DistrictWiseExportTests(_ExportImportTestCase):
+    """District-wise download holds exactly the full-data rows, one sheet per
+    district, and imports back the same way."""
+
+    def setUp(self):
+        super().setUp()
+        # As in production, districts already exist before projects are imported.
+        for name in ("Patna", "Gaya Ji", "Saran"):
+            District.objects.get_or_create(name_en=name)
+
+    def _seed_three_districts(self):
+        self._seed(
+            [
+                _project(1, "Patna", "HWC Alpha"),
+                _project(2, "Gaya Ji", "HWC Beta"),
+                _project(3, "Patna", "HWC Gamma"),
+                _project(4, "Saran", "HWC Delta"),
+            ]
+        )
+
+    def _rows_by_code(self, ws):
+        code_col = self._column(ws, "Project Code")
+        sl_col = self._column(ws, "Sl. No.")
+        rows = {}
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            if not any(row):
+                continue
+            values = list(row)
+            values[sl_col - 1] = None  # Sl. No. restarts per sheet
+            rows[row[code_col - 1]] = values
+        return rows
+
+    def test_sheets_are_districts_a_to_z_then_notes(self):
+        self._seed_three_districts()
+        wb = self._download(by_district=True)
+        self.assertEqual(wb.sheetnames, ["Gaya Ji", "Patna", "Saran", "Notes"])
+
+    def test_same_rows_and_values_as_full_data(self):
+        self._seed_three_districts()
+        full = self._rows_by_code(self._download()["All Projects"])
+        district_wb = self._download(by_district=True)
+
+        seen = {}
+        for name in district_wb.sheetnames:
+            if name == "Notes":
+                continue
+            ws = district_wb[name]
+            sheet_rows = self._rows_by_code(ws)
+            for code in sheet_rows:
+                self.assertNotIn(code, seen, f"{code} on two sheets")
+            seen.update(sheet_rows)
+            district_col = self._column(ws, "District Name")
+            for values in sheet_rows.values():
+                self.assertEqual(values[district_col - 1], name)
+
+        self.assertEqual(len(full), 4)
+        self.assertEqual(seen, full)
+
+    def test_district_wise_round_trip_updates_same_projects(self):
+        self._seed_three_districts()
+        progress_before = PhysicalProgress.objects.count()
+        wb = self._download(by_district=True)
+        ws = wb["Patna"]
+        ws.cell(2, self._column(ws, "Name of Project"), "HWC Alpha (New Building)")
+
+        _batch, result = self._import(wb, date(2026, 10, 5))
+
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["skipped"], 0)
+        self.assertEqual(result["updated"], 4)
+        self.assertEqual(Project.objects.count(), 4)
+        self.assertEqual(PhysicalProgress.objects.count(), progress_before)
+        self.assertTrue(
+            Project.objects.filter(project_name="HWC Alpha (New Building)").exists()
+        )
+
+    def test_groups_ignore_case_and_keep_capitalised_name(self):
+        rows = [
+            {"district": "saran", "project_code": "A"},
+            {"district": "Patna", "project_code": "B"},
+            {"district": "Saran", "project_code": "C"},
+            {"district": "saran", "project_code": "D"},
+            {"district": "", "project_code": "E"},
+        ]
+        groups = district_groups(rows)
+        self.assertEqual(
+            [(name, [r["project_code"] for r in group]) for name, group in groups],
+            [("Patna", ["B"]), ("Saran", ["A", "C", "D"]), ("No District", ["E"])],
+        )
+
+    def test_no_district_sheet_name_is_not_read_as_district(self):
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "No District"
+        ws.append(HEADERS)
+        ws.append(_project(1, None, "HWC Alpha"))
+        path = Path(self.tmp.name) / "no-district.xlsx"
+        wb.save(path)
+
+        parsed = parse_district_wise(path)
+
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0].district_raw, "")

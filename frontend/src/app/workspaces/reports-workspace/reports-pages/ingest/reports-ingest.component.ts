@@ -1,5 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  HostListener,
+  OnDestroy,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -90,6 +98,7 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
   protected readonly uploading = signal(false);
   protected readonly templateBusy = signal(false);
   protected readonly exportBusy = signal(false);
+  protected readonly exportMenuOpen = signal(false);
   protected readonly clearing = signal(false);
   protected readonly projectCount = signal(0);
   protected readonly message = signal('');
@@ -333,16 +342,34 @@ export class ReportsIngestComponent implements OnInit, OnDestroy {
     });
   }
 
-  protected downloadFullData(): void {
+  @HostListener('document:click')
+  @HostListener('document:keydown.escape')
+  protected closeExportMenu(): void {
+    this.exportMenuOpen.set(false);
+  }
+
+  protected toggleExportMenu(event: Event): void {
+    event.stopPropagation();
+    if (this.exportBusy()) {
+      return;
+    }
+    this.exportMenuOpen.update((open) => !open);
+  }
+
+  protected downloadFullData(layout: 'total' | 'district'): void {
+    this.exportMenuOpen.set(false);
     if (this.exportBusy() || this.busy() || this.clearing()) {
       return;
     }
     this.exportBusy.set(true);
     this.error.set('');
-    this.api.downloadFullDataExport().subscribe({
+    this.api.downloadFullDataExport(layout).subscribe({
       next: (blob) => {
         this.exportBusy.set(false);
-        this.api.saveBlob(blob, excelFilename('Full data for update'));
+        this.api.saveBlob(
+          blob,
+          excelFilename(layout === 'district' ? 'Full data district-wise' : 'Full data for update'),
+        );
       },
       error: () => {
         this.exportBusy.set(false);

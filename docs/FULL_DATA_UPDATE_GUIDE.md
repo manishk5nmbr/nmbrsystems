@@ -21,7 +21,11 @@ The code is in **column A** of the downloaded file, shaded grey.
 ## Step by step
 
 1. Go to **Data Management → Import**.
-2. Click **Download full data**. You get one Excel file with every project you have access to, on a sheet called **All Projects**.
+2. Click **Download full data** and pick one:
+   - **Total Excel sheet**: every project you have access to, on one sheet called **All Projects**.
+   - **District-wise sheets**: the same projects and values, with one sheet per district (A to Z). Projects with no district are on a **No District** sheet. Sl. No. starts at 1 on each sheet.
+
+   Both files upload back the same way. In the district-wise file, the **District Name** column decides a project's district, not the sheet the row is on.
 3. Open it in Excel and change what you need: names, amounts, dates, status, % progress and so on.
 4. Save the file as `.xlsx`.
 5. On the same Import page, pick the **As-on date** and choose your saved file.

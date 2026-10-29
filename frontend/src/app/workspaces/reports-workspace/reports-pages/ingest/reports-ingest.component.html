@@ -55,18 +55,31 @@
         </div>
         <div class="form__field">
           <span class="form__label">Update existing data</span>
-          <app-btn
-            variant="secondary"
-            type="button"
-            [loading]="exportBusy()"
-            [disabled]="busy() || clearing() || exportBusy()"
-            (click)="downloadFullData()"
-          >
-            {{ exportBusy() ? 'Preparing file…' : 'Download full data' }}
-          </app-btn>
+          <div class="download-menu" [attr.aria-expanded]="exportMenuOpen()">
+            <app-btn
+              variant="secondary"
+              type="button"
+              [loading]="exportBusy()"
+              [disabled]="busy() || clearing() || exportBusy()"
+              (click)="toggleExportMenu($event)"
+            >
+              {{ exportBusy() ? 'Preparing file…' : 'Download full data ▾' }}
+            </app-btn>
+            @if (exportMenuOpen()) {
+              <div class="download-menu__dropdown" role="menu" (click)="$event.stopPropagation()">
+                <button type="button" role="menuitem" (click)="downloadFullData('total')">
+                  Total Excel sheet
+                </button>
+                <button type="button" role="menuitem" (click)="downloadFullData('district')">
+                  District-wise sheets
+                </button>
+              </div>
+            }
+          </div>
           <span class="form__hint">
-            Every project with its Project Code. Edit in Excel and import it back here — rows
-            update by Project Code, blank cells keep saved values. Download a fresh copy each time.
+            Every project with its Project Code — on one sheet, or one sheet per district. Edit in
+            Excel and import it back here — rows update by Project Code, blank cells keep saved
+            values. Download a fresh copy each time.
           </span>
         </div>
         <div class="form__field form__field--wide">

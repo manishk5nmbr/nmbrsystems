@@ -2124,12 +2124,16 @@ def ingest_template(request):
 @require_GET
 def ingest_export(request):
     """Download full data: every visible project with its Project Code, in the
-    import layout, so it can be edited and uploaded back to update them."""
+    import layout, so it can be edited and uploaded back to update them.
+    ?layout=district puts each district on its own sheet."""
     from .project_export import build_project_export_bytes, export_rows
 
-    filename = excel_filename("Full data for update")
+    by_district = request.GET.get("layout") == "district"
+    filename = excel_filename(
+        "Full data district-wise" if by_district else "Full data for update"
+    )
     response = HttpResponse(
-        build_project_export_bytes(export_rows(request)),
+        build_project_export_bytes(export_rows(request), by_district=by_district),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'

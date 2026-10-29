@@ -574,6 +574,45 @@
   transition: width 0.2s ease;
 }
 
+// Same look as the Abstract page's Download menu.
+.download-menu {
+  position: relative;
+  align-self: flex-start;
+}
+
+.download-menu__dropdown {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 30;
+  min-width: 12.5rem;
+  padding: 0.35rem;
+  background: #fff;
+  border: 1px solid var(--gpms-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--gpms-shadow-md, 0 8px 24px rgb(15 23 42 / 0.12));
+  display: flex;
+  flex-direction: column;
+
+  button {
+    display: block;
+    width: 100%;
+    padding: 0.5rem 0.7rem;
+    border: 0;
+    background: transparent;
+    color: var(--gpms-text);
+    text-align: left;
+    font: inherit;
+    font-size: 0.82rem;
+    border-radius: 0.5rem;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--gpms-bg);
+    }
+  }
+}
+
 @media (min-width: 640px) {
   .form__grid,
   .merge-grid {

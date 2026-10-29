@@ -113,6 +113,9 @@ ALL_PROJECTS_SHEET_NAMES = {
     "total projects",
     "total project",
 }
+# District-wise download: sheet for projects with no district. Its name must
+# never be read as a district name.
+NO_DISTRICT_SHEET_TITLE = "No District"
 
 
 def _to_decimal(text: str) -> Decimal | None:
@@ -1819,7 +1822,12 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                         ParsedMonthlyFundRequirement(fund_month, text, value)
                     )
                 district_raw = col_text(raw, indices.get("district"))
-                if not district_raw and sheet_name.strip().lower() not in ALL_PROJECTS_SHEET_NAMES:
+                folded_sheet = sheet_name.strip().lower()
+                if (
+                    not district_raw
+                    and folded_sheet not in ALL_PROJECTS_SHEET_NAMES
+                    and folded_sheet != NO_DISTRICT_SHEET_TITLE.lower()
+                ):
                     district_raw = sheet_name
                 parsed = ParsedRow(
                     source_sheet=sheet_name,
