@@ -1383,8 +1383,11 @@
           </p>
           <div class="wizard__actions">
             <app-btn variant="ghost" (click)="goToSettingsFromPreview()">Edit settings</app-btn>
+            <app-btn variant="secondary" (click)="downloadBlocks()" [loading]="busy()">
+              Export blocks only
+            </app-btn>
             <app-btn (click)="download()" [loading]="busy()" [disabled]="!!deck.too_many">
-              {{ busy() ? 'Preparing file…' : 'Download PowerPoint' }}
+              {{ busy() ? 'Preparing file…' : 'Download full PowerPoint' }}
             </app-btn>
             <button
               type="button"

@@ -1754,18 +1754,25 @@ export class ReportsPresentationsComponent {
     });
   }
 
-  protected download(): void {
+  /** Blocks-only export: one slide per block of the filtered projects (no full deck needed). */
+  protected downloadBlocks(): void {
+    this.download('blocks');
+  }
+
+  protected download(mode?: 'blocks'): void {
     const preview = this.preview();
-    if (!preview || preview.too_many) {
+    if (!preview || (!mode && preview.too_many)) {
       return;
     }
     this.busy.set(true);
-    this.api.presentationsExport(this.queryPayload()).subscribe({
+    this.error.set('');
+    const payload = mode ? { ...this.queryPayload(), export_mode: mode } : this.queryPayload();
+    this.api.presentationsExport(payload).subscribe({
       next: (blob) => {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `${preview.title || 'presentation'}.pptx`;
+        link.download = `${preview.title || 'presentation'}${mode ? ' - Blocks' : ''}.pptx`;
         link.click();
         URL.revokeObjectURL(url);
         this.busy.set(false);

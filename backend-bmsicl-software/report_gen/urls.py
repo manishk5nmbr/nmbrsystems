@@ -90,6 +90,11 @@ urlpatterns = [
         name="physical_progress_photo_delete",
     ),
     path(
+        "projects/<int:project_id>/lifecycle/physical-progress-work/export-blocks/",
+        views.physical_progress_work_export_blocks,
+        name="physical_progress_work_export_blocks",
+    ),
+    path(
         "projects/<int:project_id>/lifecycle/physical-progress-work/<int:row_id>/photos/",
         views.physical_progress_work_photos,
         name="physical_progress_work_photos",

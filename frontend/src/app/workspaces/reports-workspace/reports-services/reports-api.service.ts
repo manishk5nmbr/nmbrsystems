@@ -713,6 +713,8 @@ export interface PresentationQuery {
   title?: string;
   setup_filters?: SetupFilters;
   settings?: PresentationSettings;
+  /** 'blocks' = one slide per block of the filtered projects; omitted = full deck. */
+  export_mode?: 'blocks';
 }
 
 export interface PresentationPresetPayload {
@@ -1676,6 +1678,13 @@ export class ReportsApiService {
       `${this.apiUrl}/projects/${projectId}/lifecycle/physical-progress-work/${rowId}/photos/`,
       body,
       { withCredentials: true },
+    );
+  }
+
+  exportPhysicalProgressBlocks(projectId: number) {
+    return this.http.get(
+      `${this.apiUrl}/projects/${projectId}/lifecycle/physical-progress-work/export-blocks/`,
+      { responseType: 'blob', withCredentials: true },
     );
   }
 

@@ -10,10 +10,10 @@ from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
 from django.http import HttpResponse
-from PIL import Image
+from PIL import Image, ImageOps
 from pptx import Presentation
 from pptx.dml.color import RGBColor
-from pptx.enum.text import PP_ALIGN
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 
 from .abstract import BUCKET_KEYS, bucket_key
@@ -2123,6 +2123,378 @@ def presentation_pptx_bytes(preview, settings=None):
     payload = BytesIO()
     prs.save(payload)
     return payload.getvalue()
+
+
+# Work scopes shown on every block slide, in template order (missing ones show 0%).
+BLOCK_WORK_SCOPES = [
+    "Structure",
+    "Brick work",
+    "Plastering",
+    "Electrical work",
+    "Plumbing",
+    "Flooring",
+    "Fire fighting",
+    "HVAC",
+    "Painting",
+]
+BLOCK_SLIDE_PHOTOS = 2
+MAX_BLOCK_SLIDES = 200
+
+
+def _scope_key(name):
+    return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+
+
+def _fmt_percent(value):
+    if value is None:
+        return "0%"
+    text = format(Decimal(value).normalize(), "f")
+    return f"{text}%"
+
+
+def _load_block_groups(project_rows, as_on_date=None):
+    """Return [(project_name, block_name, {scope: latest record}, [image rows])] for the projects."""
+    from .models import PhysicalProgressDetails
+
+    names = {
+        row.get("id"): _cell(row, "project_name") for row in project_rows if row.get("id")
+    }
+    if not names:
+        return []
+    qs = (
+        PhysicalProgressDetails.objects.filter(project_id__in=list(names))
+        .select_related("work_type")
+        .prefetch_related("photos")
+        .order_by("-report_date", "-id")
+    )
+    if as_on_date:
+        qs = qs.filter(report_date__lte=as_on_date)
+    groups = {}
+    for record in qs:
+        block = (record.block_name or "").strip()
+        if not block:
+            continue
+        group = groups.setdefault(
+            (record.project_id, block), {"scopes": {}, "photos": []}
+        )
+        # Newest first: the first record seen for a work type is its latest status.
+        group["scopes"].setdefault(record.work_type.name, record)
+        group["photos"].extend(record.photos.all())
+    ordered = sorted(
+        groups.items(), key=lambda item: (names[item[0][0]].lower(), item[0][1].lower())
+    )
+    return [
+        (names[project_id], block, data["scopes"], data["photos"])
+        for (project_id, block), data in ordered
+    ]
+
+
+def _block_table_rows(scopes):
+    by_key = {_scope_key(name): (name, rec) for name, rec in scopes.items()}
+    rows = []
+    for scope in BLOCK_WORK_SCOPES:
+        _name, record = by_key.pop(_scope_key(scope), (scope, None))
+        rows.append((scope, record))
+    for name, record in by_key.values():  # work types outside the standard nine
+        rows.append((name, record))
+    return [
+        [
+            str(index),
+            name,
+            (record.progress_remarks or "").strip() if record else "",
+            _fmt_percent(record.progress_percent if record else None),
+        ]
+        for index, (name, record) in enumerate(rows, 1)
+    ]
+
+
+# Block slide design, measured from the reference slides (Hospital Block / IPD Ward).
+# Positions are inches on a 13.333 x 7.5 slide.
+BLOCK_FONT = "Arial"
+BLOCK_TITLE_COLOR = "#3465B2"
+BLOCK_TEXT_COLOR = "#1F1F1F"
+BLOCK_HEADER_FILL = "#4472C4"
+BLOCK_ROW_FILLS = ("#CFD5EA", "#E9EBF5")
+BLOCK_BORDER = "#FFFFFF"
+BLOCK_PHOTO_LEFT, BLOCK_PHOTO_WIDTH = 0.43, 5.04
+BLOCK_PHOTO_TOP, BLOCK_PHOTO_BOTTOM, BLOCK_PHOTO_GAP = 0.80, 6.45, 0.07
+BLOCK_TABLE_LEFT, BLOCK_TABLE_WIDTH = 5.58, 7.46
+BLOCK_TABLE_TOP, BLOCK_TABLE_BOTTOM = 0.80, 6.45
+BLOCK_COLUMN_SHARES = (0.07, 0.18, 0.53, 0.22)
+BLOCK_HEADER_HEIGHT, BLOCK_MIN_ROW_HEIGHT = 0.65, 0.42
+BLOCK_CELL_MARGIN_X, BLOCK_CELL_MARGIN_Y = 0.06, 0.03
+BLOCK_PERCENT_INDENT = 0.22
+# Photo boxes are ~5 inches wide, so 1600 px stays sharp while keeping the deck small.
+BLOCK_PHOTO_MAX_PX = 1600
+# Photos read per block while looking for a GPS-tagged second photo.
+BLOCK_PHOTO_SCAN = 4
+
+
+def _block_photo(photo):
+    """Return (image stream, has_gps) for an uploaded photo; None when unreadable.
+
+    The image is re-encoded upright (EXIF orientation applied) so phone photos are not rotated,
+    and scaled down to BLOCK_PHOTO_MAX_PX on its longer side.
+    """
+    try:
+        photo.image.open("rb")
+        payload = photo.image.read()
+        photo.image.close()
+        with Image.open(BytesIO(payload)) as image:
+            has_gps = bool(image.getexif().get_ifd(0x8825))
+            image = ImageOps.exif_transpose(image)
+            image.thumbnail((BLOCK_PHOTO_MAX_PX, BLOCK_PHOTO_MAX_PX))
+            keep_alpha = image.mode in ("RGBA", "LA", "P")
+            out = BytesIO()
+            if keep_alpha:
+                image.convert("RGBA").save(out, format="PNG")
+            else:
+                image.convert("RGB").save(out, format="JPEG", quality=92)
+    except Exception:
+        return None
+    out.seek(0)
+    return out, has_gps
+
+
+def _pick_block_photos(photos):
+    """Up to two photos: the newest first, then (preferably) a GPS-tagged one."""
+    loaded = []
+    for photo in photos:
+        item = _block_photo(photo)
+        if item is not None:
+            loaded.append(item)
+        # Stop once a GPS photo is in hand for the second slot; reading photos is slow.
+        if len(loaded) >= BLOCK_PHOTO_SCAN or (len(loaded) > 1 and loaded[-1][1]):
+            break
+    if not loaded:
+        return []
+    first = loaded[0]
+    rest = loaded[1:]
+    second = next((item for item in rest if item[1]), rest[0] if rest else None)
+    return [first[0]] + ([second[0]] if second else [])
+
+
+def _add_picture_cover(slide, stream, left, top, width, height):
+    """Fill the box with the picture, cropping equally from the sides that overflow (no stretch)."""
+    stream.seek(0)
+    with Image.open(stream) as image:
+        ratio = image.width / max(image.height, 1)
+    stream.seek(0)
+    picture = slide.shapes.add_picture(
+        stream, Inches(left), Inches(top), Inches(width), Inches(height)
+    )
+    box_ratio = width / height
+    if ratio > box_ratio:
+        crop = (1 - box_ratio / ratio) / 2
+        picture.crop_left = picture.crop_right = crop
+    elif ratio < box_ratio:
+        crop = (1 - ratio / box_ratio) / 2
+        picture.crop_top = picture.crop_bottom = crop
+    return picture
+
+
+def _set_cell_border(cell, color_hex, width_pt=0.75):
+    """Thin solid border on all four sides of a table cell."""
+    from lxml import etree
+    from pptx.oxml.ns import qn
+
+    tc_pr = cell._tc.get_or_add_tcPr()
+    tags = ("a:lnL", "a:lnR", "a:lnT", "a:lnB")
+    for tag in tags:
+        for old in tc_pr.findall(qn(tag)):
+            tc_pr.remove(old)
+    # Border lines must come before the fill element inside tcPr.
+    for index, tag in enumerate(tags):
+        line = etree.Element(qn(tag), w=str(int(width_pt * 12700)), cap="flat", cmpd="sng")
+        fill = etree.SubElement(line, qn("a:solidFill"))
+        etree.SubElement(fill, qn("a:srgbClr"), val=color_hex.lstrip("#"))
+        tc_pr.insert(index, line)
+
+
+def _write_block_cell(cell, text, *, size, bold=False, color, fill, align):
+    cell.margin_left = cell.margin_right = Inches(BLOCK_CELL_MARGIN_X)
+    cell.margin_top = cell.margin_bottom = Inches(BLOCK_CELL_MARGIN_Y)
+    cell.vertical_anchor = MSO_ANCHOR.TOP
+    cell.fill.solid()
+    cell.fill.fore_color.rgb = _hex_to_rgb(fill, fill)
+    frame = cell.text_frame
+    frame.word_wrap = True
+    paragraph = frame.paragraphs[0]
+    paragraph.alignment = align
+    run = _set_run(paragraph, text, size=size, bold=bold, color=_hex_to_rgb(color, color))
+    run.font.name = BLOCK_FONT
+    _set_cell_border(cell, BLOCK_BORDER)
+
+
+def _block_row_height(texts, widths, size):
+    lines = max(
+        _estimate_wrapped_lines(text, width - 2 * BLOCK_CELL_MARGIN_X, size)
+        for text, width in zip(texts, widths)
+    )
+    return max(
+        BLOCK_MIN_ROW_HEIGHT, lines * size * 1.2 / 72 + 2 * BLOCK_CELL_MARGIN_Y + 0.04
+    )
+
+
+BLOCK_MAX_FONT, BLOCK_MIN_FONT = 17, 8
+
+
+def _fit_block_rows(rows, widths):
+    """Pick the largest body size (17pt down to 8pt) whose table fits the slide.
+
+    If even 8pt overflows, the longest remarks are shortened with an ellipsis until it fits.
+    """
+    available = BLOCK_TABLE_BOTTOM - BLOCK_TABLE_TOP - BLOCK_HEADER_HEIGHT
+    rows = [list(row) for row in rows]
+
+    def height(size):
+        return sum(_block_row_height(row, widths, size) for row in rows)
+
+    for size in range(BLOCK_MAX_FONT, BLOCK_MIN_FONT - 1, -1):
+        if height(size) <= available:
+            return size, rows
+    while height(BLOCK_MIN_FONT) > available:
+        longest = max(rows, key=lambda row: len(row[2]))
+        if len(longest[2]) <= 20:
+            break
+        longest[2] = longest[2][: int(len(longest[2]) * 0.85)].rstrip() + "…"
+    return BLOCK_MIN_FONT, rows
+
+
+def _add_block_table(slide, rows):
+    headers = ["Sl. No.", "Work Scope", "Status", "Percentage Completion"]
+    widths = [BLOCK_TABLE_WIDTH * share for share in BLOCK_COLUMN_SHARES]
+    size, rows = _fit_block_rows(rows, widths)
+    heights = [_block_row_height(row, widths, size) for row in rows]
+    spare = BLOCK_TABLE_BOTTOM - BLOCK_TABLE_TOP - BLOCK_HEADER_HEIGHT - sum(heights)
+    if spare > 0:  # rows share the spare height so the table ends level with the photos
+        heights = [height + spare / len(heights) for height in heights]
+    shape = slide.shapes.add_table(
+        len(rows) + 1,
+        4,
+        Inches(BLOCK_TABLE_LEFT),
+        Inches(BLOCK_TABLE_TOP),
+        Inches(BLOCK_TABLE_WIDTH),
+        Inches(BLOCK_HEADER_HEIGHT + sum(heights)),
+    )
+    table = shape.table
+    # Fills and borders are set per cell, so switch off the built-in banded style.
+    table.first_row = False
+    table.horz_banding = False
+    for col, width in enumerate(widths):
+        table.columns[col].width = Inches(width)
+    table.rows[0].height = Inches(BLOCK_HEADER_HEIGHT)
+    for index, height in enumerate(heights, 1):
+        table.rows[index].height = Inches(height)
+    for col, header in enumerate(headers):
+        _write_block_cell(
+            table.cell(0, col),
+            header,
+            size=min(size, 16),
+            bold=True,
+            color="#FFFFFF",
+            fill=BLOCK_HEADER_FILL,
+            align=PP_ALIGN.CENTER,
+        )
+    aligns = (PP_ALIGN.LEFT, PP_ALIGN.CENTER, PP_ALIGN.LEFT, PP_ALIGN.LEFT)
+    for r_index, row in enumerate(rows, 1):
+        fill = BLOCK_ROW_FILLS[(r_index - 1) % 2]
+        for col, value in enumerate(row):
+            _write_block_cell(
+                table.cell(r_index, col),
+                value,
+                size=size,
+                color=BLOCK_TEXT_COLOR,
+                fill=fill,
+                align=aligns[col],
+            )
+            if col == 3:
+                table.cell(r_index, col).margin_left = Inches(BLOCK_PERCENT_INDENT)
+
+
+def _add_block_photos(slide, streams):
+    top, bottom = BLOCK_PHOTO_TOP, BLOCK_PHOTO_BOTTOM
+    if len(streams) == 1:
+        _add_picture_cover(
+            slide, streams[0], BLOCK_PHOTO_LEFT, top, BLOCK_PHOTO_WIDTH, bottom - top
+        )
+    elif len(streams) == 2:
+        # Reference split: the lower (site / GPS) photo is slightly taller than the upper one.
+        usable = bottom - top - BLOCK_PHOTO_GAP
+        upper = usable * 0.46
+        _add_picture_cover(
+            slide, streams[0], BLOCK_PHOTO_LEFT, top, BLOCK_PHOTO_WIDTH, upper
+        )
+        _add_picture_cover(
+            slide,
+            streams[1],
+            BLOCK_PHOTO_LEFT,
+            top + upper + BLOCK_PHOTO_GAP,
+            BLOCK_PHOTO_WIDTH,
+            usable - upper,
+        )
+
+
+def blocks_pptx_bytes(project_rows, as_on_date=None, settings=None):
+    """One slide per block (from Physical progress of work), matching the block review template.
+
+    ``settings`` is accepted for call-site symmetry with the full deck; the block slide uses
+    the fixed reference design.
+    """
+    groups = _load_block_groups(project_rows, as_on_date)
+    if not groups:
+        raise ValueError(
+            "No block progress data found. Please save at least one physical progress "
+            "record with a block/building name before exporting."
+        )
+    if len(groups) > MAX_BLOCK_SLIDES:
+        raise ValueError(
+            f"{len(groups)} blocks match but the limit is {MAX_BLOCK_SLIDES}. Narrow the filters."
+        )
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    blank = prs.slide_layouts[6]
+    multi_project = len({group[0] for group in groups}) > 1
+
+    for project_name, block, scopes, photos in groups:
+        slide = prs.slides.add_slide(blank)
+        title = f"{block} — {project_name}" if multi_project and project_name else block
+        box, _size = _write_fitted_textbox(
+            slide,
+            0.45,
+            0.1,
+            12.44,
+            0.62,
+            title,
+            max_size=30,
+            min_size=14,
+            bold=True,
+            color=_hex_to_rgb(BLOCK_TITLE_COLOR, BLOCK_TITLE_COLOR),
+            align=PP_ALIGN.CENTER,
+        )
+        box.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+        for run in box.text_frame.paragraphs[0].runs:
+            run.font.name = BLOCK_FONT
+        _add_block_photos(slide, _pick_block_photos(photos))
+        _add_block_table(slide, _block_table_rows(scopes))
+
+    payload = BytesIO()
+    prs.save(payload)
+    return payload.getvalue()
+
+
+def blocks_pptx_response(project_rows, as_on_date=None, settings=None, title=""):
+    payload = blocks_pptx_bytes(project_rows, as_on_date, settings)
+    response = HttpResponse(
+        payload,
+        content_type=(
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        ),
+    )
+    name = presentation_filename(f"{title or 'Presentation'} - Blocks", as_on_date)
+    response["Content-Disposition"] = f'attachment; filename="{name}"'
+    return response
 
 
 def presentation_filename(title, as_on_date=None):

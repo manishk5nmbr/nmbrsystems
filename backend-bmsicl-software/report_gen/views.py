@@ -32,7 +32,9 @@ from .interactive import (build_interactive_preview, build_interactive_setup,
                           interactive_export_response, interactive_meta,
                           preset_config_from_payload, serialize_preset)
 from .master_grid import STAGE_COLUMNS
-from .presentations import (build_presentation_photos, build_presentation_preview,
+from .presentations import (blocks_pptx_response,
+                            _filtered_rows as presentation_filtered_rows,
+                            build_presentation_photos, build_presentation_preview,
                             build_presentation_setup, presentation_meta,
                             presentation_pptx_response,
                             preset_config_from_payload as presentation_preset_config,
@@ -3020,6 +3022,22 @@ def presentations_preview(request):
 @csrf_exempt
 @require_POST
 def presentations_export(request):
+    body = parse_request_body(request) or {}
+    if body.get("export_mode") == "blocks":
+        try:
+            as_on = _parse_date(body.get("as_on_date"))
+            rows, _filters = presentation_filtered_rows(
+                as_on, body.get("setup_filters"), request
+            )
+            settings = body.get("settings") or {}
+            return blocks_pptx_response(
+                rows,
+                as_on,
+                settings=settings,
+                title=body.get("title") or settings.get("title") or "",
+            )
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
     try:
         payload, as_on, preview, settings = _presentation_payload(request)
     except ValueError as exc:
@@ -4848,6 +4866,24 @@ def _physical_progress_work_row(request, project_id, row_id):
     if not row:
         return None, None, JsonResponse({"error": "Record not found"}, status=404)
     return project, row, None
+
+
+@login_required
+def physical_progress_work_export_blocks(request, project_id):
+    """Download a PPT with one slide per block of this project's physical progress."""
+    if request.method != "GET":
+        return method_not_allowed()
+    project, error = _lifecycle_project(request, project_id)
+    if error:
+        return error
+    as_on = _parse_date(request.GET.get("as_on_date"))
+    rows = [{"id": project.id, "project_name": project.project_name or ""}]
+    try:
+        return blocks_pptx_response(
+            rows, as_on, title=project.project_name or "Project"
+        )
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
 
 
 @login_required

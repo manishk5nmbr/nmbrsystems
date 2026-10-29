@@ -126,6 +126,7 @@ export class ProjectStagesComponent implements OnInit {
   protected readonly saving = signal(false);
   protected readonly error = signal('');
   protected readonly saved = signal('');
+  protected readonly exportingBlocks = signal(false);
   protected readonly allocationRows = signal<ProjectConsultantAllocation[]>([]);
   protected readonly allocationCanDecide = signal(false);
   protected readonly allocationLoading = signal(false);
@@ -713,6 +714,40 @@ export class ProjectStagesComponent implements OnInit {
     this.files.update((current) => ({ ...current, [key]: null }));
     this.cleared.update((current) => ({ ...current, [key]: true }));
     this.draft.update((current) => clearLifecycleReuse(current, key));
+  }
+
+  /** One slide per block of this project, built from the saved physical progress records. */
+  protected exportBlocksPpt(): void {
+    const project = this.project();
+    if (!project || this.exportingBlocks()) {
+      return;
+    }
+    this.exportingBlocks.set(true);
+    this.error.set('');
+    this.api.exportPhysicalProgressBlocks(project.id).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${project.project_name || 'Project'} - Blocks.pptx`;
+        link.click();
+        URL.revokeObjectURL(url);
+        this.exportingBlocks.set(false);
+      },
+      error: async (err) => {
+        let message = 'Could not export blocks PPT.';
+        try {
+          const text = await err?.error?.text?.();
+          if (text) {
+            message = JSON.parse(text).error || message;
+          }
+        } catch {
+          /* keep default */
+        }
+        this.error.set(message);
+        this.exportingBlocks.set(false);
+      },
+    });
   }
 
   protected save(): void {

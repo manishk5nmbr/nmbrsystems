@@ -521,6 +521,11 @@
                 </button>
               }
               <span class="panel__spacer"></span>
+              @if (module.key === 'physical-progress-work') {
+                <app-btn variant="secondary" (click)="exportBlocksPpt()" [loading]="exportingBlocks()">
+                  Export blocks PPT
+                </app-btn>
+              }
               <app-btn (click)="save()" [loading]="saving()" [disabled]="saving() || formLocked()">
                 {{ saving() ? 'Saving…' : editing() ? 'Save changes' : 'Save record' }}
               </app-btn>
