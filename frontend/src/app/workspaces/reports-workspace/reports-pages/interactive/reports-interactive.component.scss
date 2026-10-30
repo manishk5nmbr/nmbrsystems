@@ -301,6 +301,11 @@
     display: flex;
     align-items: center;
     gap: 0.75rem;
+
+    // All / None sitting inside a collapsible header, kept off the right border.
+    &--inset {
+      padding-right: 0.8rem;
+    }
   }
 }
 

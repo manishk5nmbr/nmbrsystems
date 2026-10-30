@@ -306,6 +306,8 @@ export interface ProjectListParams {
 export interface ReportColumn {
   key: string;
   label: string;
+  /** Column-picker section id; sent with presentation glance columns. */
+  group?: string;
 }
 
 export interface ReportSheet {

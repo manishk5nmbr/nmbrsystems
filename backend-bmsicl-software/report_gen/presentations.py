@@ -236,6 +236,34 @@ GLANCE_COLUMNS = [
     ("previous_financial_pct", "Previous Financial %"),
     *[(col.key, col.label) for col in STAGE_COLUMNS],
 ]
+# Column-picker section of each glance column (same ids as the Interactive report);
+# stage columns carry their own category, anything unlisted falls under "details".
+GLANCE_GROUPS = {
+    "aa_amount": "approvals",
+    "revised_aa_amount": "approvals",
+    "revised_amount": "approvals",
+    "agency": "tender",
+    "nit_publish_date": "tender",
+    "tec_completed": "tender",
+    "financial_complete": "tender",
+    "loa_issued": "tender",
+    "loa_issued_note": "tender",
+    "agreement_amount": "tender",
+    "work_order_date": "tender",
+    "duration_tentative": "tender",
+    "completion_date": "tender",
+    "start_date": "progress",
+    "expected_completion": "progress",
+    "actual_completion_date": "progress",
+    "physical_pct": "progress",
+    "financial_pct": "progress",
+    "previous_physical_pct": "progress",
+    "previous_financial_pct": "progress",
+    "expenditure": "bills",
+    "bill_submitted_date": "bills",
+    "land_issue_details": "issues",
+    **{col.key: col.category for col in STAGE_COLUMNS},
+}
 DEFAULT_GLANCE_KEYS = [
     "sl_no",
     "district",
@@ -1014,7 +1042,10 @@ def presentation_meta(request=None):
             "min_logo_height_in": MIN_LOGO_HEIGHT_IN,
             "max_logo_height_in": MAX_LOGO_HEIGHT_IN,
         },
-        "glance_columns": [{"key": key, "label": label} for key, label in GLANCE_COLUMNS],
+        "glance_columns": [
+            {"key": key, "label": label, "group": GLANCE_GROUPS.get(key, "details")}
+            for key, label in GLANCE_COLUMNS
+        ],
         "kpi_fields": [
             {"key": key, "label": label, "kind": kind} for key, label, kind in KPI_FIELDS
         ],

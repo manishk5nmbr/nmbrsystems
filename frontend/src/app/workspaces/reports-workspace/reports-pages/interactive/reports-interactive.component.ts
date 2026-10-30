@@ -221,6 +221,8 @@ export class ReportsInteractiveComponent {
   // Expanded filter sections: Text search starts open, the rest folded.
   // Folding only hides a section, its filter values stay applied.
   protected openGroups: Record<string, boolean> = { search: true };
+  // Expanded column sections on the Columns step: Project details starts open.
+  protected openColumnGroups: Record<string, boolean> = { details: true };
   protected textSearch = '';
   protected saveTitle = '';
   protected saveDesc = '';
@@ -530,6 +532,11 @@ export class ReportsInteractiveComponent {
       const rest = current.filter((key) => !keys.includes(key));
       return this.orderedKeys(on ? [...rest, ...keys] : rest);
     });
+  }
+
+  protected toggleColumnGroup(groupId: string): void {
+    const open = this.openColumnGroups;
+    this.openColumnGroups = { ...open, [groupId]: !open[groupId] };
   }
 
   protected selectAllColumns(on: boolean): void {

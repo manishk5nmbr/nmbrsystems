@@ -65,7 +65,17 @@ const FILTER_GROUPS = [
   { id: 'dates', label: 'Dates' },
   { id: 'other', label: 'Status & other' },
 ] as const;
-const VALUELESS_OPS = new Set(['blank', 'not_blank']);
+// Default table column sections, same ids as the Interactive report's Columns step.
+const COLUMN_GROUPS = [
+  { id: 'details', label: 'Project details' },
+  { id: 'planning', label: 'Planning' },
+  { id: 'approvals', label: 'Approvals & revisions' },
+  { id: 'tender', label: 'Tender & agreement' },
+  { id: 'progress', label: 'Progress' },
+  { id: 'bills', label: 'Bills & payments' },
+  { id: 'issues', label: 'Project issues' },
+] as const;
+const VALUELESS_OPS =new Set(['blank', 'not_blank']);
 const TWO_VALUE_OPS = new Set(['between', 'not_between']);
 /** Keep in sync with report_gen/interactive.py::MAX_CONDITIONS. */
 const MAX_CONDITIONS = 5;
@@ -140,6 +150,8 @@ export class ReportsPresentationsComponent {
   // Expanded filter sections: Text search starts open, the rest folded.
   // Folding only hides a section, its filter values stay applied.
   protected openGroups: Record<string, boolean> = { search: true };
+  // Expanded default-column sections: Project details starts open.
+  protected openColumnGroups: Record<string, boolean> = { details: true };
   protected textSearch = '';
   protected textSelected: Record<string, string[]> = {};
   protected numberRules: Record<string, RuleGroup<SetupRangeRule>> = {};
@@ -230,6 +242,13 @@ export class ReportsPresentationsComponent {
       ...group,
       facets: facets.filter((facet) => facet.group === group.id),
     })).filter((group) => group.facets.length);
+  });
+  protected readonly glanceGroups = computed(() => {
+    const columns = this.glanceColumns();
+    return COLUMN_GROUPS.map((group) => ({
+      ...group,
+      columns: columns.filter((col) => (col.group || 'details') === group.id),
+    })).filter((group) => group.columns.length);
   });
   protected readonly setupSummary = computed(() => {
     const setup = this.setup();
@@ -1404,6 +1423,11 @@ export class ReportsPresentationsComponent {
 
   protected toggleGroup(group: { id: string; facets: SetupFacet[] }): void {
     this.openGroups = { ...this.openGroups, [group.id]: !this.isGroupOpen(group) };
+  }
+
+  protected toggleColumnGroup(groupId: string): void {
+    const open = this.openColumnGroups;
+    this.openColumnGroups = { ...open, [groupId]: !open[groupId] };
   }
 
   private groupHasActiveFilter(facets: SetupFacet[]): boolean {
