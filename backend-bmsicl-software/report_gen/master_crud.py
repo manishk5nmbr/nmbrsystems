@@ -16,6 +16,7 @@ from authentication.access import (
     can_edit,
 )
 from core_app.view_helpers import parse_request_body
+from .project_audit_service import project_audits_store
 
 from .models import (
     ActivitySource,
@@ -84,7 +85,6 @@ SCHEMA_FILE_MODELS = (
     ProjectBill,
     ProjectBillPayment,
 )
-
 
 def _parse_status(value: str) -> str:
     from .views import FieldEditError, _status_codes_matching_label
@@ -158,7 +158,8 @@ def _apply_identity(project: Project, body: dict) -> None:
     if "status" in body:
         project.status = _parse_status(str(body.get("status") or ""))
         project.save(update_fields=["status", "updated_date"])
-    project.refresh_from_db()
+    project.refresh_from_db()    
+    # Resolve the district first
     if not (project.project_name or "").strip():
         raise FieldEditError("Name of Project is required")
     if not project.district_id:
@@ -212,9 +213,7 @@ def delete_project_files(project_id=None) -> None:
 
 def _payload(project: Project, request):
     from .master_grid import serialize_master_row
-
     return serialize_master_row(project.pk, request=request)
-
 
 @login_required
 @csrf_exempt
@@ -226,7 +225,6 @@ def project_master_create(request):
         allocate_next_design_consultant,
     )
     from .views import FieldEditError
-
     if not can_add(request.user):
         return JsonResponse({"error": "Add access required"}, status=403)
     body = parse_request_body(request) or {}
@@ -244,6 +242,7 @@ def project_master_create(request):
                 source_file="project-master",
                 source_sheet="Project Master",
             )
+            project_audits_store(request,project,body,"create")
             _apply_identity(project, body)
             project.refresh_from_db()
             if not can_access_district(request.user, project.district_id):
@@ -268,8 +267,7 @@ def project_master_create(request):
         return JsonResponse({"error": exc.message}, status=exc.status)
     except ConsultantAllocationError as exc:
         return JsonResponse({"error": str(exc)}, status=409)
-    return JsonResponse({"project": _payload(project, request)}, status=201)
-
+    return JsonResponse({"project": _payload(project, request)}, status=201)    
 
 @login_required
 @csrf_exempt
@@ -291,11 +289,14 @@ def project_master_update(request, project_id):
     old_name = project.project_name
     try:
         with transaction.atomic():
+            project_audits_store(request,project,body,"update")
             _apply_identity(project, body)
+            
             project.refresh_from_db()
             if not can_access_district(request.user, project.district_id):
                 raise FieldEditError("This district is outside your access", 403)
             _apply_letter_date(project, body)
+            
             record_activity(
                 actor=request.user,
                 source=ActivitySource.CELL,
@@ -313,7 +314,6 @@ def project_master_update(request, project_id):
     except FieldEditError as exc:
         return JsonResponse({"error": exc.message}, status=exc.status)
     return JsonResponse({"project": _payload(project, request)})
-
 
 @login_required
 @csrf_exempt

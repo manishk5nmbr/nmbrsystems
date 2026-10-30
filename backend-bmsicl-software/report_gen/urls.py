@@ -126,7 +126,8 @@ urlpatterns = [
     ),
     path("activity/", views.activity_list, name="activity_list"),
     path("activity/<int:event_id>/undo/", views.activity_undo, name="activity_undo"),
-    path("audits/", views.record_audit_list, name="record_audit_list"),
+    path("audits/", views.record_audit_list, name="record_audit_lists"),
+    path("project-audits/", views.projects_audit_lists, name="projects_audit_lists"),
     path(
         "audits/<int:audit_id>/restore/",
         views.record_audit_restore,

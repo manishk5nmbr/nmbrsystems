@@ -55,6 +55,7 @@ from .models import (DEFAULT_AGENCY_TYPES, DEFAULT_CONSULTANT_TYPES,
                      PhysicalProgressPhoto, PhysicalWorkType,
                      PresentationPreset, Project, ProjectStatus, ReportRun,
                      Scheme, Subdivision, UnitMaster)
+
 from .official_geo import (official_geo_payload, suggest_block,
                            suggest_constituency)
 from .parser import (build_import_template_bytes, inspect_workbook_mapping,
@@ -69,7 +70,6 @@ from .services import (APPLY_REQUEST_BUDGET_SECONDS, OFFICIAL_DISTRICT_KEYS,
                        parse_agency_status, remap_import_batch,
                        retain_geo_names, seed_reference_data)
 from .software_settings import upload_error
-
 
 def _extract_source(code, spec):
     if code == "R4":
@@ -1779,10 +1779,12 @@ def apply_project_field(project: Project, field: str, value: str) -> tuple[str, 
                         break
     else:
         raise FieldEditError("Field cannot be edited")
+    
     try:
         project.save()
     except IntegrityError:
         raise FieldEditError("Project Letter No. is already used", 409)
+
     return old_display, _field_display(project, field)
 
 
@@ -4303,40 +4305,70 @@ def tender_agency_picker(request):
 
 @login_required
 @require_GET
-def record_audit_list(request):
+def projects_audit_lists(request):
     from authentication.access import is_state_level
     from django.core.paginator import Paginator, EmptyPage
-    from .audit import RecordAudit, serialize_audit
+    from .project_audit import ProjectAudit, serialize_project_audit
+    
+    terms = []
 
     if not is_state_level(request.user):
-        return JsonResponse({"error": "Admin access required"}, status=403)
+        return JsonResponse(
+            {"error": "Admin access required"},
+            status=403
+        )
 
-    qs = RecordAudit.objects.select_related("actor", "restored_by")
+    qs = ProjectAudit.objects.select_related("updated_by")
 
-    table = (request.GET.get("table") or "").strip()
-    if table:
-        qs = qs.filter(table_name=table)
+    # Columns filter
+    columns = (request.GET.get("columns") or "").strip()
+    if columns:
+        terms = [term.strip() for term in columns.split(",") if term.strip()]
 
-    record_id = parse_int(request.GET.get("record_id"))
-    if record_id:
-        qs = qs.filter(record_id=record_id)
+    query = Q()
+    for term in terms:
+        query |= Q(columns__icontains=term)
 
+    qs = qs.filter(query)
+
+    # Filters
     action = (request.GET.get("action") or "").strip()
     if action:
         qs = qs.filter(action=action)
+ 
+    # -------------------------
+    # Sorting
+    # -------------------------
+    allowed_sort_fields = {
+        "action": "action",
+        "updated_on": "updated_on",
+    }
 
+    sort_by = request.GET.get("sort_by", "updated_on").strip()
+    sort_order = request.GET.get("sort_order", "desc").strip().lower()
+    sort_field = allowed_sort_fields.get(sort_by, "updated_on")
+    if sort_order == "asc":
+        qs = qs.order_by(sort_field, "id")
+    else:
+        qs = qs.order_by(f"-{sort_field}", "-id")
+
+    # -------------------------
     # Pagination
-    page = parse_int(request.GET.get("page")) or 1
-    limit = parse_int(request.GET.get("limit")) or 50
-    limit = min(max(limit, 1), 200)
-
-    # Optional: newest records first
-    qs = qs.order_by("-id")
-
-    paginator = Paginator(qs, limit)
+    # ------------------------- 
+    try:
+        page = max(int(request.GET.get("page", 1)), 1)
+    except ValueError:
+        page = 1
 
     try:
-        page_obj = paginator.page(page)
+        limit = parse_int(request.GET.get("limit")) or 50
+        limit = min(max(limit, 1), 200)        
+    except ValueError:
+        limit = 50
+
+    paginator = Paginator(qs, limit)
+    try:
+        page_obj = paginator.get_page(page)
     except EmptyPage:
         return JsonResponse({
             "items": [],
@@ -4345,21 +4377,46 @@ def record_audit_list(request):
             "limit": limit,
             "total_pages": paginator.num_pages,
         })
-
+    
     items = [
-        serialize_audit(row)
-        for row in page_obj.object_list
-    ]
+            serialize_project_audit(row)
+            for row in page_obj.object_list
+        ]
+    
+    result = JsonResponse({
+            "items": items,
+            "count": paginator.count,
+            "page": page_obj.number,
+            "limit": limit,
+            "total_pages": paginator.num_pages,
+            "has_next": page_obj.has_next(),
+            "has_previous": page_obj.has_previous(),
+        })
+    return result
 
-    return JsonResponse({
-        "items": items,
-        "count": paginator.count,
-        "page": page_obj.number,
-        "limit": limit,
-        "total_pages": paginator.num_pages,
-        "has_next": page_obj.has_next(),
-        "has_previous": page_obj.has_previous(),
-    })
+@login_required
+@require_GET
+def record_audit_list(request):
+    from authentication.access import is_state_level
+
+    from .audit import RecordAudit, serialize_audit
+
+    if not is_state_level(request.user):
+        return JsonResponse({"error": "Admin access required"}, status=403)
+    qs = RecordAudit.objects.select_related("actor", "restored_by")
+    table = (request.GET.get("table") or "").strip()
+    if table:
+        qs = qs.filter(table_name=table)
+    record_id = parse_int(request.GET.get("record_id"))
+    if record_id:
+        qs = qs.filter(record_id=record_id)
+    action = (request.GET.get("action") or "").strip()
+    if action:
+        qs = qs.filter(action=action)
+    limit = parse_int(request.GET.get("limit")) or 50
+    limit = min(max(limit, 1), 200)
+    items = [serialize_audit(row) for row in qs[:limit]]
+    return JsonResponse({"items": items, "count": qs.count()})
 
 @login_required
 @csrf_exempt

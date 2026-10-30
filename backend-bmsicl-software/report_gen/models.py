@@ -5,6 +5,8 @@ from utility.file_storage import agency_order_upload, import_upload, run_upload
 from utility.models import BaseModel
 
 from .audit import RecordAudit, RecordAuditAction
+from .project_audit import ProjectAudit
+
 from .schema_models import (
     AdministrativeApproval,
     AdministrativeRevision,

@@ -68,12 +68,5 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
       { label: 'Access control', route: '/reports/configuration/access', icon: 'team', module: 'access' },
     ],
   },
-  {
-    label: 'Activity log',
-    route: '/reports/activity-log',
-    icon: 'audit',
-    group: 'Audit',
-    module: 'audit',
-  },
   { label: 'Workspaces', route: '/', icon: 'play', group: 'Other systems' },
 ];

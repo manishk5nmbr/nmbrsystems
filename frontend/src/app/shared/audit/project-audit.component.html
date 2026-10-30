@@ -1,0 +1,175 @@
+<section class="audit-page">
+  <header class="page-header">
+     <div class="header-left">
+      <button class="back-btn" (click)="goBack()">
+        &#8592; Back
+      </button>
+      <div class="audit-approval">
+        <h1>Audit Approval</h1>
+        <p>Review changes made to records.</p>
+      </div>  
+    </div>
+    <span class="result-count">Records : {{ count() }} </span>
+  </header>
+
+  <form class="filters" (ngSubmit)="applyFilters()">
+    <label>
+      <span>Columns</span>
+      <input
+        type="text"
+        name="columns"
+        [(ngModel)]="filters.columns"
+        placeholder="e.g. Project name, Description etc."
+      />
+    </label>
+
+    <label>
+      <span>Action</span>
+      <input
+        type="text"
+        name="action"
+        [(ngModel)]="filters.action"
+        placeholder="e.g. update"
+      />
+    </label>
+
+    <label>
+      <span>Sort by</span>
+      <select name="sortby" [(ngModel)]="filters.sort_by">
+        <option [ngValue]="'id'">ID</option>
+        <option [ngValue]="'action'">ACTION</option>
+        <option [ngValue]="'columns'">COLUMNS</option>
+        <option [ngValue]="'updated_on'">UPDATED_ON</option>
+        <option [ngValue]="'updated_by'">UPDATED_BY</option>
+      </select>
+    </label>
+
+    <label>
+      <span>Sort Order</span>
+      <select name="sortOrder" [(ngModel)]="filters.sort_order">
+        <option [ngValue]="'asc'">asc</option>
+        <option [ngValue]="'desc'">desc</option>
+      </select>
+    </label>
+
+    <label>
+      <span>Page Number</span>
+      <input
+        type="number"
+        name="page"
+        [(ngModel)]="filters.page"
+        placeholder="e.g. 1,2,3,.."
+      />
+    </label>
+    
+    <label>
+      <span>Limit</span>
+      <select name="limit" [(ngModel)]="filters.limit">
+        <option [ngValue]="50">50</option>
+        <option [ngValue]="100">100</option>
+        <option [ngValue]="200">200</option>
+      </select>
+    </label>
+    <span class="filter-actions">
+      <button type="submit">
+        {{ loading() ? 'Loading…' : 'Apply filters' }}
+      </button>
+      <button type="button" class="secondary" (click)="clearFilters()">
+        Clear
+      </button>
+    </span>
+  </form>
+
+  @if(errorMessage()){
+    <p class="error">{{ errorMessage() }}</p>
+  }
+
+  @if(loading()) {
+    <div class="loading">
+      <app-spinner />
+      Loading audit records…
+    </div>
+  }
+
+  @if(!loading() && items().length > 0) {
+    <div class="table-container">
+      <table class="audit-table">
+        <thead>
+          <tr>
+            @for (column of columns(); track column) {
+            <th (click)="sort(column)" class="sortable">
+              {{ columnMap[column] }}
+
+              @if (sortBy === column) {
+                <svg
+                  viewBox="0 0 12 12"
+                  width="12"
+                  height="12"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  @if (sortOrder === 'asc') {
+                    <path d="M6 2 L11 9 H1 Z" />
+                  } @else {
+                    <path d="M1 3 H11 L6 10 Z" />
+                  }
+                </svg>
+              }
+            </th>
+          }
+          </tr>
+        </thead>
+        <tbody>
+          @for(item of items(); track item.id) {
+          <tr>
+            @for(column of columns(); track column) {
+              @if (column === 'columns') {
+                <td class="wrap-cell">{{ item.columns }}</td>
+              }
+              @else if (column === 'new_columns_val') {
+                <td class="wrap-cell">{{ item.new_columns_val }}</td>
+              }
+              @else if (column === 'old_columns_val') {
+                <td class="wrap-cell">{{ item.old_columns_val }}</td>
+              }
+              @else {
+                <td>{{ formatValue(getColumnValue(item, column)) }}</td>
+              }
+            }
+          </tr>
+        }
+        </tbody>
+      </table>
+    </div>
+
+    <!-- pagination -->
+    <div class="pagination-footer">
+      <div class="pagination">
+        <button
+          type="button"
+          [disabled]="currentPage() === 1 || loading()"
+          (click)="previousPage()">
+          Previous
+        </button>
+
+        <span>
+          Page {{ currentPage() }} of {{ totalPages }}
+        </span>
+
+        <button
+          type="button"
+          [disabled]="currentPage() === totalPages || loading()"
+          (click)="nextPage()">
+          Next
+        </button>
+      </div>
+      <span class="page-size"><strong> {{ pageSize }} Per Page</strong></span>
+    </div>
+  }
+
+  @if(!loading() && !errorMessage() && items().length === 0) {
+    <p class="empty-state">
+      No audit records found.
+    </p>
+  }
+</section>

@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 import { adminGuard, reportsModuleGuard, suGuard } from '../gpms-workspace/gpms-services/auth.guard';
-import { RecordAuditComponent } from './reports-pages/audit/record-audit.component';
+import { ProjectAuditComponent } from '../../shared/audit/project-audit.component';
 
 export const REPORTS_ROUTES: Routes = [
   {
@@ -200,7 +200,7 @@ export const REPORTS_ROUTES: Routes = [
   },
   {
     path: 'activity-log',
-    component: RecordAuditComponent,
+    component: ProjectAuditComponent,
     canActivate: [adminGuard],
   },
   { path: 'generate', redirectTo: 'generate/R1', pathMatch: 'full' },

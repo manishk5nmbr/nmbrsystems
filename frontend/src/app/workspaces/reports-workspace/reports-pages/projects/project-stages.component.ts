@@ -1,6 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { concatMap, forkJoin, from, map, of, switchMap, toArray } from 'rxjs';
 import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
 import { Btn } from '../../../../shared/components/btn/btn';
@@ -61,6 +62,7 @@ import {
 } from './project-lifecycle.component';
 import { ProjectMetadataFields } from './project-metadata-fields.component';
 import { MASTER_MODULE_KEY, draftFromProject, payloadFromDraft } from './project-master-identity';
+import { ProjectAuditComponent } from '../../../../shared/audit/project-audit.component';
 
 interface FieldHit {
   moduleKey: string;
@@ -96,6 +98,8 @@ const MASTER_FIELD_LABELS: [string, string][] = [
   imports: [
     FormsModule,
     RouterLink,
+    CommonModule,
+    RouterLinkActive,
     Btn,
     Spinner,
     ProjectMetadataFields,
@@ -153,6 +157,8 @@ export class ProjectStagesComponent implements OnInit {
     new Set(GROUPS.map((group) => group.key)),
   );
   protected readonly fieldQuery = signal('');
+  auditApprovalExpanded = false;
+
   protected readonly fieldHits = computed<FieldHit[]>(() => {
     const query = this.fieldQuery().trim().toLowerCase();
     if (query.length < 2) {
