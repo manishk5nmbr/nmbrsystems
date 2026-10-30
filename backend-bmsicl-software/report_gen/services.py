@@ -656,10 +656,9 @@ def _code_row_updates(
         scheme = cache.get_or_create_scheme(row.fund_raw)
         if scheme:
             updates["scheme"] = scheme
-    if row.status_text:
-        status = infer_status(row.status_text)
-        if status:
-            updates["status"] = status
+    status = _import_status(row)
+    if status:
+        updates["status"] = status
     incoming = _clean_sanction(row.sanction_raw)
     if incoming:
         owner = cache.by_sanction.get(_alias_key(incoming))
@@ -899,6 +898,25 @@ def infer_status(text: str) -> str:
     return ""
 
 
+def parse_status_text(text: str) -> str:
+    """Status column value -> ProjectStatus code, matched exactly against the
+    project form's labels (or codes), ignoring case and extra spaces. Returns ""
+    for unknown text — never a guess."""
+    from .views import _status_codes_matching_label
+
+    codes = _status_codes_matching_label(" ".join((text or "").split()))
+    return codes[0] if len(codes) == 1 else ""
+
+
+def _import_status(row: ParsedRow) -> str | None:
+    """Status for an import row. A filled Status column wins over the status
+    inferred from Current Status; unknown Status text returns None so the
+    saved status is kept (the preview flags it as UNKNOWN_STATUS)."""
+    if row.project_status_raw:
+        return parse_status_text(row.project_status_raw) or None
+    return infer_status(row.status_text)
+
+
 def create_import_batch(
     *,
     path: Path,
@@ -1098,6 +1116,19 @@ def _collect_import_issues(
                     )
                 )
 
+        if row.project_status_raw and not parse_status_text(row.project_status_raw):
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="Status",
+                    raw_value=row.project_status_raw,
+                    issue_type="UNKNOWN_STATUS",
+                    severity=IssueSeverity.WARN,
+                )
+            )
+
         for issue in row.issues:
             issues.append(
                 ImportIssue(
@@ -1184,6 +1215,7 @@ def _parsed_row_to_dict(row: ParsedRow) -> dict:
         "duration_months_raw": row.duration_months_raw,
         "project_group_raw": row.project_group_raw,
         "description_raw": row.description_raw,
+        "project_status_raw": row.project_status_raw,
         "revised_aa_date_raw": row.revised_aa_date_raw,
         "revised_aa_comments": row.revised_aa_comments,
         "aa_amount_comments": row.aa_amount_comments,
@@ -1269,6 +1301,7 @@ def _parsed_row_from_dict(data: dict) -> ParsedRow:
         duration_months_raw=data.get("duration_months_raw") or "",
         project_group_raw=data.get("project_group_raw") or "",
         description_raw=data.get("description_raw") or "",
+        project_status_raw=data.get("project_status_raw") or "",
         revised_aa_date_raw=data.get("revised_aa_date_raw") or "",
         revised_aa_comments=data.get("revised_aa_comments") or "",
         aa_amount_comments=data.get("aa_amount_comments") or "",
@@ -2077,7 +2110,6 @@ def _apply_rows(
             "project_name": row.project_name[:500],
             "major_project_class": major
             or (facility.major_project_class if facility else ""),
-            "status": infer_status(row.status_text),
             "source_file": batch.source_filename[:255],
             "source_sheet": row.source_sheet[:80],
             "source_row": row.source_row,
@@ -2086,6 +2118,9 @@ def _apply_rows(
             defaults["project_group_name"] = row.project_group_raw[:255]
         if row.description_raw:
             defaults["description"] = row.description_raw
+        status = _import_status(row)
+        if status is not None:
+            defaults["status"] = status
         prepared.append((row, natural_key, seq, defaults, district))
 
     cache.ensure_projects_loaded()
@@ -2126,6 +2161,8 @@ def _apply_rows(
             if incoming and cache.by_sanction.get(_alias_key(incoming)):
                 incoming = None
             defaults["project_letter_num"] = incoming
+            # Unknown Status text has no saved status to keep on a new project.
+            defaults.setdefault("status", infer_status(row.status_text))
             project = Project(
                 natural_key=natural_key,
                 natural_key_collision_seq=seq,

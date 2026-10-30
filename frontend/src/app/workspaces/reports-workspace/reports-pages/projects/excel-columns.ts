@@ -283,6 +283,14 @@ export const MASTER_EXCEL_COLUMNS: ExcelColumn[] = [
     group: 'progress',
   },
   {
+    key: 'status_label',
+    label: 'Status',
+    editable: false,
+    align: 'center',
+    filter: true,
+    group: 'progress',
+  },
+  {
     key: 'current_status',
     label: 'Current Status',
     editable: false,

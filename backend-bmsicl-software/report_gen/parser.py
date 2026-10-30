@@ -467,6 +467,7 @@ IMPORT_TEMPLATE_COLUMNS = [
     ("previous_financial_pct", "Previous Financial \n (%)"),
     ("difference_physical_pct", "Difference in Physical (%)"),
     ("difference_financial_pct", "Difference in Financial (%)"),
+    ("status_label", "Status"),
     ("current_status", "Current Status"),
     ("remarks", "Remarks"),
     ("expected_completion", "Expected date of Completion"),
@@ -516,6 +517,7 @@ IMPORT_TEMPLATE_SAMPLE = {
     "previous_financial_pct": 4,
     "difference_physical_pct": 2,
     "difference_financial_pct": 1,
+    "status_label": "In progress",
     "current_status": "In Progress",
     "remarks": "Example remarks — replace with a real project before import.",
     "expected_completion": dt.date(2027, 3, 31),
@@ -565,6 +567,13 @@ IMPORT_TEMPLATE_NOTES = [
         "Finance rows",
         "Bill fields write a project bill. Expenditure / fund-required fields feed financial "
         "projection amounts (month defaults to the import as-on month when blank).",
+    ),
+    (
+        "Status",
+        "Use a value from the project form's Status list: Not started, In tender, "
+        "Tender finalised, LOA issued, In progress, Completed, Handed over, To be dropped, "
+        "Dropped, On hold, Land Issue. Leave blank to work it out from Current Status. "
+        "Any other text is flagged on the Import screen and the saved status is kept.",
     ),
     (
         "LoA file",
@@ -1089,6 +1098,15 @@ IMPORT_FIELD_SPECS: tuple[ImportFieldSpec, ...] = (
             "difference",
         ),
     ),
+        ImportFieldSpec(
+        "status_label",
+        "Status",
+        "project",
+        # Exact headers only: "Physical Status with %age." etc. must stay
+        # with their own fields, never land here.
+        aliases=("status", "project status"),
+    ),
+
     ImportFieldSpec(
         "current_status",
         "Current Status",
@@ -1690,6 +1708,8 @@ class ParsedRow:
     duration_months_raw: str = ""
     project_group_raw: str = ""
     description_raw: str = ""
+    # The "Status" column (project form status); "" when the sheet has none.
+    project_status_raw: str = ""
     revised_aa_date_raw: str = ""
     revised_aa_comments: str = ""
     aa_amount_comments: str = ""
@@ -1891,6 +1911,7 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                         :255
                     ],
                     description_raw=col_text(raw, indices.get("description")),
+                    project_status_raw=col_text(raw, indices.get("status_label")),
                     revised_aa_date_raw=_clean_date_at(
                         raw, indices.get("aa_amount_revision_date")
                     ),
