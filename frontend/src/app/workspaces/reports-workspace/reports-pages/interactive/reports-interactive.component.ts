@@ -530,7 +530,7 @@ export class ReportsInteractiveComponent {
         ?.columns.map((col) => col.key) ?? [];
     this.selectedKeys.update((current) => {
       const rest = current.filter((key) => !keys.includes(key));
-      return this.orderedKeys(on ? [...rest, ...keys] : rest);
+      return this.withSheetByColumn(on ? [...rest, ...keys] : rest);
     });
   }
 
@@ -540,7 +540,15 @@ export class ReportsInteractiveComponent {
   }
 
   protected selectAllColumns(on: boolean): void {
-    this.selectedKeys.set(on ? this.dataColumns().map((col) => col.key) : []);
+    const keys = on ? this.dataColumns().map((col) => col.key) : [];
+    this.selectedKeys.set(this.withSheetByColumn(keys));
+  }
+
+  /** The sheet-by column is always on the sheet; its checkbox is locked on the Columns step. */
+  private withSheetByColumn(keys: string[]): string[] {
+    const key = this.sheetBy();
+    const known = this.dataColumns().some((col) => col.key === key);
+    return this.orderedKeys(known ? [...keys, key] : keys);
   }
 
   protected chooseSheetBy(key: string): void {
@@ -1592,8 +1600,9 @@ export class ReportsInteractiveComponent {
     this.deletingPresetId = null;
     this.resetFilterState();
     this.setup.set(null);
-    this.chooseSheetBy(this.defaultSheetBy);
     this.selectedKeys.set([...this.defaultColumns]);
+    // After the default columns are in place, so the sheet-by column is always ticked.
+    this.chooseSheetBy(this.defaultSheetBy);
     this.step.set(1);
     this.homeTab.set('new');
     this.error.set('');
@@ -1603,7 +1612,6 @@ export class ReportsInteractiveComponent {
   private applyPreset(item: InteractivePreset): void {
     this.deletingPresetId = null;
     this.error.set('');
-    this.chooseSheetBy(item.sheet_by);
     const known = new Set(this.dataColumns().map((col) => col.key));
     const columns = (item.columns || []).filter((key) => known.has(key));
     // Keep the saved report's column sequence — do not re-rank by the global catalog.
@@ -1613,6 +1621,8 @@ export class ReportsInteractiveComponent {
     const preferred = this.columnOrder.visibleKeys(layoutCode);
     const ordered = (preferred.length ? preferred : columns).filter((key) => known.has(key));
     this.selectedKeys.set(ordered.length ? ordered : [...this.defaultColumns]);
+    // After the saved columns are in place, so the sheet-by column is always ticked.
+    this.chooseSheetBy(item.sheet_by);
   }
 
   protected usePreset(item: InteractivePreset): void {
