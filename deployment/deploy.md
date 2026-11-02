@@ -1,6 +1,67 @@
 # Deployment
 
-### 
+## One-command deploy from your local machine (recommended)
+
+`deploy.sh` (repo root) builds the frontend **on your laptop**, ships the compiled
+bundle to the server, then deploys backend + frontend. The server no longer compiles
+Angular — it only builds a slim nginx image around the pre-built `dist`.
+
+```bash
+# from the repo root on your LOCAL machine
+bash deploy.sh                 # full: build FE locally -> ship -> deploy BE + FE
+bash deploy.sh --skip-backend  # frontend only
+bash deploy.sh --skip-frontend # backend only
+bash deploy.sh --skip-build    # reuse the dist you already built
+```
+
+What it does:
+
+1. Builds `frontend/` locally with `npm ci && npm run build` → `frontend/dist/bmsicl-frontend/browser`.
+   Use Node 24 locally (`frontend/.nvmrc`) to match the old Docker build.
+2. `git pull` on the server (updates backend source + the deploy scripts).
+3. Ships the compiled `dist` to the server with `rsync` (falls back to `scp`).
+4. Server builds + reboots the API container (`ba`) via `backend-bmsicl-software/build-backend.sh`.
+5. Server builds the frontend image from `frontend/Dockerfile.prebuilt` (just copies the
+   uploaded `dist` into nginx — no node, no npm) and reboots the `fd` container.
+6. Smoke-tests `HEALTH_URL`.
+
+Config via env vars (defaults in the script): `SSH_HOST`, `SSH_KEY`, `SSH_BRANCH`,
+`REMOTE_REPO`, `HEALTH_URL`. Example:
+
+```bash
+SSH_BRANCH=main bash deploy.sh
+```
+
+> Note: `frontend/Dockerfile.prebuilt` must be committed and pushed so the server's
+> `git pull` picks it up. `frontend/.dockerignore` excludes `dist`, and the server's
+> legacy Docker builder ignores per-Dockerfile ignore files, so the image is built from
+> a tar of exactly `Dockerfile.prebuilt`, `nginx.conf` and the dist:
+> `tar -c Dockerfile.prebuilt nginx.conf dist/bmsicl-frontend/browser | sudo docker build -f Dockerfile.prebuilt -t fd -`
+
+The nginx proxy, TLS, domain, and `ba`/`fd` containers are unchanged from the manual
+flow below — `deploy.sh` just automates it with the frontend built locally.
+
+## Resource limits (2 vCPU / 4 GB server)
+
+`backend-bmsicl-software/scripts/prod-reboot_ba.sh` is the single definition of how
+`ba` runs (env, limits). `build-bmsicl.sh` and `deploy.sh` both go through it.
+
+| Setting | Default | Env override |
+|---|---|---|
+| `ba` memory cap (no swap) | 2g | `BA_MEMORY` |
+| `ba` CPU cap | 1.8 | `BA_CPUS` |
+| gunicorn workers × threads | 2 × 4 | `GUNICORN_WORKERS`, `GUNICORN_THREADS` |
+| gunicorn worker recycle | every 500 (+0-100) requests | `GUNICORN_MAX_REQUESTS` |
+| celery child processes | 1 (recycled after 100 tasks or 300 MB) | `CELERY_CONCURRENCY` |
+| `fd` memory cap | 128m | — |
+
+Both containers use `--restart=unless-stopped`, so they come back after a server
+reboot or an OOM kill. The API image builds at low CPU/IO priority, and dangling
+images are pruned after each deploy. New Relic only wraps gunicorn when
+`NEW_RELIC_LICENSE_KEY` or `NEW_RELIC_CONFIG_FILE` is set.
+
+## Manual flow (on the server)
+
 > ssh -i ~/.ssh/biharservers.pem -t biharservers@52.140.112.148
 > cd bmsicl-software
 > sh local-cleaner.sh

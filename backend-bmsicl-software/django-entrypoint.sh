@@ -9,7 +9,12 @@ echo "Starting Celery Worker"
 # else this warning will show up RuntimeWarning:You're running the worker with superuser privileges:this is absolutely not recommended
 # celery --app=BMSICL worker --loglevel=info --uid=nobody --gid=nogroup &
 #celery --app=BMSICL worker --loglevel=info &
-celery --app=BMSICL worker --beat --scheduler django --loglevel=info &
+# Sized for a 2 vCPU / 4 GB box. Tasks are light I/O (slack, email, gsheets), so one
+# child process is enough. Children are recycled to stop memory from growing.
+celery --app=BMSICL worker --beat --scheduler django --loglevel=info \
+  --concurrency="${CELERY_CONCURRENCY:-1}" \
+  --max-tasks-per-child="${CELERY_MAX_TASKS_PER_CHILD:-100}" \
+  --max-memory-per-child="${CELERY_MAX_MEMORY_KB:-300000}" &
 
 echo "Collecting Static Files"
 python3 manage.py collectstatic --noinput
@@ -27,13 +32,23 @@ python3 manage.py createadmin
 echo "Starting server"
 #exec newrelic-admin run-program gunicorn BMSICL.wsgi:application --bind 0.0.0.0:3001 --workers 9 --worker-class=gthread --log-level=info --timeout 90
 
-exec newrelic-admin run-program gunicorn BMSICL.wsgi:application \
+# Sized for a 2 vCPU / 4 GB box: one worker per vCPU (each worker loads the full app,
+# ~150-250 MB, more during Excel/report work), threads for concurrent I/O.
+# Workers are recycled more often so memory from large Excel parses is returned.
+# New Relic only wraps gunicorn when a license key is configured.
+NEWRELIC=""
+if [ -n "${NEW_RELIC_LICENSE_KEY:-}" ] || [ -n "${NEW_RELIC_CONFIG_FILE:-}" ]; then
+  NEWRELIC="newrelic-admin run-program"
+fi
+
+exec $NEWRELIC gunicorn BMSICL.wsgi:application \
   --bind 0.0.0.0:3001 \
-  --workers $((2 * $(nproc) + 1)) \
+  --workers "${GUNICORN_WORKERS:-2}" \
   --worker-class=gthread \
-  --threads 4 \
-  --max-requests 1200 \
-  --max-requests-jitter 200 \
+  --threads "${GUNICORN_THREADS:-4}" \
+  --worker-tmp-dir /dev/shm \
+  --max-requests "${GUNICORN_MAX_REQUESTS:-500}" \
+  --max-requests-jitter 100 \
   --timeout 600 \
   --keep-alive 5 \
   --log-level=info \

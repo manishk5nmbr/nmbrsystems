@@ -9,7 +9,9 @@ sudo docker stop fd || true
 sudo docker rm -f fd || true
 
 sudo docker run -d --network=host \
-  --log-opt max-size=1000m \
+  --restart=unless-stopped \
+  --memory=128m --memory-swap=128m \
+  --log-opt max-size=50m --log-opt max-file=3 \
   --name fd fd
 
 echo "Frontend container started. Logs: sudo docker logs -f fd"
