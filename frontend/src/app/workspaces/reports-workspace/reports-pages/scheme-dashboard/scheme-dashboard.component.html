@@ -1,0 +1,215 @@
+<section class="sd-hero">
+  <div>
+    <h1 class="sd-hero__title">Scheme Wise Project Summary</h1>
+    <p class="sd-hero__sub">Status and progress of projects under the selected scheme, from the Projects register.</p>
+  </div>
+  <div class="sd-filters">
+    <label class="sd-filters__field" for="sd-district">
+      District
+      <select id="sd-district" (change)="onDistrict($any($event.target).value)">
+        <option value="" [selected]="districtId() == null">All</option>
+        @for (district of data()?.districts ?? []; track district.id) {
+          <option [value]="district.id" [selected]="district.id === districtId()">{{ district.name }}</option>
+        }
+      </select>
+    </label>
+    <label class="sd-filters__field" for="sd-scheme">
+      Scheme / Fund
+      <select id="sd-scheme" (change)="onScheme($any($event.target).value)">
+        <option value="" [selected]="schemeId() == null">All</option>
+        @for (scheme of data()?.schemes ?? []; track scheme.id) {
+          <option [value]="scheme.id" [selected]="scheme.id === schemeId()">
+            {{ scheme.label }} ({{ fmt(scheme.count ?? 0) }})
+          </option>
+        }
+      </select>
+    </label>
+    <button
+      type="button"
+      class="sd-filters__clear"
+      [disabled]="districtId() == null && schemeId() == null"
+      (click)="clearFilters()"
+    >
+      Clear filters
+    </button>
+  </div>
+</section>
+
+@if (error()) {
+  <p class="rg-error">{{ error() }}</p>
+}
+
+@if (!loading() && data() && !data()!.total && !data()!.schemes.length) {
+  <p class="sd-empty gpms-card">No projects in the register yet. Import Project metadata first.</p>
+} @else {
+  <section class="sd-bar gpms-card">
+    <div>
+      <strong>Selected scheme</strong>
+      <span class="sd-chip">{{ schemeLabel() }}</span>
+    </div>
+    <div class="sd-total">
+      Total projects ({{ schemeLabel() }})
+      <b>
+        @if (loading()) {
+          <app-spinner size="sm" />
+        } @else {
+          {{ fmt(total()) }}
+        }
+      </b>
+    </div>
+  </section>
+
+  <section class="sd-cards" [class.sd-loading]="loading()">
+    @for (card of cards(); track card.key) {
+      <article class="sd-card gpms-card sd-tone--{{ card.key }}">
+        <b class="sd-card__value">{{ fmt(card.count) }}</b>
+        <span class="sd-card__label">{{ card.label }}</span>
+        <small class="sd-card__pct">{{ card.pct }}</small>
+      </article>
+    }
+  </section>
+
+  <section class="sd-row sd-row--a" [class.sd-loading]="loading()">
+    <article class="sd-panel gpms-card">
+      <h2 class="sd-panel__title">Current Status Distribution ({{ schemeLabel() }})</h2>
+      <p class="sd-panel__sub">Share of projects by current status</p>
+      <div class="sd-donut">
+        <svg viewBox="0 0 200 200" role="img" aria-label="Status share donut chart">
+          <circle cx="100" cy="100" [attr.r]="donutR" class="sd-donut__track" />
+          @for (seg of donut(); track seg.key) {
+            <circle
+              cx="100"
+              cy="100"
+              [attr.r]="donutR"
+              class="sd-donut__seg sd-tone--{{ seg.key }}"
+              [attr.stroke-dasharray]="seg.dash"
+              [attr.stroke-dashoffset]="seg.offset"
+              transform="rotate(-90 100 100)"
+            />
+          }
+          <text x="100" y="98" text-anchor="middle" class="sd-donut__total">{{ fmt(total()) }}</text>
+          <text x="100" y="118" text-anchor="middle" class="sd-donut__caption">Projects</text>
+        </svg>
+        <table class="sd-legend">
+          <tbody>
+            @for (card of cards(); track card.key) {
+              <tr>
+                <td><span class="sd-dot sd-tone--{{ card.key }}"></span>{{ card.label }}</td>
+                <td>{{ fmt(card.count) }}</td>
+                <td>{{ card.pct }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <article class="sd-panel gpms-card">
+      <h2 class="sd-panel__title">Status Trend ({{ schemeLabel() }})</h2>
+      <p class="sd-panel__sub">Project count by status, month by month</p>
+      <div class="sd-trend-legend">
+        @for (card of cards(); track card.key) {
+          <span><span class="sd-dot sd-tone--{{ card.key }}"></span>{{ card.label }}</span>
+        }
+      </div>
+      <svg
+        class="sd-chart"
+        [attr.viewBox]="'0 0 640 260'"
+        role="img"
+        aria-label="Status count by month line chart"
+      >
+        @for (tick of trend().ticks; track tick.y) {
+          <line [attr.x1]="trendBox.left" [attr.x2]="trendBox.right" [attr.y1]="tick.y" [attr.y2]="tick.y" class="sd-grid" />
+          <text [attr.x]="trendBox.left - 8" [attr.y]="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
+        }
+        @for (m of trend().months; track m.label) {
+          <text [attr.x]="m.x" y="248" text-anchor="middle">{{ m.label }}</text>
+        }
+        @for (s of trend().series; track s.key) {
+          @if (!trend().single) {
+            <polyline class="sd-line sd-tone--{{ s.key }}" [attr.points]="s.points" />
+          }
+          @if (s.last) {
+            <circle class="sd-point sd-tone--{{ s.key }}" [attr.cx]="s.last.x" [attr.cy]="s.last.y" r="4" />
+          }
+        }
+      </svg>
+      @if (trend().single) {
+        <p class="sd-note">
+          The trend starts this month. One point is saved each month, so the lines appear from next month.
+        </p>
+      }
+    </article>
+  </section>
+
+  <section class="sd-row sd-row--b" [class.sd-loading]="loading()">
+    <article class="sd-panel gpms-card">
+      <h2 class="sd-panel__title">Average Progress ({{ schemeLabel() }})</h2>
+      <p class="sd-panel__sub">Average of each project's latest physical and financial %</p>
+      <div class="sd-gauges">
+        @for (g of gauges(); track g.label) {
+          <div class="sd-gauge">
+            <svg viewBox="0 0 120 120" role="img" [attr.aria-label]="g.label">
+              <circle cx="60" cy="60" [attr.r]="gaugeR" class="sd-gauge__track" />
+              @if (g.value != null) {
+                <circle
+                  cx="60"
+                  cy="60"
+                  [attr.r]="gaugeR"
+                  class="sd-gauge__arc sd-tone--{{ g.tone }}"
+                  [attr.stroke-dasharray]="g.dash"
+                  transform="rotate(-90 60 60)"
+                />
+              }
+              <text x="60" y="68" text-anchor="middle" class="sd-gauge__value">
+                {{ g.value == null ? '–' : g.value + '%' }}
+              </text>
+            </svg>
+            <div class="sd-gauge__label">{{ g.label }}</div>
+            <small class="sd-gauge__basis">{{ g.basis }}</small>
+          </div>
+        }
+      </div>
+    </article>
+
+    <article class="sd-panel gpms-card">
+      <h2 class="sd-panel__title">Physical Progress Distribution ({{ schemeLabel() }})</h2>
+      <p class="sd-panel__sub">Number of projects by latest physical progress</p>
+      <svg class="sd-chart" viewBox="0 0 520 240" role="img" aria-label="Physical progress distribution bar chart">
+        @for (tick of histogram().ticks; track tick.y) {
+          <line [attr.x1]="histBox.left" [attr.x2]="histBox.right" [attr.y1]="tick.y" [attr.y2]="tick.y" class="sd-grid" />
+          <text [attr.x]="histBox.left - 8" [attr.y]="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
+        }
+        @for (bar of histogram().bars; track bar.key) {
+          <rect
+            class="sd-bar-rect"
+            [class.sd-bar-rect--full]="bar.full"
+            [attr.x]="bar.x"
+            [attr.y]="bar.y"
+            [attr.width]="histBox.bar"
+            [attr.height]="bar.height"
+            rx="3"
+          />
+          <text class="sd-chart__val" [attr.x]="bar.mid" [attr.y]="bar.y - 6" text-anchor="middle">{{ fmt(bar.count) }}</text>
+          <text [attr.x]="bar.mid" y="224" text-anchor="middle">{{ bar.label }}</text>
+        }
+      </svg>
+      @if (notReported()) {
+        <p class="sd-note">{{ fmt(notReported()) }} projects have no physical progress report yet and are not counted here.</p>
+      }
+    </article>
+
+    <article class="sd-panel gpms-card">
+      <h2 class="sd-panel__title">Key Insights ({{ schemeLabel() }})</h2>
+      @if (insights().length) {
+        <ul class="sd-insights">
+          @for (item of insights(); track item.text) {
+            <li><span class="sd-dot sd-tone--{{ item.key }}"></span><span>{{ item.text }}</span></li>
+          }
+        </ul>
+      } @else if (!loading()) {
+        <p class="sd-panel__sub">No projects match these filters.</p>
+      }
+    </article>
+  </section>
+}

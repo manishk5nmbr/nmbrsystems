@@ -229,6 +229,44 @@
   text-align: left;
 }
 
+.gpms-sidebar__nest-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+
+  .gpms-sidebar__nest-link {
+    flex: 1;
+    min-width: 0;
+    padding-right: 2.2rem;
+  }
+}
+
+.gpms-sidebar__nest-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0.15rem;
+  width: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--gpms-sidebar-text-muted);
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--gpms-sidebar-hover);
+    color: var(--gpms-sidebar-text);
+  }
+
+  .gpms-sidebar__nest-chevron {
+    margin-left: 0;
+  }
+}
+
 .gpms-sidebar__nest-chevron {
   margin-left: auto;
   width: 0.35rem;

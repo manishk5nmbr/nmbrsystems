@@ -33,7 +33,8 @@ export class LayoutService {
         .map((child) => allowed(child))
         .filter((child): child is NavItem => !!child);
       if (item.children?.length && !children.length) {
-        return null;
+        // A linkable parent is a page of its own, so it stays as a plain link.
+        return item.linkable ? { ...item, children: undefined } : null;
       }
       return children.length ? { ...item, children } : item;
     };

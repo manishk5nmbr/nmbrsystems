@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import allocation_api, master_crud, master_grid, views
+from . import allocation_api, master_crud, master_grid, scheme_dashboard, views
 
 app_name = "report_gen"
 
@@ -9,6 +9,11 @@ urlpatterns = [
     path("stored-file/<path:token>/", views.stored_file, name="stored_file_legacy"),
     path("definitions/", views.definitions, name="definitions"),
     path("stats/", views.stats, name="stats"),
+    path(
+        "scheme-dashboard/",
+        scheme_dashboard.scheme_dashboard,
+        name="scheme_dashboard",
+    ),
     path("seed/", views.seed, name="seed"),
     path("names/official-geo/", views.official_geo, name="official_geo"),
     path(

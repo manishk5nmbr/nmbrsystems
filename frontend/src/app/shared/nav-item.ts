@@ -5,4 +5,6 @@ export interface NavItem {
   group?: string;
   module?: string;
   children?: NavItem[];
+  /** A parent with children whose own label also opens `route` (the chevron toggles the children). */
+  linkable?: boolean;
 }

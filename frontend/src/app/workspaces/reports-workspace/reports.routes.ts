@@ -10,6 +10,15 @@ export const REPORTS_ROUTES: Routes = [
     canActivate: [reportsModuleGuard],
     data: { module: 'dashboard' },
   },
+  {
+    path: 'scheme-dashboard',
+    loadComponent: () =>
+      import('./reports-pages/scheme-dashboard/scheme-dashboard.component').then(
+        (m) => m.SchemeDashboardComponent,
+      ),
+    canActivate: [reportsModuleGuard],
+    data: { module: 'dashboard' },
+  },
   { path: 'ingest', redirectTo: '/reports/ingest/import', pathMatch: 'full' },
   { path: 'ingest/fields', redirectTo: '/reports/ingest/fields/districts', pathMatch: 'full' },
   {

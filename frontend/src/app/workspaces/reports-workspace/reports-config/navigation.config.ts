@@ -7,7 +7,22 @@ export const REPORTS_DATA_TABS = [
 ] as const;
 
 export const REPORTS_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', route: '/reports', icon: 'dashboard', group: 'Register', module: 'dashboard' },
+  {
+    label: 'Dashboard',
+    route: '/reports',
+    icon: 'dashboard',
+    group: 'Register',
+    module: 'dashboard',
+    linkable: true,
+    children: [
+      {
+        label: 'Scheme Wise Dashboard',
+        route: '/reports/scheme-dashboard',
+        icon: 'chart',
+        module: 'dashboard',
+      },
+    ],
+  },
   {
     label: 'Data',
     route: '/reports/register',

@@ -1,0 +1,399 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gpms-space-md);
+}
+
+// One colour per status bucket; every mark reads it through --tone.
+.sd-tone--completed { --tone: #15803d; }
+.sd-tone--in_progress { --tone: #2563eb; }
+.sd-tone--tender { --tone: #ea7a1c; }
+.sd-tone--loa { --tone: #ca9a04; }
+.sd-tone--not_started { --tone: #e0475b; }
+.sd-tone--held { --tone: #9333ea; }
+.sd-tone--land_issue { --tone: #a16207; }
+.sd-tone--unknown { --tone: #8a8fa3; }
+
+.sd-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--gpms-space-md);
+  padding: 1.1rem 1.25rem;
+  border-radius: 12px;
+  background: var(--gpms-primary-darker);
+  color: var(--gpms-text-inverse);
+
+  &__title {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+  }
+
+  &__sub {
+    margin: 0.25rem 0 0;
+    opacity: 0.8;
+  }
+}
+
+.sd-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+
+  &__field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    opacity: 0.95;
+
+    select {
+      min-width: 11rem;
+      padding: 0.45rem 0.5rem;
+      border: 1px solid var(--gpms-border);
+      border-radius: 6px;
+      background: var(--gpms-surface);
+      color: var(--gpms-text);
+      font: inherit;
+      font-size: 0.875rem;
+      font-weight: 400;
+    }
+  }
+
+  &__clear {
+    padding: 0.45rem 0.8rem;
+    border: 1px solid var(--gpms-border);
+    border-radius: 6px;
+    background: var(--gpms-surface);
+    color: var(--gpms-text);
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+  }
+}
+
+.sd-empty {
+  padding: 1rem 1.25rem;
+  color: var(--gpms-text-muted);
+}
+
+.sd-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.7rem 1rem;
+}
+
+.sd-chip {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  background: var(--gpms-primary-muted);
+  color: var(--gpms-primary-dark);
+  font-weight: 600;
+}
+
+.sd-total {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--gpms-text-muted);
+
+  b {
+    font-size: 1.6rem;
+    color: var(--gpms-primary-dark);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.sd-loading {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+
+.sd-cards {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.sd-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.8rem;
+  border-top: 4px solid var(--tone);
+
+  &__value {
+    font-size: 1.5rem;
+    color: var(--tone);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__label {
+    font-size: 0.8125rem;
+  }
+
+  &__pct {
+    color: var(--gpms-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.sd-row {
+  display: grid;
+  gap: var(--gpms-space-md);
+
+  &--a {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  &--b {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) minmax(0, 4fr);
+  }
+}
+
+.sd-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 0.9rem 1rem;
+
+  &__title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  &__sub {
+    margin: -0.35rem 0 0;
+    color: var(--gpms-text-muted);
+    font-size: 0.8rem;
+  }
+}
+
+.sd-note {
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  background: #fff6e0;
+  color: #7a5300;
+  font-size: 0.8rem;
+}
+
+.sd-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: var(--tone);
+  vertical-align: -1px;
+}
+
+.sd-donut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+
+  svg {
+    flex: none;
+    width: 190px;
+    max-width: 100%;
+  }
+
+  &__track {
+    fill: none;
+    stroke: var(--gpms-border);
+    stroke-width: 30;
+  }
+
+  &__seg {
+    fill: none;
+    stroke: var(--tone);
+    stroke-width: 30;
+  }
+
+  &__total {
+    fill: var(--gpms-text);
+    font-size: 24px;
+    font-weight: 700;
+  }
+
+  &__caption {
+    fill: var(--gpms-text-muted);
+    font-size: 12px;
+  }
+}
+
+.sd-legend {
+  flex: 1;
+  min-width: 12rem;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+
+  td {
+    padding: 0.2rem 0.25rem;
+  }
+
+  td + td {
+    text-align: right;
+  }
+
+  td:last-child {
+    color: var(--gpms-text-muted);
+  }
+}
+
+.sd-trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  color: var(--gpms-text-muted);
+  font-size: 0.75rem;
+}
+
+.sd-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+
+  text {
+    fill: var(--gpms-text-muted);
+    font-size: 11px;
+  }
+
+  .sd-chart__val {
+    fill: var(--gpms-text);
+    font-size: 12px;
+    font-weight: 600;
+  }
+}
+
+.sd-grid {
+  stroke: var(--gpms-border);
+  stroke-width: 1;
+}
+
+.sd-line {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2;
+}
+
+.sd-point {
+  fill: var(--tone);
+}
+
+.sd-bar-rect {
+  fill: #2563eb;
+
+  &--full {
+    fill: #15803d;
+  }
+}
+
+.sd-gauges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 0.75rem;
+}
+
+.sd-gauge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  text-align: center;
+
+  svg {
+    width: 120px;
+  }
+
+  &__track,
+  &__arc {
+    fill: none;
+    stroke-width: 12;
+  }
+
+  &__track {
+    stroke: var(--gpms-border);
+  }
+
+  &__arc {
+    stroke: var(--tone);
+    stroke-linecap: round;
+  }
+
+  &__value {
+    fill: var(--gpms-text);
+    font-size: 24px;
+    font-weight: 700;
+  }
+
+  &__label {
+    font-size: 0.8125rem;
+  }
+
+  &__basis {
+    color: var(--gpms-text-muted);
+    font-size: 0.72rem;
+  }
+}
+
+.sd-insights {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: flex-start;
+    padding: 0.55rem 0.65rem;
+    border-radius: 8px;
+    background: var(--gpms-bg);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .sd-dot {
+    margin-top: 0.3rem;
+  }
+}
+
+@media (max-width: 1200px) {
+  .sd-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .sd-row--a,
+  .sd-row--b {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .sd-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -2262,6 +2262,9 @@ def apply_import_batch_chunk(
         raise
     if result["done"]:
         _log_import_applied(ImportBatch.objects.get(pk=batch.pk))
+        from .scheme_dashboard import refresh_status_snapshot
+
+        refresh_status_snapshot()
     return result
 
 

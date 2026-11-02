@@ -89,6 +89,9 @@ function flattenNavItems(items: NavItem[]): NavItem[] {
       continue;
     }
     if (item.children?.length) {
+      if (item.linkable) {
+        out.push({ ...item, children: undefined });
+      }
       out.push(...item.children);
     } else {
       out.push(item);

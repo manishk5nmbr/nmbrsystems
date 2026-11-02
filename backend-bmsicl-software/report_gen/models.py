@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q, Value
+from django.db.models.functions import Coalesce
 from utility.file_storage import agency_order_upload, import_upload, run_upload
 from utility.models import BaseModel
 
@@ -728,6 +729,52 @@ class ArchivedProject(BaseModel):
     class Meta:
         db_table = "rg_archived_projects"
         ordering = ["-created_date"]
+
+
+class SchemeStatusSnapshot(BaseModel):
+    """Project status counts per scheme and district for one month (Scheme Wise Dashboard trend).
+
+    The row for the running month is replaced on every capture, so once a month ends its
+    rows hold the counts as they were at the last capture of that month. A blank scheme
+    holds projects without a scheme, so "All" schemes adds up to the whole register.
+    """
+
+    month = models.DateField(help_text="First day of the month")
+    scheme = models.ForeignKey(
+        Scheme,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="status_snapshots",
+    )
+    district = models.ForeignKey(
+        District,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="scheme_status_snapshots",
+    )
+    completed = models.PositiveIntegerField(default=0)
+    in_progress = models.PositiveIntegerField(default=0)
+    tender = models.PositiveIntegerField(default=0)
+    loa = models.PositiveIntegerField(default=0)
+    not_started = models.PositiveIntegerField(default=0)
+    held = models.PositiveIntegerField(default=0)
+    land_issue = models.PositiveIntegerField(default=0)
+    unknown = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "rg_scheme_status_snapshots"
+        ordering = ["month", "scheme_id", "district_id"]
+        constraints = [
+            # Coalesce so a blank scheme or district still counts as one key.
+            models.UniqueConstraint(
+                F("month"),
+                Coalesce("scheme", Value(0)),
+                Coalesce("district", Value(0)),
+                name="rg_scheme_snap_month_uniq",
+            ),
+        ]
 
 
 class ImportBatch(BaseModel):

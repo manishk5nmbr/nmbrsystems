@@ -36,6 +36,40 @@ export interface ReportStats {
   district_rows?: DistrictSummaryRow[];
 }
 
+export type SchemeStatusKey =
+  | 'completed'
+  | 'in_progress'
+  | 'tender'
+  | 'loa'
+  | 'not_started'
+  | 'held'
+  | 'land_issue'
+  | 'unknown';
+
+export interface SchemeDashboardScheme {
+  id: number;
+  code: string;
+  label: string;
+  count?: number;
+}
+
+export interface SchemeDashboard {
+  schemes: SchemeDashboardScheme[];
+  districts: { id: number; name: string }[];
+  scheme: SchemeDashboardScheme | null;
+  district: number | null;
+  total: number;
+  status: { key: SchemeStatusKey; label: string; count: number }[];
+  progress: {
+    physical_avg: number | null;
+    financial_avg: number | null;
+    physical_reported: number;
+    financial_reported: number;
+    distribution: { key: string; label: string; count: number }[];
+  } | null;
+  trend: { month: string; counts: Record<SchemeStatusKey, number> }[];
+}
+
 export interface ReportProject {
   id: number;
   sl_no: number;
@@ -888,6 +922,13 @@ export class ReportsApiService {
 
   stats() {
     return this.http.get<ReportStats>(`${this.apiUrl}/stats/`, { withCredentials: true });
+  }
+
+  schemeDashboard(query: { scheme?: number | null; district?: number | null }) {
+    return this.http.get<SchemeDashboard>(`${this.apiUrl}/scheme-dashboard/`, {
+      params: this.params(query),
+      withCredentials: true,
+    });
   }
 
   seed() {

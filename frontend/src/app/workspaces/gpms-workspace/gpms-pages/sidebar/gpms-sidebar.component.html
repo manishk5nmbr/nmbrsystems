@@ -59,19 +59,46 @@
                         [class.gpms-sidebar__nest--open]="isNestedOpen(item)"
                         [class.gpms-sidebar__nest--active]="nestedHasActive(item)"
                       >
-                        <button
-                          type="button"
-                          class="gpms-sidebar__link gpms-sidebar__nest-btn"
-                          [class.gpms-sidebar__link--active]="nestedHasActive(item) && !isNestedOpen(item)"
-                          [attr.aria-expanded]="isNestedOpen(item)"
-                          (click)="onNestedToggle(item, $event)"
-                        >
-                          <svg class="gpms-sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
-                            <path [attr.d]="iconPath(item.icon)" />
-                          </svg>
-                          <span class="gpms-sidebar__link-label">{{ item.label }}</span>
-                          <span class="gpms-sidebar__nest-chevron" aria-hidden="true"></span>
-                        </button>
+                        @if (item.linkable) {
+                          <div class="gpms-sidebar__nest-row">
+                            <a
+                              class="gpms-sidebar__link gpms-sidebar__nest-link"
+                              [routerLink]="item.route"
+                              [state]="sidebarNavState"
+                              routerLinkActive="gpms-sidebar__link--active"
+                              [routerLinkActiveOptions]="{ exact: isExactRoute(item.route) }"
+                              (click)="closeOnNavigate()"
+                            >
+                              <svg class="gpms-sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+                                <path [attr.d]="iconPath(item.icon)" />
+                              </svg>
+                              <span class="gpms-sidebar__link-label">{{ item.label }}</span>
+                            </a>
+                            <button
+                              type="button"
+                              class="gpms-sidebar__nest-toggle"
+                              [attr.aria-expanded]="isNestedOpen(item)"
+                              [attr.aria-label]="(isNestedOpen(item) ? 'Hide ' : 'Show ') + item.label + ' pages'"
+                              (click)="onNestedToggle(item, $event)"
+                            >
+                              <span class="gpms-sidebar__nest-chevron" aria-hidden="true"></span>
+                            </button>
+                          </div>
+                        } @else {
+                          <button
+                            type="button"
+                            class="gpms-sidebar__link gpms-sidebar__nest-btn"
+                            [class.gpms-sidebar__link--active]="nestedHasActive(item) && !isNestedOpen(item)"
+                            [attr.aria-expanded]="isNestedOpen(item)"
+                            (click)="onNestedToggle(item, $event)"
+                          >
+                            <svg class="gpms-sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+                              <path [attr.d]="iconPath(item.icon)" />
+                            </svg>
+                            <span class="gpms-sidebar__link-label">{{ item.label }}</span>
+                            <span class="gpms-sidebar__nest-chevron" aria-hidden="true"></span>
+                          </button>
+                        }
                         @if (isNestedOpen(item)) {
                           <ul class="gpms-sidebar__nested">
                             @for (child of item.children; track navTrack(child)) {
