@@ -781,6 +781,29 @@ export interface ReportColumnLayout {
   hidden_keys?: string[];
   columns: ReportColumnLayoutColumn[];
   can_edit?: boolean;
+  /** Where the layout comes from: the login's own, the shared default, or the built-in order. */
+  source?: 'personal' | 'global' | 'built-in';
+  /** Set when an Admin/Super User is looking at another login's layout. */
+  read_only?: boolean;
+  user_id?: number;
+}
+
+/** Project View preferences a login can save with "Save My View". */
+export interface ProjectViewPrefs {
+  filters: Record<string, string>;
+  sort: string;
+  dir: 'asc' | 'desc';
+  district: string;
+}
+
+/** A login and the personal layouts it has saved (Admin/Super User view). */
+export interface ColumnLayoutUser {
+  user_id: number;
+  username: string;
+  email: string;
+  full_name: string;
+  role: string;
+  layouts: { code: string; updated_date: string }[];
 }
 
 export interface AgencyType {
@@ -1261,6 +1284,49 @@ export class ReportsApiService {
   columnLayouts() {
     return this.http.get<{ items: ReportColumnLayout[]; can_edit: boolean }>(
       `${this.apiUrl}/column-layouts/`,
+      { withCredentials: true },
+    );
+  }
+
+  projectView() {
+    return this.http.get<{ view: ProjectViewPrefs | null }>(`${this.apiUrl}/project-view/`, {
+      withCredentials: true,
+    });
+  }
+
+  saveProjectView(view: ProjectViewPrefs) {
+    return this.http.post<{ view: ProjectViewPrefs | null }>(`${this.apiUrl}/project-view/`, view, {
+      withCredentials: true,
+    });
+  }
+
+  resetProjectView() {
+    return this.http.post<{ view: null }>(
+      `${this.apiUrl}/project-view/reset/`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  columnLayoutUsers() {
+    return this.http.get<{ items: ColumnLayoutUser[] }>(`${this.apiUrl}/column-layouts/users/`, {
+      withCredentials: true,
+    });
+  }
+
+  /** Admin/Super User: another login's layout, read-only. */
+  columnLayoutForUser(code: string, userId: number) {
+    return this.http.get<ReportColumnLayout>(
+      `${this.apiUrl}/column-layouts/${code}/?user_id=${userId}`,
+      { withCredentials: true },
+    );
+  }
+
+  /** Admin/Super User: delete one login's personal layout so it falls back to the default. */
+  resetColumnLayout(code: string, userId: number) {
+    return this.http.post<{ code: string; user_id: number; deleted: number }>(
+      `${this.apiUrl}/column-layouts/${code}/reset/`,
+      { user_id: userId },
       { withCredentials: true },
     );
   }

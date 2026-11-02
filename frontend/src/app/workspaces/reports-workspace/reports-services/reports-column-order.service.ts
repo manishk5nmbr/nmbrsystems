@@ -1,20 +1,41 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, effect, inject, signal } from '@angular/core';
+import { AuthService } from '../../gpms-workspace/gpms-services/authService.service';
 import { ReportColumnLayout, ReportsApiService } from './reports-api.service';
 
 @Injectable({ providedIn: 'root' })
 export class ReportsColumnOrderService {
   private readonly api = inject(ReportsApiService);
+  private readonly auth = inject(AuthService);
   private readonly layouts = signal<Record<string, string[]>>({});
   private readonly hidden = signal<Record<string, string[]>>({});
   private loaded = false;
+  private userId: number | null | undefined;
 
   constructor() {
-    this.reload();
+    // Layouts are saved per login: on any login change drop the previous login's
+    // cache first, then load the new login's own layouts.
+    effect(() => {
+      const id = this.auth.user()?.id ?? null;
+      if (id === this.userId) {
+        return;
+      }
+      this.userId = id;
+      this.layouts.set({});
+      this.hidden.set({});
+      this.loaded = false;
+      if (id !== null) {
+        this.reload();
+      }
+    });
   }
 
   reload(): void {
+    const requestedFor = this.userId;
     this.api.columnLayouts().subscribe({
       next: (res) => {
+        if (requestedFor !== this.userId) {
+          return;
+        }
         const nextKeys: Record<string, string[]> = {};
         const nextHidden: Record<string, string[]> = {};
         for (const item of res.items || []) {

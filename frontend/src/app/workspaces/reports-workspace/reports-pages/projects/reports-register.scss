@@ -498,3 +498,8 @@ td.open-col {
   font-size: 0.8rem;
   color: var(--gpms-text-muted, #64748b);
 }
+
+.pill--warn {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}

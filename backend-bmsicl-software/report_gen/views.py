@@ -1808,6 +1808,24 @@ def _is_reports_su(user) -> bool:
     )
 
 
+def _has_reports_access(user) -> bool:
+    """Admin/Super User always; everyone else needs the Reports access flag."""
+    return bool(
+        user
+        and user.is_authenticated
+        and (_is_reports_admin(user) or getattr(user, "can_access_reports", True))
+    )
+
+
+def _can_edit_layout(user, code) -> bool:
+    """Personal layouts: any login with Reports access. Shared ones: Super User only."""
+    from .column_layouts import is_personal_code
+
+    if is_personal_code(code):
+        return _has_reports_access(user)
+    return _is_reports_su(user)
+
+
 def _deny_district_access(user, district_id):
     from authentication.access import can_access_district
 
@@ -3239,17 +3257,17 @@ def _reject_large_upload(upload, *, kind=None, noun=None):
 @login_required
 @csrf_exempt
 def column_layouts(request):
-    from .column_layouts import report_specs, serialize_layout
-    from .models import ReportColumnLayout
+    from .column_layouts import report_specs, resolve_layout_rows, serialize_layout
 
     if request.method != "GET":
         return method_not_allowed()
+    # Personal layout → global default → built-in, the same rule export/preview use.
     saved = {
-        row.code: {
+        code: {
             "column_keys": row.column_keys,
             "hidden_keys": row.hidden_keys if isinstance(row.hidden_keys, list) else [],
         }
-        for row in ReportColumnLayout.objects.all()
+        for code, row in resolve_layout_rows(request.user).items()
     }
     items = []
     for spec in report_specs(request.user):
@@ -3265,10 +3283,50 @@ def column_layouts(request):
     return JsonResponse({"items": items, "can_edit": _is_reports_su(request.user)})
 
 
+def _layout_source(row) -> str:
+    if row is None:
+        return "built-in"
+    return "global" if row.user_id is None else "personal"
+
+
+def _preset_layout_visible(code, user) -> bool:
+    """A saved report's layout can only be saved by a login that can see that report."""
+    from .column_layouts import parse_interactive_preset_id
+
+    preset_id = parse_interactive_preset_id(code)
+    if preset_id is None:
+        return True
+    return visible_presets(InteractivePreset.objects.filter(pk=preset_id), user).exists()
+
+
+def _inspect_target(request):
+    """(user, error) for ``?user_id=``: only Admin/Super User may look at another login."""
+    raw = request.GET.get("user_id")
+    if raw in (None, ""):
+        return None, None
+    try:
+        user_id = int(raw)
+    except (TypeError, ValueError):
+        return None, JsonResponse({"error": "Invalid user_id"}, status=400)
+    if user_id == request.user.id:
+        return None, None
+    if not _is_reports_admin(request.user):
+        return None, JsonResponse(
+            {"error": "Admin or Super User access required"}, status=403
+        )
+    target = AuthUser.objects.filter(pk=user_id).first()
+    if target is None:
+        return None, JsonResponse({"error": "User not found"}, status=404)
+    return target, None
+
+
 @login_required
 @csrf_exempt
 def column_layout_item(request, code):
+    from .audit import reset_current_user, set_current_user
     from .column_layouts import (
+        _layout_row,
+        is_personal_code,
         serialize_layout,
         sync_interactive_preset_columns,
         validate_column_keys,
@@ -3278,22 +3336,50 @@ def column_layout_item(request, code):
 
     code = (code or "").strip()
     if request.method == "GET":
+        target, error = _inspect_target(request)
+        if error:
+            return error
+        if target is not None:
+            # Read-only: show what that login sees (own row → global → built-in).
+            token = set_current_user(target)
+            try:
+                payload = serialize_layout(code, user=target)
+                row = _layout_row(code, user=target)
+            finally:
+                reset_current_user(token)
+            if not payload:
+                return JsonResponse({"error": "Unknown report"}, status=404)
+            payload.update(
+                can_edit=False,
+                read_only=True,
+                user_id=target.id,
+                source=_layout_source(row),
+            )
+            return JsonResponse(payload)
         payload = serialize_layout(code, user=request.user)
         if not payload:
             return JsonResponse({"error": "Unknown report"}, status=404)
-        payload["can_edit"] = _is_reports_su(request.user)
+        payload["can_edit"] = _can_edit_layout(request.user, code)
+        payload["source"] = _layout_source(_layout_row(code))
         return JsonResponse(payload)
     if request.method != "POST":
         return method_not_allowed()
-    if not _is_reports_su(request.user):
-        return JsonResponse({"error": "Super User access required"}, status=403)
+    personal = is_personal_code(code)
+    if not _can_edit_layout(request.user, code):
+        message = "Reports access required" if personal else "Super User access required"
+        return JsonResponse({"error": message}, status=403)
+    if not _preset_layout_visible(code, request.user):
+        return JsonResponse({"error": "Unknown report"}, status=404)
     body = parse_request_body(request) or {}
     try:
         keys = validate_column_keys(code, body.get("column_keys"))
         hidden = validate_hidden_keys(code, body.get("hidden_keys"), keys)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+    # Project View / Interactive: always the caller's own row (any user_id in the body is
+    # ignored). ABS, R1 and scheme layouts are shared: the global row, Super User only.
     row, _created = ReportColumnLayout.objects.update_or_create(
+        user=request.user if personal else None,
         code=code,
         defaults={
             "column_keys": keys,
@@ -3301,10 +3387,139 @@ def column_layout_item(request, code):
             "updated_by": request.user,
         },
     )
-    sync_interactive_preset_columns(code, keys, hidden)
-    payload = serialize_layout(code, row.column_keys, row.hidden_keys, user=request.user)
+    sync_interactive_preset_columns(code, keys, hidden, user=request.user)
+    # Reports that are not listed on the Column order page (R1, schemes) have no spec.
+    payload = serialize_layout(
+        code, row.column_keys, row.hidden_keys, user=request.user
+    ) or {
+        "code": code,
+        "column_keys": row.column_keys,
+        "hidden_keys": row.hidden_keys,
+    }
     payload["can_edit"] = True
+    payload["source"] = _layout_source(row)
     return JsonResponse(payload)
+
+
+def _clear_project_view(user):
+    """Remove the login's saved view; its personal column layout (if any) is kept."""
+    from .column_layouts import PROJECT_VIEW_CODE, _has_columns
+    from .models import ReportColumnLayout
+
+    row = ReportColumnLayout.objects.filter(user=user, code=PROJECT_VIEW_CODE).first()
+    if row is None:
+        return
+    if _has_columns(row):
+        row.filters = {}
+        row.save()
+    else:
+        row.delete()  # the row only held the view
+
+
+@login_required
+@csrf_exempt
+def project_view(request):
+    """Save My View: the login's own Project View filters, sort and district."""
+    from .column_layouts import (
+        PROJECT_VIEW_CODE,
+        clean_project_view,
+        project_view_is_empty,
+        project_view_payload,
+    )
+    from .models import ReportColumnLayout
+
+    if not _has_reports_access(request.user):
+        return JsonResponse({"error": "Reports access required"}, status=403)
+    if request.method == "GET":
+        row = ReportColumnLayout.objects.filter(
+            user=request.user, code=PROJECT_VIEW_CODE
+        ).first()
+        return JsonResponse({"view": project_view_payload(row)})
+    if request.method != "POST":
+        return method_not_allowed()
+    try:
+        view = clean_project_view(parse_request_body(request) or {})
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    if project_view_is_empty(view):
+        _clear_project_view(request.user)
+        return JsonResponse({"view": None})
+    # Only the filters field is written: the login's saved columns stay as they are.
+    ReportColumnLayout.objects.update_or_create(
+        user=request.user,
+        code=PROJECT_VIEW_CODE,
+        defaults={"filters": view, "updated_by": request.user},
+    )
+    return JsonResponse({"view": view})
+
+
+@login_required
+@csrf_exempt
+def project_view_reset(request):
+    if request.method != "POST":
+        return method_not_allowed()
+    if not _has_reports_access(request.user):
+        return JsonResponse({"error": "Reports access required"}, status=403)
+    _clear_project_view(request.user)
+    return JsonResponse({"view": None})
+
+
+@login_required
+@csrf_exempt
+def column_layout_users(request):
+    """Admin/Super User: every login and the personal layouts it has saved."""
+    from .models import ReportColumnLayout
+
+    if request.method != "GET":
+        return method_not_allowed()
+    if not _is_reports_admin(request.user):
+        return JsonResponse({"error": "Admin or Super User access required"}, status=403)
+    saved = {}
+    for row in ReportColumnLayout.objects.filter(user__isnull=False).order_by("code"):
+        saved.setdefault(row.user_id, []).append(
+            {"code": row.code, "updated_date": _fmt_dt(row.updated_date)}
+        )
+    items = [
+        {
+            "user_id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "full_name": user.get_full_name(),
+            "role": user.role,
+            "layouts": saved.get(user.id, []),
+        }
+        for user in AuthUser.objects.order_by("username")
+    ]
+    return JsonResponse({"items": items})
+
+
+@login_required
+@csrf_exempt
+def column_layout_reset(request, code):
+    """Admin/Super User: delete one login's personal layout so it falls back to the default."""
+    from .column_layouts import is_personal_code
+    from .models import ReportColumnLayout
+
+    if request.method != "POST":
+        return method_not_allowed()
+    if not _is_reports_admin(request.user):
+        return JsonResponse({"error": "Admin or Super User access required"}, status=403)
+    code = (code or "").strip()
+    if not is_personal_code(code):
+        return JsonResponse({"error": "Only personal layouts can be reset"}, status=400)
+    body = parse_request_body(request) or {}
+    raw = body.get("user_id")
+    if isinstance(raw, bool) or raw in (None, ""):
+        return JsonResponse({"error": "user_id is required"}, status=400)
+    try:
+        user_id = int(raw)
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "Invalid user_id"}, status=400)
+    if not AuthUser.objects.filter(pk=user_id).exists():
+        return JsonResponse({"error": "User not found"}, status=404)
+    # user_id is a concrete id, so this can never match the global (NULL) row.
+    deleted, _detail = ReportColumnLayout.objects.filter(user_id=user_id, code=code).delete()
+    return JsonResponse({"code": code, "user_id": user_id, "deleted": deleted})
 
 
 def _serialize_agency_type(item):

@@ -6,7 +6,11 @@ import { ProtectedFileService } from '../../../../shared/components/protected-fi
 import { Spinner } from '../../../../shared/components/spinner/spinner';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
-import { ReportProject, ReportsApiService } from '../../reports-services/reports-api.service';
+import {
+  ProjectViewPrefs,
+  ReportProject,
+  ReportsApiService,
+} from '../../reports-services/reports-api.service';
 import { ReportsColumnOrderService } from '../../reports-services/reports-column-order.service';
 import { DistrictScopeService } from '../../reports-services/district-scope.service';
 import { ReportsDataTabs } from '../data-tabs/reports-data-tabs.component';
@@ -56,6 +60,11 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   protected dir: 'asc' | 'desc' = 'asc';
   protected selectedKey: string | null = null;
   protected readonly columnFilters = signal<Record<string, string>>({});
+  // "Save My View": what this login last saved explicitly (filters, sort, district only).
+  protected readonly savedView = signal<ProjectViewPrefs | null>(null);
+  protected readonly viewSaving = signal(false);
+  protected readonly viewMessage = signal('');
+  protected readonly confirmViewReset = signal(false);
   protected openFilter: string | null = null;
   protected filterSearch = '';
   protected filterPos = { top: 0, left: 0 };
@@ -118,7 +127,39 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    // Fetch this login's saved view first so it can be restored before the first load.
+    this.api.projectView().subscribe({
+      next: (res) => {
+        this.savedView.set(res.view);
+        this.subscribeToQuery(res.view);
+      },
+      error: () => this.subscribeToQuery(null),
+    });
+  }
+
+  private subscribeToQuery(saved: ProjectViewPrefs | null): void {
+    let first = true;
     this.route.queryParamMap.subscribe((params) => {
+      // Restore the saved view once, when Project View opens with no view in the URL. Later
+      // changes (including "Clear all") are working state and never re-apply it.
+      if (first) {
+        first = false;
+        const hasViewParams = ['district', 'filters', 'sort', 'dir'].some((k) => params.has(k));
+        if (saved && !hasViewParams) {
+          this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: {
+              district: saved.district || null,
+              filters: Object.keys(saved.filters).length ? JSON.stringify(saved.filters) : null,
+              sort: saved.sort || null,
+              dir: saved.sort && saved.dir === 'desc' ? 'desc' : null,
+            },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+          });
+          return;
+        }
+      }
       this.district = params.get('district') ?? '';
       this.q = params.get('q') ?? '';
       this.searchInput = this.q;
@@ -430,6 +471,79 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     }
     this.page = next;
     this.writeQuery();
+  }
+
+  private viewKey(view: ProjectViewPrefs | null): string {
+    const v = view ?? { filters: {}, sort: '', dir: 'asc', district: '' };
+    return JSON.stringify({
+      filters: Object.fromEntries(Object.entries(v.filters).sort(([a], [b]) => a.localeCompare(b))),
+      sort: v.sort,
+      dir: v.sort ? v.dir : 'asc',
+      district: v.district,
+    });
+  }
+
+  /** The view on screen right now. Search text, page and the highlighted row are not part of it. */
+  private currentView(): ProjectViewPrefs {
+    return {
+      filters: { ...this.columnFilters() },
+      sort: this.sort,
+      dir: this.sort && this.dir === 'desc' ? 'desc' : 'asc',
+      district: this.district,
+    };
+  }
+
+  /** True when the screen differs from what was last saved (or from "nothing saved"). */
+  protected get viewDirty(): boolean {
+    return this.viewKey(this.currentView()) !== this.viewKey(this.savedView());
+  }
+
+  protected saveMyView(): void {
+    if (!this.viewDirty || this.viewSaving()) {
+      return;
+    }
+    this.viewSaving.set(true);
+    this.viewMessage.set('');
+    this.api.saveProjectView(this.currentView()).subscribe({
+      next: (res) => {
+        this.savedView.set(res.view);
+        this.viewSaving.set(false);
+        this.viewMessage.set('Saved. Project View will open with this view.');
+      },
+      error: (err) => {
+        this.viewSaving.set(false);
+        this.viewMessage.set(err?.error?.error || 'Could not save your view.');
+      },
+    });
+  }
+
+  protected askResetView(): void {
+    this.confirmViewReset.set(true);
+  }
+
+  protected cancelResetView(): void {
+    this.confirmViewReset.set(false);
+  }
+
+  /** Forget the saved view and clear what is on screen. */
+  protected resetMyView(): void {
+    if (this.viewSaving()) {
+      return;
+    }
+    this.viewSaving.set(true);
+    this.api.resetProjectView().subscribe({
+      next: () => {
+        this.savedView.set(null);
+        this.viewSaving.set(false);
+        this.confirmViewReset.set(false);
+        this.viewMessage.set('Your saved view was removed.');
+        this.clearAll();
+      },
+      error: (err) => {
+        this.viewSaving.set(false);
+        this.viewMessage.set(err?.error?.error || 'Could not reset your view.');
+      },
+    });
   }
 
   protected clearAll(): void {

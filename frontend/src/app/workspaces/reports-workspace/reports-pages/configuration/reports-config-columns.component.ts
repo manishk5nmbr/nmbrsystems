@@ -2,7 +2,9 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { PageHeader } from '../../../../shared/components/page-header/page-header';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
+import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
 import {
+  ColumnLayoutUser,
   ReportColumnLayout,
   ReportColumnLayoutColumn,
   ReportsApiService,
@@ -17,6 +19,7 @@ import { ReportsColumnOrderService } from '../../reports-services/reports-column
 })
 export class ReportsConfigColumnsComponent implements OnInit {
   private readonly api = inject(ReportsApiService);
+  private readonly auth = inject(AuthService);
   private readonly columnOrder = inject(ReportsColumnOrderService);
 
   protected readonly loading = signal(true);
@@ -26,6 +29,15 @@ export class ReportsConfigColumnsComponent implements OnInit {
   protected readonly items = signal<ReportColumnLayout[]>([]);
   protected readonly selectedCode = signal('');
   protected readonly draft = signal<ReportColumnLayoutColumn[]>([]);
+  // The API's can_edit means "may change shared (non-personal) layouts": Super User only.
+  private readonly sharedEditable = signal(false);
+  // Admin/Super User only: look at another login's layout (read-only) and reset it.
+  protected readonly isAdmin = this.auth.isAdmin();
+  protected readonly users = signal<ColumnLayoutUser[]>([]);
+  protected readonly viewUserId = signal<number | null>(null);
+  protected readonly viewedSource = signal<string>('');
+  protected readonly confirmReset = signal(false);
+  protected readonly resetting = signal(false);
   private dragIndex: number | null = null;
 
   protected readonly selected = computed(
@@ -40,6 +52,26 @@ export class ReportsConfigColumnsComponent implements OnInit {
     }
     return Array.from(groups.entries()).map(([group, reports]) => ({ group, reports }));
   });
+  // Project View and Interactive Report layouts are personal, so every login may edit its
+  // own. ABS and the other shared layouts stay Super User only (the server enforces both).
+  protected readonly viewing = computed(() => this.viewUserId() !== null);
+  protected readonly otherUsers = computed(() =>
+    this.users().filter((user) => user.user_id !== this.auth.user()?.id),
+  );
+  protected readonly viewedUser = computed(
+    () => this.users().find((user) => user.user_id === this.viewUserId()) ?? null,
+  );
+  protected readonly canEdit = computed(
+    () =>
+      !this.viewing() && (isPersonalLayout(this.selectedCode()) || this.sharedEditable()),
+  );
+  // A reset only makes sense when that login really has its own saved layout.
+  protected readonly canReset = computed(
+    () =>
+      this.viewing() &&
+      isPersonalLayout(this.selectedCode()) &&
+      this.viewedSource() === 'personal',
+  );
   protected readonly visibleCount = computed(
     () => this.draft().filter((col) => col.visible !== false).length,
   );
@@ -53,6 +85,78 @@ export class ReportsConfigColumnsComponent implements OnInit {
 
   ngOnInit(): void {
     this.load();
+    if (this.isAdmin) {
+      this.loadUsers();
+    }
+  }
+
+  protected loadUsers(): void {
+    this.api.columnLayoutUsers().subscribe({
+      next: (res) => this.users.set(res.items || []),
+      error: () => this.users.set([]),
+    });
+  }
+
+  /** Empty value = back to my own layout. */
+  protected viewUser(value: string): void {
+    const id = value ? Number(value) : null;
+    this.viewUserId.set(id !== null && Number.isFinite(id) ? id : null);
+    this.select(this.selectedCode());
+  }
+
+  private loadViewed(): void {
+    const userId = this.viewUserId();
+    const code = this.selectedCode();
+    if (userId === null || !code) {
+      return;
+    }
+    this.api.columnLayoutForUser(code, userId).subscribe({
+      next: (res) => {
+        // Ignore a slow response if the admin has already moved to another login or report.
+        if (this.viewUserId() !== userId || this.selectedCode() !== code) {
+          return;
+        }
+        this.viewedSource.set(res.source || '');
+        this.draft.set(
+          (res.columns || []).map((col) => ({ ...col, visible: col.visible !== false })),
+        );
+      },
+      error: (err) => {
+        this.viewedSource.set('');
+        this.draft.set([]);
+        this.error.set(err?.error?.error || 'Could not load the layout of this login.');
+      },
+    });
+  }
+
+  protected askReset(): void {
+    this.confirmReset.set(true);
+  }
+
+  protected cancelReset(): void {
+    this.confirmReset.set(false);
+  }
+
+  protected doReset(): void {
+    const userId = this.viewUserId();
+    const code = this.selectedCode();
+    if (userId === null || !code || this.resetting() || !this.canReset() || !this.confirmReset()) {
+      return;
+    }
+    this.resetting.set(true);
+    this.api.resetColumnLayout(code, userId).subscribe({
+      next: () => {
+        this.resetting.set(false);
+        this.confirmReset.set(false);
+        this.saved.set('Personal layout deleted. This login now sees the default layout.');
+        this.loadViewed();
+        this.loadUsers();
+      },
+      error: (err) => {
+        this.resetting.set(false);
+        this.error.set(err?.error?.error || 'Could not reset this layout.');
+      },
+    });
   }
 
   protected load(): void {
@@ -61,6 +165,7 @@ export class ReportsConfigColumnsComponent implements OnInit {
     this.api.columnLayouts().subscribe({
       next: (res) => {
         this.items.set(res.items || []);
+        this.sharedEditable.set(!!res.can_edit);
         const current = this.selectedCode() || res.items?.[0]?.code || '';
         this.select(current);
         this.loading.set(false);
@@ -75,6 +180,13 @@ export class ReportsConfigColumnsComponent implements OnInit {
   protected select(code: string): void {
     const item = this.items().find((row) => row.code === code);
     this.selectedCode.set(code);
+    this.confirmReset.set(false);
+    if (this.viewing()) {
+      this.saved.set('');
+      this.error.set('');
+      this.loadViewed();
+      return;
+    }
     this.draft.set(
       item
         ? item.columns.map((col) => ({
@@ -88,7 +200,7 @@ export class ReportsConfigColumnsComponent implements OnInit {
   }
 
   protected movable(col: ReportColumnLayoutColumn): boolean {
-    return !col.pinned;
+    return !col.pinned && this.canEdit();
   }
 
   protected canToggle(col: ReportColumnLayoutColumn): boolean {
@@ -98,7 +210,7 @@ export class ReportsConfigColumnsComponent implements OnInit {
   protected toggleVisible(index: number, event: Event): void {
     event.stopPropagation();
     const col = this.draft()[index];
-    if (!col || !this.canToggle(col)) {
+    if (!col || !this.canToggle(col) || !this.canEdit()) {
       return;
     }
     const nextVisible = col.visible === false;
@@ -170,7 +282,7 @@ export class ReportsConfigColumnsComponent implements OnInit {
 
   protected save(): void {
     const code = this.selectedCode();
-    if (!code || this.saving()) {
+    if (!code || this.saving() || !this.canEdit()) {
       return;
     }
     const visible = this.draft().filter((col) => col.visible !== false);
@@ -210,4 +322,11 @@ export class ReportsConfigColumnsComponent implements OnInit {
         },
       });
   }
+}
+
+/** Layouts saved per login on the server: Project View, Interactive Report and its saved reports. */
+function isPersonalLayout(code: string): boolean {
+  return (
+    code === 'project-master' || code === 'interactive' || code.startsWith('interactive-preset-')
+  );
 }

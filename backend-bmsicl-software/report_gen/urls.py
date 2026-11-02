@@ -234,7 +234,20 @@ urlpatterns = [
         views.presentations_preset_delete,
         name="presentations_preset_delete",
     ),
+    path("project-view/", views.project_view, name="project_view"),
+    path("project-view/reset/", views.project_view_reset, name="project_view_reset"),
     path("column-layouts/", views.column_layouts, name="column_layouts"),
+    # "users/" must come before the <code> routes or it would be read as a report code.
+    path(
+        "column-layouts/users/",
+        views.column_layout_users,
+        name="column_layout_users",
+    ),
+    path(
+        "column-layouts/<str:code>/reset/",
+        views.column_layout_reset,
+        name="column_layout_reset",
+    ),
     path(
         "column-layouts/<str:code>/",
         views.column_layout_item,

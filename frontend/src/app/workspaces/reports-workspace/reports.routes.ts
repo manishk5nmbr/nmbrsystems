@@ -90,7 +90,6 @@ export const REPORTS_ROUTES: Routes = [
       import('./reports-pages/configuration/reports-config-columns.component').then(
         (m) => m.ReportsConfigColumnsComponent,
       ),
-    canActivate: [suGuard],
   },
   {
     path: 'configuration/software',

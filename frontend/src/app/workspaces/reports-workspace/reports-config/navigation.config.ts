@@ -52,13 +52,14 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
     icon: 'chart',
     group: 'Report Templates',
   })),
+  // Personal to each login, so it sits outside the admin-only Configuration group.
+  { label: 'Column order', route: '/reports/configuration/columns', icon: 'list', group: 'Report Templates' },
   {
     label: 'Configuration',
     route: '/reports/configuration',
     icon: 'settings',
     group: 'Configuration',
     children: [
-      { label: 'Column order', route: '/reports/configuration/columns', icon: 'list', module: 'configuration' },
       {
         label: 'Software configuration',
         route: '/reports/configuration/software',

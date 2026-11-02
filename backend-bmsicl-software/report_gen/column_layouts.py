@@ -2,6 +2,8 @@ from __future__ import annotations
 
 PINNED_KEYS = {"sl_no"}
 INTERACTIVE_PRESET_PREFIX = "interactive-preset-"
+# Project View and the Interactive Report (its saved reports too) are personal.
+PERSONAL_CODES = {"project-master", "interactive"}
 
 
 def apply_column_items(items: list, keys: list[str] | None) -> list:
@@ -49,10 +51,65 @@ def apply_column_pairs(pairs: list[tuple[str, str]], keys: list[str] | None):
     return [(item[0], item[1]) for item in items]
 
 
-def _layout_row(code: str):
+def is_personal_code(code: str) -> bool:
+    """Reports whose layout is saved per login; every other report stays global."""
+    code = (code or "").strip()
+    return code in PERSONAL_CODES or parse_interactive_preset_id(code) is not None
+
+
+def _layout_user(user=None):
+    """The login whose layout applies: the given user, else the current request's."""
+    if user is None:
+        from .audit import get_current_user
+
+        user = get_current_user()
+    return user if getattr(user, "is_authenticated", False) else None
+
+
+def _has_columns(row) -> bool:
+    keys = getattr(row, "column_keys", None)
+    return isinstance(keys, list) and any(str(key or "").strip() for key in keys)
+
+
+def _pick_row(code: str, own: dict, default: dict):
+    """Personal row (when it holds a layout) → global default row → None (built-in)."""
+    if is_personal_code(code):
+        row = own.get(code)
+        if row is not None and _has_columns(row):
+            return row
+    return default.get(code)
+
+
+def resolve_layout_rows(user=None) -> dict:
+    """code -> the row supplying that report's layout for ``user`` (no row = built-in)."""
     from .models import ReportColumnLayout
 
-    return ReportColumnLayout.objects.filter(code=code).first()
+    user = _layout_user(user)
+    default = {
+        row.code: row for row in ReportColumnLayout.objects.filter(user__isnull=True)
+    }
+    own = {}
+    if user is not None:
+        own = {row.code: row for row in ReportColumnLayout.objects.filter(user=user)}
+    picked = {code: _pick_row(code, own, default) for code in {*default, *own}}
+    return {code: row for code, row in picked.items() if row is not None}
+
+
+def _layout_row(code: str, user=None):
+    from .models import ReportColumnLayout
+
+    code = (code or "").strip()
+    user = _layout_user(user) if is_personal_code(code) else None
+    own = {}
+    if user is not None:
+        row = ReportColumnLayout.objects.filter(user=user, code=code).first()
+        if row is not None:
+            own[code] = row
+    default = {}
+    row = ReportColumnLayout.objects.filter(user__isnull=True, code=code).first()
+    if row is not None:
+        default[code] = row
+    return _pick_row(code, own, default)
 
 
 def saved_keys(code: str) -> list[str]:
@@ -266,8 +323,14 @@ def validate_hidden_keys(code: str, keys, ordered_keys: list[str]) -> list[str]:
     return cleaned
 
 
-def sync_interactive_preset_columns(code: str, keys: list[str], hidden: list[str] | None = None) -> None:
-    """Keep saved interactive report column order in sync with the layout editor."""
+def sync_interactive_preset_columns(
+    code: str, keys: list[str], hidden: list[str] | None = None, user=None
+) -> None:
+    """Keep a saved Interactive report's columns in sync with its creator's layout edits.
+
+    The report is shared, so only its creator may change it this way. Anyone else saving
+    their own layout for it leaves the report untouched.
+    """
     preset_id = parse_interactive_preset_id(code)
     if preset_id is None:
         return
@@ -275,6 +338,13 @@ def sync_interactive_preset_columns(code: str, keys: list[str], hidden: list[str
 
     preset = InteractivePreset.objects.filter(pk=preset_id).first()
     if not preset:
+        return
+    if (
+        user is None
+        or not getattr(user, "is_authenticated", False)
+        or preset.created_by_id is None
+        or preset.created_by_id != user.id
+    ):
         return
     hidden_set = set(hidden or [])
     # Persist full order on the layout; only visible columns go on the saved report.
@@ -284,3 +354,83 @@ def sync_interactive_preset_columns(code: str, keys: list[str], hidden: list[str
         return
     preset.columns = visible
     preset.save()
+
+
+# --- Project View "Save My View": saved column filters, sort and district ------------
+
+PROJECT_VIEW_CODE = "project-master"
+PROJECT_VIEW_MAX_FILTERS = 80
+# A multi-select keeps every chosen value ("A||B||…"): all 788 agencies are ~18,000
+# characters, so allow that per value, and bound the whole saved view.
+PROJECT_VIEW_MAX_TEXT = 20000
+PROJECT_VIEW_MAX_TOTAL = 60000
+
+
+def clean_project_view(payload) -> dict:
+    """Validate a Project View preference.
+
+    Only column filters, sort, sort direction and district are kept. Search text, the
+    page number, the highlighted row or anything else in the payload is ignored, so it can
+    never be stored. Raises ``ValueError`` for malformed or unknown values.
+    """
+    data = payload if isinstance(payload, dict) else {}
+    allowed = {key for key, _label in default_column_pairs(PROJECT_VIEW_CODE)}
+
+    raw_filters = data.get("filters")
+    if raw_filters is None:
+        raw_filters = {}
+    if not isinstance(raw_filters, dict):
+        raise ValueError("filters must be an object")
+    filters = {}
+    for key, value in raw_filters.items():
+        key = str(key)
+        if key not in allowed:
+            raise ValueError(f"Unknown filter column: {key}")
+        if not isinstance(value, str):
+            raise ValueError("Filter values must be text")
+        if not value:
+            continue
+        if len(value) > PROJECT_VIEW_MAX_TEXT:
+            raise ValueError("A filter value is too long")
+        filters[key] = value
+    if len(filters) > PROJECT_VIEW_MAX_FILTERS:
+        raise ValueError("Too many column filters")
+
+    sort = data.get("sort")
+    sort = "" if sort is None else sort
+    if not isinstance(sort, str):
+        raise ValueError("sort must be text")
+    sort = sort.strip()
+    if sort and sort not in allowed:
+        raise ValueError("Unknown sort column")
+    direction = "desc" if sort and data.get("dir") == "desc" else "asc"
+
+    district = data.get("district")
+    district = "" if district is None else district
+    if not isinstance(district, str):
+        raise ValueError("district must be text")
+    district = district.strip()
+    if len(district) > PROJECT_VIEW_MAX_TEXT:
+        raise ValueError("district is too long")
+    if sum(map(len, filters.values())) + len(district) > PROJECT_VIEW_MAX_TOTAL:
+        raise ValueError("This view is too large to save")
+
+    return {"filters": filters, "sort": sort, "dir": direction, "district": district}
+
+
+def project_view_is_empty(view: dict) -> bool:
+    return not (view.get("filters") or view.get("sort") or view.get("district"))
+
+
+def project_view_payload(row):
+    """The saved view stored on a layout row, or None when nothing is saved."""
+    stored = getattr(row, "filters", None)
+    if not isinstance(stored, dict) or not stored:
+        return None
+    view = {
+        "filters": stored.get("filters") if isinstance(stored.get("filters"), dict) else {},
+        "sort": stored.get("sort") or "",
+        "dir": "desc" if stored.get("dir") == "desc" else "asc",
+        "district": stored.get("district") or "",
+    }
+    return None if project_view_is_empty(view) else view

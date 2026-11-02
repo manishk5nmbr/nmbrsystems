@@ -221,7 +221,8 @@ class ReportRunAdmin(TimestampAdmin):
 
 @admin.register(ReportColumnLayout)
 class ReportColumnLayoutAdmin(TimestampAdmin):
-    list_display = ["code", "updated_by", "updated_date"]
+    # user empty = the global default for that report; set = that login's own layout.
+    list_display = ["code", "user", "updated_by", "updated_date"]
     search_fields = ["code"]
 
 

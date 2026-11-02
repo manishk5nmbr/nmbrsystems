@@ -22,6 +22,31 @@
       @if (district || q || hasColumnFilters) {
         <button type="button" class="ghost" (click)="clearAll()">Clear all</button>
       }
+      @if (viewDirty) {
+        <span class="pill pill--warn" title="Your filters, sort or districts differ from your saved view">
+          Unsaved changes
+        </span>
+      } @else if (viewMessage()) {
+        <span class="pill">{{ viewMessage() }}</span>
+      }
+      <app-btn
+        size="sm"
+        variant="secondary"
+        [disabled]="!viewDirty || viewSaving()"
+        (click)="saveMyView()"
+      >
+        {{ viewSaving() ? 'Saving…' : 'Save My View' }}
+      </app-btn>
+      @if (savedView()) {
+        @if (confirmViewReset()) {
+          <button type="button" class="ghost ghost--danger" (click)="resetMyView()">
+            Yes, reset my view
+          </button>
+          <button type="button" class="ghost" (click)="cancelResetView()">Cancel</button>
+        } @else {
+          <button type="button" class="ghost" (click)="askResetView()">Reset my view</button>
+        }
+      }
 
       <span [title]="canAdd ? 'Create a new project' : 'Add access is required'">
         <app-btn size="sm" [disabled]="!canAdd" (click)="openCreate()">Add New</app-btn>

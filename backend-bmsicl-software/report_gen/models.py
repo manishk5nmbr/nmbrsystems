@@ -902,9 +902,24 @@ class ActivityEvent(BaseModel):
 
 
 class ReportColumnLayout(BaseModel):
-    code = models.CharField(max_length=64, unique=True)
+    """Column layout (and saved view) for a report.
+
+    A row with ``user`` set is that login's personal configuration. The single row
+    with ``user`` NULL for a ``code`` is the global default that logins fall back to.
+    """
+
+    code = models.CharField(max_length=64)
+    user = models.ForeignKey(
+        "authentication.User",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="rg_login_column_layouts",
+    )
     column_keys = models.JSONField(default=list)
     hidden_keys = models.JSONField(default=list, blank=True)
+    # Saved Project View preferences (filters, sort, district); empty for other reports.
+    filters = models.JSONField(default=dict, blank=True)
     updated_by = models.ForeignKey(
         "authentication.User",
         null=True,
@@ -916,6 +931,18 @@ class ReportColumnLayout(BaseModel):
     class Meta:
         db_table = "rg_report_column_layouts"
         ordering = ["code"]
+        constraints = [
+            # One personal configuration per login per report.
+            models.UniqueConstraint(
+                fields=["user", "code"], name="rg_column_layout_user_code_uniq"
+            ),
+            # NULLs are distinct in the constraint above, so guard the global default.
+            models.UniqueConstraint(
+                fields=["code"],
+                condition=models.Q(user__isnull=True),
+                name="rg_column_layout_default_code_uniq",
+            ),
+        ]
 
     def __str__(self):
         return self.code

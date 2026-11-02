@@ -2407,14 +2407,46 @@ class ColumnLayoutApiTests(TestCase):
         self.assertIn("revised_amount", interactive["column_keys"])
         self.assertNotIn("project_letter_date", interactive["column_keys"])
 
-    def test_admin_cannot_save_layout(self):
+    def test_admin_saves_only_own_layout(self):
+        # Layouts are per login: an Admin may save their own Project View layout, but the
+        # save never touches the global default or another login's layout, and shared
+        # (ABS) layouts stay Super User only.
+        from report_gen.models import ReportColumnLayout
+
+        global_row = ReportColumnLayout.objects.create(
+            code="project-master", column_keys=["district", "project_name"]
+        )
+        editor_row = ReportColumnLayout.objects.create(
+            code="project-master",
+            user=self.editor,
+            column_keys=["district", "project_name"],
+        )
         self.client.force_login(self.admin)
         response = self.client.post(
             "/api/app/report-gen/column-layouts/project-master/",
-            data={"column_keys": ["project_name", "district"]},
+            # user_id must be ignored: an Admin cannot write someone else's layout
+            data={"column_keys": ["project_name", "district"], "user_id": self.editor.id},
             content_type="application/json",
         )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
+        own = ReportColumnLayout.objects.get(code="project-master", user=self.admin)
+        self.assertLess(
+            own.column_keys.index("project_name"), own.column_keys.index("district")
+        )
+        global_row.refresh_from_db()
+        editor_row.refresh_from_db()
+        self.assertIsNone(global_row.user_id)
+        self.assertEqual(global_row.column_keys, ["district", "project_name"])
+        self.assertEqual(editor_row.column_keys, ["district", "project_name"])
+        self.assertEqual(ReportColumnLayout.objects.filter(code="project-master").count(), 3)
+
+        shared = self.client.post(
+            "/api/app/report-gen/column-layouts/ABS/",
+            data={"column_keys": ["project_name"]},
+            content_type="application/json",
+        )
+        self.assertEqual(shared.status_code, 403)
+        self.assertFalse(ReportColumnLayout.objects.filter(code="ABS").exists())
 
     def test_su_can_save_and_read_layout(self):
         self.client.force_login(self.su)

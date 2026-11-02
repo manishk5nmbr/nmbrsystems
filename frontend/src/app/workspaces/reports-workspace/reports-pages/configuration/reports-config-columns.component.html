@@ -31,6 +31,63 @@
       @if (!selected()) {
         <p class="panel__empty">Choose a report.</p>
       } @else {
+        @if (isAdmin) {
+          <div class="view-as">
+            <label for="view-as-user">Viewing</label>
+            <select
+              id="view-as-user"
+              class="view-as__select"
+              (change)="viewUser($any($event.target).value)"
+            >
+              <option value="" [selected]="!viewing()">My own layout</option>
+              @for (user of otherUsers(); track user.user_id) {
+                <option [value]="user.user_id" [selected]="viewUserId() === user.user_id">
+                  {{ user.full_name || user.username }} ({{ user.role }}){{
+                    user.layouts.length ? ' · has own layouts' : ''
+                  }}
+                </option>
+              }
+            </select>
+          </div>
+        }
+        @if (viewing()) {
+          <div class="view-banner">
+            <p>
+              Read-only view of
+              <strong>{{ viewedUser()?.full_name || viewedUser()?.username }}</strong
+              >. This is what they see:
+              @switch (viewedSource()) {
+                @case ('personal') {
+                  their own saved layout.
+                }
+                @case ('global') {
+                  the shared default layout (they have not saved their own).
+                }
+                @default {
+                  the built-in order (no layout saved).
+                }
+              }
+            </p>
+            @if (canReset()) {
+              @if (confirmReset()) {
+                <div class="view-banner__confirm">
+                  <span>
+                    Delete {{ viewedUser()?.full_name || viewedUser()?.username }}'s personal
+                    layout for {{ selected()?.name }}? They will fall back to the default.
+                  </span>
+                  <app-btn size="sm" variant="ghost" [disabled]="resetting()" (click)="cancelReset()">
+                    Cancel
+                  </app-btn>
+                  <app-btn size="sm" [disabled]="resetting()" (click)="doReset()">
+                    {{ resetting() ? 'Deleting…' : 'Yes, reset' }}
+                  </app-btn>
+                </div>
+              } @else {
+                <app-btn size="sm" variant="ghost" (click)="askReset()">Reset to default</app-btn>
+              }
+            }
+          </div>
+        }
         <header class="order-head">
           <div>
             <h2 class="panel__title">{{ selected()!.name }}</h2>
@@ -39,13 +96,20 @@
               first and always visible. Save to apply the next time the report is opened.
             </p>
           </div>
-          <div class="order-head__actions">
-            <app-btn size="sm" variant="ghost" [disabled]="saving()" (click)="resetDraft()">
-              Undo changes
-            </app-btn>
-            <app-btn size="sm" [disabled]="saving()" (click)="save()">Save</app-btn>
-          </div>
+          @if (!viewing()) {
+            <div class="order-head__actions">
+              <app-btn size="sm" variant="ghost" [disabled]="saving() || !canEdit()" (click)="resetDraft()">
+                Undo changes
+              </app-btn>
+              <app-btn size="sm" [disabled]="saving() || !canEdit()" (click)="save()">Save</app-btn>
+            </div>
+          }
         </header>
+        @if (!canEdit() && !viewing()) {
+          <p class="panel__lead">
+            This layout is shared by everyone. Only a Super User can change it.
+          </p>
+        }
         @if (error()) {
           <p class="rg-error">{{ error() }}</p>
         }
@@ -73,6 +137,7 @@
                   class="visibility-toggle"
                   [class.visibility-toggle--off]="col.visible === false"
                   [attr.aria-pressed]="col.visible !== false"
+                  [disabled]="!canEdit()"
                   (click)="toggleVisible(i, $event)"
                 >
                   {{ col.visible === false ? 'Unhide' : 'Hide' }}
