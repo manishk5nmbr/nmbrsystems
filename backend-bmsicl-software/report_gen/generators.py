@@ -47,7 +47,7 @@ UI_DATE_COLUMNS = [
     ("updated_date", "Updated"),
 ]
 
-COMPLETED_STATUSES = {"COMPLETED", "HANDED_OVER"}
+COMPLETED_STATUSES = {"COMPLETED"}
 
 R1_HOW = (
     "Projects classified as major are pulled out "

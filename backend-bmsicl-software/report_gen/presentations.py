@@ -329,14 +329,14 @@ DEFAULT_KPI_RIGHT = [
     "fund",
 ]
 BUCKET_LABELS = {
-    "complete": "Complete",
-    "progress": "Progress",
-    "tender": "Tender / Retender",
-    "land_issue": "Land issue",
-    "not_started": "Work not started",
+    "complete": "Completed",
+    "progress": "In-Progress",
+    "tender": "In-Tender",
+    "land_issue": "Land Issue",
+    "not_started": "Work Not Started",
     "dropped": "Dropped",
-    "loa": "LOA/Ag.",
-    "other": "Other",
+    "loa": "LoA/Agreement",
+    "other": "Others",
 }
 ABSTRACT_HEADERS = [
     "S.No",

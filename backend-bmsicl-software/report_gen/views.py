@@ -53,8 +53,9 @@ from .models import (DEFAULT_AGENCY_TYPES, DEFAULT_CONSULTANT_TYPES,
                      IssueCategory, IssueSeverity, Panchayat,
                      PhysicalProgressImage,
                      PhysicalProgressPhoto, PhysicalWorkType,
-                     PresentationPreset, Project, ProjectStatus, ReportRun,
-                     Scheme, Subdivision, UnitMaster)
+                     PresentationPreset, Project, ProjectStatus,
+                     RETIRED_STATUSES, ReportRun, Scheme, Subdivision,
+                     UnitMaster)
 
 from .official_geo import (official_geo_payload, suggest_block,
                            suggest_constituency)
@@ -284,34 +285,50 @@ def _fmt_dt(value):
     return timezone.localtime(value).strftime("%d/%m/%Y %H:%M")
 
 
+_STATUS_LABELS = dict(ProjectStatus.choices)
+
+#: Earlier labels of the current statuses, still accepted on import and edit.
+_EARLIER_STATUS_LABELS = {
+    "not started": ProjectStatus.NOT_STARTED,
+    "loa issued": ProjectStatus.LOA_ISSUED,
+}
+
+
 def _status_label(code):
     if not code:
         return ""
-    labels = {
-        "NOT_STARTED": "Not started",
-        "IN_TENDER": "In tender",
-        "TENDER_FINALISED": "Tender finalised",
-        "LOA_ISSUED": "LOA issued",
-        "IN_PROGRESS": "In progress",
-        "COMPLETED": "Completed",
-        "HANDED_OVER": "Handed over",
-        "TO_BE_DROPPED": "To be dropped",
-        "DROPPED": "Dropped",
-        "ON_HOLD": "On hold",
-        "LAND_ISSUE": "Land Issue",
-    }
-    return labels.get(code, code.replace("_", " ").title())
+    if code in RETIRED_STATUSES:
+        return RETIRED_STATUSES[code][0]
+    return _STATUS_LABELS.get(code, code.replace("_", " ").title())
+
+
+def _status_key(text):
+    """Case, spaces, '-', '/' and '_' do not matter: 'In-Progress' == 'in progress'."""
+    return " ".join(re.sub(r"[-/_]", " ", str(text or "")).lower().split())
 
 
 def _status_codes_matching_label(text):
-    text = (text or "").strip().lower()
-    if not text:
+    key = _status_key(text)
+    if not key:
         return []
+    if key in _EARLIER_STATUS_LABELS:
+        return [_EARLIER_STATUS_LABELS[key]]
     return [
         code
         for code in ProjectStatus.values
-        if _status_label(code).lower() == text or code.lower() == text
+        if _status_key(_STATUS_LABELS[code]) == key or _status_key(code) == key
     ]
+
+
+def retired_status(text):
+    """Retired status label or code -> (its old label, the code it counts as now)."""
+    key = _status_key(text)
+    if not key:
+        return None
+    for code, (label, current) in RETIRED_STATUSES.items():
+        if key in (_status_key(code), _status_key(label)):
+            return label, current
+    return None
 
 
 FUND_LABELS = {
@@ -348,54 +365,35 @@ def _apply_district_filter(qs, district):
     return qs.filter(combined) if combined else qs
 
 
-_CLASSIFIED_STATUSES = (
-    ProjectStatus.COMPLETED,
-    ProjectStatus.HANDED_OVER,
-    ProjectStatus.IN_PROGRESS,
-    ProjectStatus.NOT_STARTED,
-    ProjectStatus.IN_TENDER,
-    ProjectStatus.TENDER_FINALISED,
-    ProjectStatus.LOA_ISSUED,
-    ProjectStatus.ON_HOLD,
-    ProjectStatus.TO_BE_DROPPED,
-    ProjectStatus.DROPPED,
-    ProjectStatus.LAND_ISSUE,
-)
+#: Dashboard count key per status. Blank (or any other value) counts as "others".
+DASHBOARD_STATUS_KEYS = {
+    ProjectStatus.COMPLETED: "completed",
+    ProjectStatus.DROPPED: "dropped",
+    ProjectStatus.IN_PROGRESS: "in_progress",
+    ProjectStatus.IN_TENDER: "tender",
+    ProjectStatus.LOA_ISSUED: "loa",
+    ProjectStatus.OTHERS: "others",
+    ProjectStatus.NOT_STARTED: "not_started",
+    ProjectStatus.LAND_ISSUE: "land_issue",
+}
+STATUS_STAT_KEYS = tuple(DASHBOARD_STATUS_KEYS.values())
 
 
-def _unknown_status_q(prefix=""):
+def _others_status_q(prefix=""):
     field = f"{prefix}status"
-    return Q(**{f"{field}__isnull": True}) | ~Q(
-        **{f"{field}__in": _CLASSIFIED_STATUSES}
-    )
+    known = [code for code in DASHBOARD_STATUS_KEYS if code != ProjectStatus.OTHERS]
+    return Q(**{f"{field}__isnull": True}) | ~Q(**{f"{field}__in": known})
 
 
 def _serialize_district_row(name, region, division, stats, aa_in_crore=False):
-    projects = stats.get("project_count") or 0
-    in_progress = stats.get("in_progress") or 0
-    completed = stats.get("completed") or 0
-    not_started = stats.get("not_started") or 0
-    tender = stats.get("tender") or 0
-    held = stats.get("held") or 0
-    land_issue = stats.get("land_issue") or 0
-    classified = in_progress + completed + not_started + tender + held + land_issue
-    unknowns = stats.get("unknowns")
-    if unknowns is None:
-        unknowns = max(0, projects - classified)
     # Lifecycle AA amounts are stored in rupees; always format as crore for display.
     aa_cr = _fmt_cr(stats.get("aa_rupees"))
     return {
         "name": name,
         "region": region or "",
         "division": division or "",
-        "projects": projects,
-        "in_progress": in_progress,
-        "completed": completed,
-        "not_started": not_started,
-        "tender": tender,
-        "held": held,
-        "unknowns": unknowns,
-        "land_issue": land_issue,
+        "projects": stats.get("project_count") or 0,
+        **{key: stats.get(key) or 0 for key in STATUS_STAT_KEYS},
         "aa_cr": aa_cr,
     }
 
@@ -403,41 +401,14 @@ def _serialize_district_row(name, region, division, stats, aa_in_crore=False):
 def _empty_master_district_stats():
     return {
         "project_count": 0,
-        "in_progress": 0,
-        "completed": 0,
-        "not_started": 0,
-        "tender": 0,
-        "held": 0,
-        "unknowns": 0,
-        "land_issue": 0,
+        **dict.fromkeys(STATUS_STAT_KEYS, 0),
         "aa_rupees": None,
     }
 
 
 def _add_master_status(stats, status):
     stats["project_count"] += 1
-    if status == ProjectStatus.IN_PROGRESS:
-        stats["in_progress"] += 1
-    elif status in {ProjectStatus.COMPLETED, ProjectStatus.HANDED_OVER}:
-        stats["completed"] += 1
-    elif status == ProjectStatus.NOT_STARTED:
-        stats["not_started"] += 1
-    elif status in {
-        ProjectStatus.IN_TENDER,
-        ProjectStatus.TENDER_FINALISED,
-        ProjectStatus.LOA_ISSUED,
-    }:
-        stats["tender"] += 1
-    elif status in {
-        ProjectStatus.ON_HOLD,
-        ProjectStatus.TO_BE_DROPPED,
-        ProjectStatus.DROPPED,
-    }:
-        stats["held"] += 1
-    elif status == ProjectStatus.LAND_ISSUE:
-        stats["land_issue"] += 1
-    else:
-        stats["unknowns"] += 1
+    stats[DASHBOARD_STATUS_KEYS.get(status, "others")] += 1
 
 
 def _master_district_stat_map(request):
@@ -482,35 +453,13 @@ def stats(request):
 
     projects = apply_project_scope(master_base_qs(), request)
     status = projects.aggregate(
-        completed=Count(
-            "pk",
-            filter=Q(status__in=[ProjectStatus.COMPLETED, ProjectStatus.HANDED_OVER]),
-        ),
-        in_progress=Count("pk", filter=Q(status=ProjectStatus.IN_PROGRESS)),
-        not_started=Count("pk", filter=Q(status=ProjectStatus.NOT_STARTED)),
-        tender=Count(
-            "pk",
-            filter=Q(
-                status__in=[
-                    ProjectStatus.IN_TENDER,
-                    ProjectStatus.TENDER_FINALISED,
-                    ProjectStatus.LOA_ISSUED,
-                ]
-            ),
-        ),
-        held=Count(
-            "pk",
-            filter=Q(
-                status__in=[
-                    ProjectStatus.ON_HOLD,
-                    ProjectStatus.TO_BE_DROPPED,
-                    ProjectStatus.DROPPED,
-                ]
-            ),
-        ),
+        **{
+            key: Count("pk", filter=Q(status=code))
+            for code, key in DASHBOARD_STATUS_KEYS.items()
+            if key != "others"
+        },
+        others=Count("pk", filter=_others_status_q()),
         blank=Count("pk", filter=Q(status="") | Q(status__isnull=True)),
-        unknowns=Count("pk", filter=_unknown_status_q()),
-        land_issue=Count("pk", filter=Q(status=ProjectStatus.LAND_ISSUE)),
     )
     funds = []
     for row in (

@@ -1,6 +1,6 @@
 """Status column: Excel import sets the project form status, the Projects
-grid / exports / reports show it, and old files without the column still
-import the way they did before."""
+grid / exports / reports show it. Status and Current Status are separate:
+Current Status text never sets Status."""
 
 from datetime import date
 
@@ -41,8 +41,41 @@ class ParseStatusTextTests(SimpleTestCase):
     def test_case_spaces_and_codes_are_accepted(self):
         self.assertEqual(parse_status_text("COMPLETED"), "COMPLETED")
         self.assertEqual(parse_status_text("  in   progress "), "IN_PROGRESS")
+        self.assertEqual(parse_status_text("In-Progress"), "IN_PROGRESS")
         self.assertEqual(parse_status_text("land issue"), "LAND_ISSUE")
-        self.assertEqual(parse_status_text("on_hold"), "ON_HOLD")
+        self.assertEqual(parse_status_text("loa/agreement"), "LOA_ISSUED")
+        self.assertEqual(parse_status_text("others"), "OTHERS")
+
+    def test_earlier_labels_still_map(self):
+        self.assertEqual(parse_status_text("Not started"), "NOT_STARTED")
+        self.assertEqual(parse_status_text("LOA issued"), "LOA_ISSUED")
+
+    def test_retired_statuses_map_to_the_eight(self):
+        cases = {
+            "Handed over": "COMPLETED",
+            "To be dropped": "DROPPED",
+            "Tender finalised": "IN_TENDER",
+            "On hold": "OTHERS",
+            "on_hold": "OTHERS",
+        }
+        for text, code in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(parse_status_text(text), code)
+
+    def test_form_offers_exactly_eight_statuses(self):
+        self.assertEqual(
+            [_status_label(code) for code in ProjectStatus.values],
+            [
+                "Completed",
+                "Dropped",
+                "In-Progress",
+                "In-Tender",
+                "LoA/Agreement",
+                "Others",
+                "Work Not Started",
+                "Land Issue",
+            ],
+        )
 
     def test_unknown_or_blank_text_is_never_guessed(self):
         for text in ("", "   ", "Complete", "Ongoing", "Chal raha hai", "Inprogress"):
@@ -95,18 +128,50 @@ class StatusImportTests(_ExportImportTestCase):
         return self._import(wb, as_on)
 
     def test_status_column_sets_project_status(self):
-        self._import_rows([_row("On hold", "Work going on")])
-        self.assertEqual(Project.objects.get().status, ProjectStatus.ON_HOLD)
+        self._import_rows([_row("Others", "Work going on")])
+        self.assertEqual(Project.objects.get().status, ProjectStatus.OTHERS)
 
     def test_status_column_wins_over_current_status(self):
-        self._import_rows([_row("Tender finalised", "Work in progress")])
-        self.assertEqual(Project.objects.get().status, ProjectStatus.TENDER_FINALISED)
+        self._import_rows([_row("In-Tender", "Work in progress")])
+        self.assertEqual(Project.objects.get().status, ProjectStatus.IN_TENDER)
 
-    def test_blank_status_falls_back_to_current_status(self):
-        self._import_rows([_row("", "Land not available")])
-        self.assertEqual(Project.objects.get().status, ProjectStatus.LAND_ISSUE)
+    def test_retired_status_is_mapped_and_flagged(self):
+        batch, _result = self._import_rows([_row("On hold", "Work going on")])
+        self.assertEqual(Project.objects.get().status, ProjectStatus.OTHERS)
+        issue = ImportIssue.objects.get(batch=batch, issue_type="RETIRED_STATUS")
+        self.assertEqual(issue.raw_value, "On hold")
+        self.assertEqual(issue.severity, IssueSeverity.WARN)
+        self.assertIn("no longer a status", issue.suggested_value)
+        self.assertFalse(
+            ImportIssue.objects.filter(batch=batch, issue_type="UNKNOWN_STATUS").exists()
+        )
 
-    def test_file_without_status_column_imports_as_before(self):
+    def test_current_status_never_sets_status(self):
+        for text in ("Land not available", "NOC awaited", "Work in progress"):
+            with self.subTest(text=text):
+                Project.objects.all().delete()
+                self._import_rows([_row("", text)])
+                project = Project.objects.get()
+                self.assertEqual(project.status, "")
+
+    def test_blank_status_keeps_saved_status_whatever_current_status_says(self):
+        self._import_rows([_row("In-Progress")])
+        batch, _result = self._import_rows(
+            [_row("", "Work completed")], as_on=date(2026, 10, 5)
+        )
+        self.assertEqual(Project.objects.get().status, ProjectStatus.IN_PROGRESS)
+        issue = ImportIssue.objects.get(batch=batch, issue_type="BLANK_STATUS")
+        self.assertEqual(issue.column_name, "Status")
+        self.assertEqual(issue.severity, IssueSeverity.WARN)
+        self.assertIn("keeps its saved Status", issue.suggested_value)
+
+    def test_filled_status_has_no_blank_warning(self):
+        batch, _result = self._import_rows([_row("Completed")])
+        self.assertFalse(
+            ImportIssue.objects.filter(batch=batch, issue_type="BLANK_STATUS").exists()
+        )
+
+    def test_file_without_status_column_leaves_status_blank(self):
         self._seed(
             [
                 [
@@ -122,7 +187,7 @@ class StatusImportTests(_ExportImportTestCase):
                 ]
             ]
         )
-        self.assertEqual(Project.objects.get().status, ProjectStatus.IN_PROGRESS)
+        self.assertEqual(Project.objects.get().status, "")
         self.assertFalse(
             ImportIssue.objects.filter(issue_type="UNKNOWN_STATUS").exists()
         )
@@ -140,35 +205,35 @@ class StatusImportTests(_ExportImportTestCase):
         self.assertEqual(issue.raw_value, "Chal raha hai")
         self.assertEqual(issue.severity, IssueSeverity.WARN)
 
-    def test_unknown_status_on_new_project_uses_current_status(self):
+    def test_unknown_status_on_new_project_stays_blank(self):
         self._import_rows([_row("Ongoing", "Not started")])
-        self.assertEqual(Project.objects.get().status, ProjectStatus.NOT_STARTED)
+        self.assertEqual(Project.objects.get().status, "")
 
     def test_download_has_status_and_round_trip_keeps_it(self):
-        self._import_rows([_row("Tender finalised", "Work in progress")])
+        self._import_rows([_row("In-Tender", "Work in progress")])
         wb = self._download()
         ws = wb["All Projects"]
         status_col = self._column(ws, "Status")
-        self.assertEqual(ws.cell(2, status_col).value, "Tender finalised")
+        self.assertEqual(ws.cell(2, status_col).value, "In-Tender")
         self.assertEqual(status_col + 1, self._column(ws, "Current Status"))
 
         _batch, result = self._import(wb, date(2026, 10, 5))
 
         self.assertEqual(result["updated"], 1)
-        self.assertEqual(Project.objects.get().status, ProjectStatus.TENDER_FINALISED)
+        self.assertEqual(Project.objects.get().status, ProjectStatus.IN_TENDER)
 
     def test_edited_status_in_downloaded_file_updates_project(self):
         self._import_rows([_row("In progress")])
         wb = self._download()
         ws = wb["All Projects"]
-        ws.cell(2, self._column(ws, "Status")).value = "Handed over"
+        ws.cell(2, self._column(ws, "Status")).value = "Dropped"
 
         self._import(wb, date(2026, 10, 5))
 
-        self.assertEqual(Project.objects.get().status, ProjectStatus.HANDED_OVER)
+        self.assertEqual(Project.objects.get().status, ProjectStatus.DROPPED)
 
     def test_blank_status_in_downloaded_file_keeps_saved_status(self):
-        self._import_rows([_row("On hold")])
+        self._import_rows([_row("Others")])
         wb = self._download()
         ws = wb["All Projects"]
         ws.cell(2, self._column(ws, "Status")).value = None
@@ -176,7 +241,7 @@ class StatusImportTests(_ExportImportTestCase):
 
         self._import(wb, date(2026, 10, 5))
 
-        self.assertEqual(Project.objects.get().status, ProjectStatus.ON_HOLD)
+        self.assertEqual(Project.objects.get().status, ProjectStatus.OTHERS)
 
     def test_imported_status_reaches_grid_and_reports(self):
         from report_gen.abstract import _collect_facts
@@ -185,8 +250,8 @@ class StatusImportTests(_ExportImportTestCase):
 
         self._import_rows(
             [
-                _row("On hold", "Work going on", name="HWC Alpha"),
-                _row("Tender finalised", "Work in progress", name="HWC Beta"),
+                _row("Others", "Work going on", name="HWC Alpha"),
+                _row("In-Tender", "Work in progress", name="HWC Beta"),
                 _row("Completed", "Tender floated", name="HWC Gamma"),
             ]
         )
@@ -198,8 +263,8 @@ class StatusImportTests(_ExportImportTestCase):
         self.assertEqual(
             grid,
             {
-                "HWC Alpha": "On hold",
-                "HWC Beta": "Tender finalised",
+                "HWC Alpha": "Others",
+                "HWC Beta": "In-Tender",
                 "HWC Gamma": "Completed",
             },
         )

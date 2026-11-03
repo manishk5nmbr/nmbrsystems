@@ -31,18 +31,15 @@ class BucketTests(SimpleTestCase):
     def test_status_buckets(self):
         cases = {
             ProjectStatus.COMPLETED: "completed",
-            ProjectStatus.HANDED_OVER: "completed",
+            ProjectStatus.DROPPED: "dropped",
             ProjectStatus.IN_PROGRESS: "in_progress",
             ProjectStatus.IN_TENDER: "tender",
-            ProjectStatus.TENDER_FINALISED: "tender",
             ProjectStatus.LOA_ISSUED: "loa",
+            ProjectStatus.OTHERS: "others",
             ProjectStatus.NOT_STARTED: "not_started",
-            ProjectStatus.ON_HOLD: "held",
-            ProjectStatus.TO_BE_DROPPED: "held",
-            ProjectStatus.DROPPED: "held",
             ProjectStatus.LAND_ISSUE: "land_issue",
-            "": "unknown",
-            None: "unknown",
+            "": "others",
+            None: "others",
         }
         for status, bucket in cases.items():
             with self.subTest(status=status):
@@ -117,7 +114,7 @@ class SchemeDashboardViewTests(TestCase):
         self.assertEqual(data["total"], Project.objects.count())
         counts = self._counts(data)
         self.assertEqual(sum(counts.values()), 5)
-        self.assertEqual(counts["unknown"], 1)
+        self.assertEqual(counts["others"], 1)
 
     def test_scheme_filter_splits_tender_and_loa(self):
         data = self._get(scheme=self.xvfc.id)
@@ -216,7 +213,7 @@ class CaptureSnapshotTests(TestCase):
         self.assertEqual(capture_status_snapshot(month), 2)
         rows = SchemeStatusSnapshot.objects.filter(month=month)
         self.assertEqual(rows.count(), 2)
-        self.assertEqual(sum(row.completed + row.unknown for row in rows), 2)
+        self.assertEqual(sum(row.completed + row.others for row in rows), 2)
 
     def test_other_months_are_kept(self):
         capture_status_snapshot(date(2026, 8, 1))

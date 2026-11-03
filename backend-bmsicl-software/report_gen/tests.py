@@ -1257,9 +1257,8 @@ class AbstractSummaryTests(TestCase):
         from report_gen.abstract import bucket_key, build_abstract_preview
 
         self.assertEqual(bucket_key("COMPLETED"), "complete")
-        self.assertEqual(bucket_key("HANDED_OVER"), "complete")
-        self.assertEqual(bucket_key("TO_BE_DROPPED"), "dropped")
-        self.assertEqual(bucket_key("ON_HOLD"), "other")
+        self.assertEqual(bucket_key("DROPPED"), "dropped")
+        self.assertEqual(bucket_key("OTHERS"), "other")
         self.assertEqual(bucket_key(""), "other")
 
         pack = build_abstract_preview(date(2026, 9, 7))

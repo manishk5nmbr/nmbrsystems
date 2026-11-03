@@ -310,16 +310,13 @@ const LINKED_FIELD_KEYS = new Set(
 );
 
 const STATUS_OPTIONS = [
-  { value: 'NOT_STARTED', label: 'Not started' },
-  { value: 'IN_TENDER', label: 'In tender' },
-  { value: 'TENDER_FINALISED', label: 'Tender finalised' },
-  { value: 'LOA_ISSUED', label: 'LOA issued' },
-  { value: 'IN_PROGRESS', label: 'In progress' },
   { value: 'COMPLETED', label: 'Completed' },
-  { value: 'HANDED_OVER', label: 'Handed over' },
-  { value: 'TO_BE_DROPPED', label: 'To be dropped' },
   { value: 'DROPPED', label: 'Dropped' },
-  { value: 'ON_HOLD', label: 'On hold' },
+  { value: 'IN_PROGRESS', label: 'In-Progress' },
+  { value: 'IN_TENDER', label: 'In-Tender' },
+  { value: 'LOA_ISSUED', label: 'LoA/Agreement' },
+  { value: 'OTHERS', label: 'Others' },
+  { value: 'NOT_STARTED', label: 'Work Not Started' },
   { value: 'LAND_ISSUE', label: 'Land Issue' },
 ];
 

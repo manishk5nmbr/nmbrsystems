@@ -14,15 +14,17 @@ export interface ReportFundStat {
   count: number;
 }
 
+/** One count per Project Status; blank counts as Others. */
 export interface ReportStatusStat {
   completed: number;
+  dropped: number;
   in_progress: number;
-  not_started: number;
   tender: number;
-  held: number;
+  loa: number;
+  others: number;
+  not_started: number;
+  land_issue: number;
   blank: number;
-  unknowns?: number;
-  land_issue?: number;
 }
 
 export interface ReportStats {
@@ -38,13 +40,13 @@ export interface ReportStats {
 
 export type SchemeStatusKey =
   | 'completed'
+  | 'dropped'
   | 'in_progress'
   | 'tender'
   | 'loa'
+  | 'others'
   | 'not_started'
-  | 'held'
-  | 'land_issue'
-  | 'unknown';
+  | 'land_issue';
 
 export interface SchemeDashboardScheme {
   id: number;
@@ -135,13 +137,14 @@ export interface DistrictSummaryRow {
   region: string;
   division: string;
   projects: number;
-  in_progress: number;
   completed: number;
-  not_started: number;
+  dropped: number;
+  in_progress: number;
   tender: number;
-  held: number;
-  unknowns?: number;
-  land_issue?: number;
+  loa: number;
+  others: number;
+  not_started: number;
+  land_issue: number;
   aa_cr: string;
 }
 
@@ -2117,18 +2120,13 @@ export function compareMixedText(left: string, right: string): number {
 /** Default grid order: ongoing → land issues → tender → completed → others. */
 const STATUS_DISPLAY_RANK: Record<string, number> = {
   IN_PROGRESS: 0,
-  'In progress': 0,
+  'In-Progress': 0,
   LAND_ISSUE: 1,
   'Land Issue': 1,
-  'Land issue': 1,
   IN_TENDER: 2,
-  'In tender': 2,
-  TENDER_FINALISED: 2,
-  'Tender finalised': 2,
+  'In-Tender': 2,
   COMPLETED: 3,
   Completed: 3,
-  HANDED_OVER: 3,
-  'Handed over': 3,
 };
 
 export const STATUS_PRIORITY_SORT_KEY = 'status_priority';

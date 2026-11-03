@@ -23,20 +23,16 @@ from .schema_models import FinancialProgress, PhysicalProgress
 
 logger = logging.getLogger(__name__)
 
-#: (key, label, statuses). Same grouping as the Dashboard, with LoA split out of Tender.
+#: (key, label, statuses). Same eight statuses as the Dashboard; blank counts as Others.
 STATUS_BUCKETS = (
-    ("completed", "Completed", (ProjectStatus.COMPLETED, ProjectStatus.HANDED_OVER)),
-    ("in_progress", "In Progress", (ProjectStatus.IN_PROGRESS,)),
-    ("tender", "Tender", (ProjectStatus.IN_TENDER, ProjectStatus.TENDER_FINALISED)),
-    ("loa", "LoA", (ProjectStatus.LOA_ISSUED,)),
-    ("not_started", "Not Started", (ProjectStatus.NOT_STARTED,)),
-    (
-        "held",
-        "Held / Dropped",
-        (ProjectStatus.ON_HOLD, ProjectStatus.TO_BE_DROPPED, ProjectStatus.DROPPED),
-    ),
+    ("completed", "Completed", (ProjectStatus.COMPLETED,)),
+    ("dropped", "Dropped", (ProjectStatus.DROPPED,)),
+    ("in_progress", "In-Progress", (ProjectStatus.IN_PROGRESS,)),
+    ("tender", "In-Tender", (ProjectStatus.IN_TENDER,)),
+    ("loa", "LoA/Agreement", (ProjectStatus.LOA_ISSUED,)),
+    ("others", "Others", (ProjectStatus.OTHERS,)),
+    ("not_started", "Work Not Started", (ProjectStatus.NOT_STARTED,)),
     ("land_issue", "Land Issue", (ProjectStatus.LAND_ISSUE,)),
-    ("unknown", "Unknown", ()),
 )
 BUCKET_KEYS = tuple(key for key, _label, _statuses in STATUS_BUCKETS)
 _BUCKET_BY_STATUS = {
@@ -57,7 +53,7 @@ TREND_MONTHS = 12
 
 
 def status_bucket(status) -> str:
-    return _BUCKET_BY_STATUS.get(status or "", "unknown")
+    return _BUCKET_BY_STATUS.get(status or "", "others")
 
 
 def _month_start(day: date) -> date:

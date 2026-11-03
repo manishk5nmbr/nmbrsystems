@@ -876,13 +876,13 @@ def retain_geo_names(project: Project, district: District | None) -> None:
 
 
 def infer_status(text: str) -> str:
+    """Status guessed from Current Status text. Only the old 0015/0018 data
+    migrations use it; imports and edits never set Status from Current Status."""
     t = (text or "").lower()
     if "handed over" in t or "handover" in t:
-        return "HANDED_OVER"
+        return "COMPLETED"
     if "completed" in t or t.strip() == "complete":
         return "COMPLETED"
-    if "dropped" in t and "to be" in t:
-        return "TO_BE_DROPPED"
     if "dropped" in t:
         return "DROPPED"
     if re.search(r"(^|[^A-Za-z])land", t):
@@ -900,21 +900,25 @@ def infer_status(text: str) -> str:
 
 def parse_status_text(text: str) -> str:
     """Status column value -> ProjectStatus code, matched exactly against the
-    project form's labels (or codes), ignoring case and extra spaces. Returns ""
-    for unknown text — never a guess."""
-    from .views import _status_codes_matching_label
+    project form's labels (or codes), ignoring case, extra spaces, '-' and '/'.
+    A retired status (Handed over, On hold, ...) maps to the status it counts as
+    now. Returns "" for unknown text — never a guess."""
+    from .views import _status_codes_matching_label, retired_status
 
-    codes = _status_codes_matching_label(" ".join((text or "").split()))
-    return codes[0] if len(codes) == 1 else ""
+    codes = _status_codes_matching_label(text)
+    if len(codes) == 1:
+        return codes[0]
+    retired = retired_status(text)
+    return retired[1] if retired else ""
 
 
 def _import_status(row: ParsedRow) -> str | None:
-    """Status for an import row. A filled Status column wins over the status
-    inferred from Current Status; unknown Status text returns None so the
-    saved status is kept (the preview flags it as UNKNOWN_STATUS)."""
+    """Status for an import row, read only from the Status column — Current
+    Status never sets it. Blank or unknown Status returns None so the saved
+    status is kept (the preview flags unknown text as UNKNOWN_STATUS)."""
     if row.project_status_raw:
         return parse_status_text(row.project_status_raw) or None
-    return infer_status(row.status_text)
+    return None
 
 
 def create_import_batch(
@@ -992,6 +996,8 @@ def _collect_import_issues(
 ) -> list[ImportIssue]:
     """Build warning rows for unknown masters. Lookups are cached — empty masters
     after a register clear must not re-query / re-suggest on every Excel row."""
+    from .views import _status_label, retired_status
+
     district_cache: dict[tuple[str, str], District | None] = {}
     scheme_cache: dict[str, Scheme | None] = {}
     agency_cache: dict[str, Agency | None] = {}
@@ -1116,7 +1122,41 @@ def _collect_import_issues(
                     )
                 )
 
-        if row.project_status_raw and not parse_status_text(row.project_status_raw):
+        retired = retired_status(row.project_status_raw)
+        if not (row.project_status_raw or "").strip():
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="Status",
+                    raw_value="",
+                    issue_type="BLANK_STATUS",
+                    severity=IssueSeverity.WARN,
+                    suggested_value=(
+                        "Status is blank: an existing project keeps its saved "
+                        "Status; a new project is saved blank and counted as Others"
+                    ),
+                )
+            )
+        elif retired:
+            old_label, current = retired
+            issues.append(
+                ImportIssue(
+                    batch=batch,
+                    source_sheet=row.source_sheet,
+                    source_row=row.source_row,
+                    column_name="Status",
+                    raw_value=row.project_status_raw,
+                    issue_type="RETIRED_STATUS",
+                    severity=IssueSeverity.WARN,
+                    suggested_value=(
+                        f"{_status_label(current)} ('{old_label}' is no longer a "
+                        f"status, so it is saved as {_status_label(current)})"
+                    )[:255],
+                )
+            )
+        elif row.project_status_raw and not parse_status_text(row.project_status_raw):
             issues.append(
                 ImportIssue(
                     batch=batch,
@@ -2161,8 +2201,8 @@ def _apply_rows(
             if incoming and cache.by_sanction.get(_alias_key(incoming)):
                 incoming = None
             defaults["project_letter_num"] = incoming
-            # Unknown Status text has no saved status to keep on a new project.
-            defaults.setdefault("status", infer_status(row.status_text))
+            # A new project with a blank or unknown Status stays blank (counted as Others).
+            defaults.setdefault("status", "")
             project = Project(
                 natural_key=natural_key,
                 natural_key_collision_seq=seq,

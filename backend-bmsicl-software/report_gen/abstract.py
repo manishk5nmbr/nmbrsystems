@@ -11,7 +11,7 @@ from openpyxl.utils import get_column_letter
 
 from .generators import (HEADER_FILL, R1_SHEETS, THIN, TITLE_FILL, _data_style,
                          _header_style, _save_run, excel_filename)
-from .models import District
+from .models import District, ProjectStatus
 
 UNASSIGNED = "Unassigned"
 INVALID_SHEET = "".maketrans({c: " " for c in r"\/*?:[]"})
@@ -34,88 +34,56 @@ COLUMN_LEGEND = [
     },
     {
         "column": "Completed",
-        "description": "Count of completed projects, from Status as of the as-on date.",
+        "description": "Count of projects whose Status is Completed.",
     },
     {
-        "column": "In Progress",
-        "description": "Count of projects where work is ongoing.",
+        "column": "In-Progress",
+        "description": "Count of projects whose Status is In-Progress.",
     },
     {
-        "column": "In Tender / Re-Tender",
-        "description": "Count of projects in Tender / Re-tender.",
+        "column": "In-Tender",
+        "description": "Count of projects whose Status is In-Tender.",
     },
     {
         "column": "Land Issue",
-        "description": "Count of projects having Land issue.",
+        "description": "Count of projects whose Status is Land Issue.",
     },
     {
         "column": "Work Not Started",
-        "description": "Count of projects where work has not started.",
+        "description": "Count of projects whose Status is Work Not Started.",
     },
     {
         "column": "Dropped",
-        "description": "Count of projects proposed to be dropped or already dropped.",
+        "description": "Count of projects whose Status is Dropped.",
     },
     {
-        "column": "LOA / Ag.",
-        "description": "Count of projects in the LoA / agreement phase.",
+        "column": "LoA/Agreement",
+        "description": "Count of projects whose Status is LoA/Agreement.",
     },
     {
-        "column": "Other",
-        "description": "Count of projects in NOC awaited, on hold, blank, or any other status.",
+        "column": "Others",
+        "description": "Count of projects whose Status is Others or blank.",
     },
 ]
 
 STATUS_MAP = [
-    {
-        "bucket": "Complete",
-        "key": "complete",
-        "statuses": "Completed, Handed over",
-    },
-    {
-        "bucket": "Progress",
-        "key": "progress",
-        "statuses": "In progress",
-    },
-    {
-        "bucket": "Tender / Retender",
-        "key": "tender",
-        "statuses": "In tender, Tender finalised",
-    },
-    {
-        "bucket": "Land issue",
-        "key": "land_issue",
-        "statuses": "Land issue",
-    },
-    {
-        "bucket": "Work not started",
-        "key": "not_started",
-        "statuses": "Not started",
-    },
-    {
-        "bucket": "Dropped",
-        "key": "dropped",
-        "statuses": "Dropped, To be dropped",
-    },
-    {
-        "bucket": "LOA/Ag.",
-        "key": "loa",
-        "statuses": "LOA issued",
-    },
-    {
-        "bucket": "Other",
-        "key": "other",
-        "statuses": "On hold, blank, or any status not listed above",
-    },
+    {"bucket": "Completed", "key": "complete", "statuses": "Completed"},
+    {"bucket": "In-Progress", "key": "progress", "statuses": "In-Progress"},
+    {"bucket": "In-Tender", "key": "tender", "statuses": "In-Tender"},
+    {"bucket": "Land Issue", "key": "land_issue", "statuses": "Land Issue"},
+    {"bucket": "Work Not Started", "key": "not_started", "statuses": "Work Not Started"},
+    {"bucket": "Dropped", "key": "dropped", "statuses": "Dropped"},
+    {"bucket": "LoA/Agreement", "key": "loa", "statuses": "LoA/Agreement"},
+    {"bucket": "Others", "key": "other", "statuses": "Others, or Status left blank"},
 ]
 
 BUCKET_CODES = (
-    ("complete", {"COMPLETED", "HANDED_OVER"}),
+    ("complete", {"COMPLETED"}),
     ("progress", {"IN_PROGRESS"}),
-    ("tender", {"IN_TENDER", "TENDER_FINALISED"}),
+    ("tender", {"IN_TENDER"}),
     ("land_issue", {"LAND_ISSUE"}),
     ("not_started", {"NOT_STARTED"}),
-    ("dropped", {"DROPPED", "TO_BE_DROPPED"}),
+    ("dropped", {"DROPPED"}),
     ("loa", {"LOA_ISSUED"}),
 )
 
@@ -126,26 +94,12 @@ STATUS_DISPLAY_RANK = {
     "IN_PROGRESS": 0,
     "LAND_ISSUE": 1,
     "IN_TENDER": 2,
-    "TENDER_FINALISED": 2,
     "COMPLETED": 3,
-    "HANDED_OVER": 3,
 }
 STATUS_DISPLAY_OTHER_RANK = 4
 STATUS_PRIORITY_SORT_KEY = "status_priority"
 
-STATUS_LABELS = {
-    "NOT_STARTED": "Not started",
-    "IN_TENDER": "In tender",
-    "TENDER_FINALISED": "Tender finalised",
-    "LOA_ISSUED": "LOA issued",
-    "IN_PROGRESS": "In progress",
-    "COMPLETED": "Completed",
-    "HANDED_OVER": "Handed over",
-    "TO_BE_DROPPED": "To be dropped",
-    "DROPPED": "Dropped",
-    "ON_HOLD": "On hold",
-    "LAND_ISSUE": "Land Issue",
-}
+STATUS_LABELS = dict(ProjectStatus.choices)
 
 SCHEME_LABELS = {
     "HEALTH-DEPT": "Health Dept",
@@ -210,15 +164,15 @@ METRIC_COLUMNS = [
     ("approved", "Nos of Project Approved"),
     ("total_cost", "Total Cost (Approx)"),
     ("unit_cost", "Unit Cost (In Cr)"),
-    ("complete", "Complete"),
-    ("progress", "Progress"),
-    ("tender", "Tender / Retender"),
-    ("land_issue", "Land issue"),
-    ("not_started", "Work not started"),
+    ("complete", "Completed"),
+    ("progress", "In-Progress"),
+    ("tender", "In-Tender"),
+    ("land_issue", "Land Issue"),
+    ("not_started", "Work Not Started"),
     ("dropped", "Dropped"),
-    ("loa", "LOA/Ag."),
-    ("other", "Other"),
-    ("other_remark", "Other's Remark"),
+    ("loa", "LoA/Agreement"),
+    ("other", "Others"),
+    ("other_remark", "Others' Remark"),
 ]
 
 COST_COLUMNS = [
@@ -238,15 +192,15 @@ COUNT_COLUMNS = [
     ("sl_no", "Sr. No."),
     ("name", "Name of District"),
     ("approved", "Nos of Project Approved"),
-    ("complete", "Complete"),
-    ("progress", "Progress"),
-    ("tender", "Tender / Retender"),
-    ("land_issue", "Land issue"),
-    ("not_started", "Work not started"),
+    ("complete", "Completed"),
+    ("progress", "In-Progress"),
+    ("tender", "In-Tender"),
+    ("land_issue", "Land Issue"),
+    ("not_started", "Work Not Started"),
     ("dropped", "Dropped"),
-    ("loa", "LOA/Ag."),
-    ("other", "Other"),
-    ("other_remark", "Other's Remark"),
+    ("loa", "LoA/Agreement"),
+    ("other", "Others"),
+    ("other_remark", "Others' Remark"),
 ]
 
 def _ordered_abs_columns(pairs):

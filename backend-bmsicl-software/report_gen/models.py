@@ -89,17 +89,24 @@ def progression_file_upload(instance, filename):
 
 
 class ProjectStatus(models.TextChoices):
-    NOT_STARTED = "NOT_STARTED"
-    IN_TENDER = "IN_TENDER"
-    TENDER_FINALISED = "TENDER_FINALISED"
-    LOA_ISSUED = "LOA_ISSUED"
-    IN_PROGRESS = "IN_PROGRESS"
-    COMPLETED = "COMPLETED"
-    HANDED_OVER = "HANDED_OVER"
-    TO_BE_DROPPED = "TO_BE_DROPPED"
-    DROPPED = "DROPPED"
-    ON_HOLD = "ON_HOLD"
-    LAND_ISSUE = "LAND_ISSUE"
+    COMPLETED = "COMPLETED", "Completed"
+    DROPPED = "DROPPED", "Dropped"
+    IN_PROGRESS = "IN_PROGRESS", "In-Progress"
+    IN_TENDER = "IN_TENDER", "In-Tender"
+    LOA_ISSUED = "LOA_ISSUED", "LoA/Agreement"
+    OTHERS = "OTHERS", "Others"
+    NOT_STARTED = "NOT_STARTED", "Work Not Started"
+    LAND_ISSUE = "LAND_ISSUE", "Land Issue"
+
+
+#: Retired status codes and labels -> the status they count as now. Old Excel
+#: files may still carry them; the import maps them and flags RETIRED_STATUS.
+RETIRED_STATUSES = {
+    "HANDED_OVER": ("Handed over", ProjectStatus.COMPLETED),
+    "TO_BE_DROPPED": ("To be dropped", ProjectStatus.DROPPED),
+    "TENDER_FINALISED": ("Tender finalised", ProjectStatus.IN_TENDER),
+    "ON_HOLD": ("On hold", ProjectStatus.OTHERS),
+}
 
 
 class ImportBatchStatus(models.TextChoices):
@@ -759,9 +766,9 @@ class SchemeStatusSnapshot(BaseModel):
     tender = models.PositiveIntegerField(default=0)
     loa = models.PositiveIntegerField(default=0)
     not_started = models.PositiveIntegerField(default=0)
-    held = models.PositiveIntegerField(default=0)
+    dropped = models.PositiveIntegerField(default=0)
     land_issue = models.PositiveIntegerField(default=0)
-    unknown = models.PositiveIntegerField(default=0)
+    others = models.PositiveIntegerField(default=0)
 
     class Meta:
         db_table = "rg_scheme_status_snapshots"

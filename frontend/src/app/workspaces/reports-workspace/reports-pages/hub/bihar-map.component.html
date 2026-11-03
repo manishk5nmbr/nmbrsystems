@@ -41,13 +41,9 @@
         <span>{{ district.region }} Bihar · {{ district.division }}</span>
         <ul>
           <li>{{ district.projects }} projects</li>
-          <li>{{ district.completed }} completed</li>
-          <li>{{ district.in_progress }} in progress</li>
-          <li>{{ district.tender }} tender / LoA</li>
-          <li>{{ district.not_started }} not started</li>
-          <li>{{ district.held }} held / dropped</li>
-          <li>{{ district.land_issue }} land issue</li>
-          <li>{{ district.unknowns }} unknowns</li>  
+          @for (item of statusMetrics; track item.id) {
+            <li>{{ district.counts[item.id] }} {{ item.label }}</li>
+          }
         </ul>
         <span class="bihar-map__hint">Click to open Project metadata</span>
       </aside>

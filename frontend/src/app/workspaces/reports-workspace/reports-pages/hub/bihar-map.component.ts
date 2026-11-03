@@ -2,15 +2,28 @@ import { Component, computed, input, output, signal } from '@angular/core';
 import { DistrictSummaryRow } from '../../reports-services/reports-api.service';
 import biharMap from './bihar-districts.json';
 
-type MapMetric =
-  | 'projects'
+type StatusMetric =
   | 'completed'
+  | 'dropped'
   | 'in_progress'
   | 'tender'
+  | 'loa'
+  | 'others'
   | 'not_started'
-  | 'held'
-  | 'land_issue'
-  | 'unknowns';
+  | 'land_issue';
+type MapMetric = 'projects' | StatusMetric;
+
+/** The eight Project Status counts, in the Status dropdown order. */
+const STATUS_METRICS: { id: StatusMetric; label: string }[] = [
+  { id: 'completed', label: 'Completed' },
+  { id: 'dropped', label: 'Dropped' },
+  { id: 'in_progress', label: 'In-Progress' },
+  { id: 'tender', label: 'In-Tender' },
+  { id: 'loa', label: 'LoA/Agreement' },
+  { id: 'others', label: 'Others' },
+  { id: 'not_started', label: 'Work Not Started' },
+  { id: 'land_issue', label: 'Land Issue' },
+];
 
 interface DistrictShape {
   name: string;
@@ -47,15 +60,10 @@ export class BiharMapComponent {
   protected readonly height = biharMap.height;
   protected readonly mapSrc = 'assets/maps/biharmap.png';
 
+  protected readonly statusMetrics = STATUS_METRICS;
   protected readonly metrics: { id: MapMetric; label: string }[] = [
     { id: 'projects', label: 'All projects' },
-    { id: 'completed', label: 'Completed' },
-    { id: 'in_progress', label: 'In progress' },
-    { id: 'tender', label: 'Tender / LoA' },
-    { id: 'not_started', label: 'Not started' },
-    { id: 'held', label: 'Held / dropped' },
-    { id: 'land_issue', label: 'Land issue' },
-    { id: 'unknowns', label: 'Unknowns' },
+    ...STATUS_METRICS,
   ];
 
   protected readonly regions = computed(() => {
@@ -77,13 +85,9 @@ export class BiharMapComponent {
         ...shape,
         name: row?.name ?? shape.name,
         projects: row?.projects ?? 0,
-        completed: row?.completed ?? 0,
-        in_progress: row?.in_progress ?? 0,
-        tender: row?.tender ?? 0,
-        not_started: row?.not_started ?? 0,
-        held: row?.held ?? 0,
-        land_issue: row?.land_issue ?? 0,
-        unknowns: row ? this.unknownsOf(row) : 0,
+        counts: Object.fromEntries(
+          STATUS_METRICS.map((item) => [item.id, row?.[item.id] ?? 0]),
+        ) as Record<StatusMetric, number>,
         region: row?.region ?? '',
         division: row?.division ?? '',
         count,
@@ -116,53 +120,20 @@ export class BiharMapComponent {
   }
 
   private value(row: DistrictSummaryRow, metric: MapMetric): number {
-    if (metric === 'completed') {
-      return row.completed;
-    }
-    if (metric === 'in_progress') {
-      return row.in_progress;
-    }
-    if (metric === 'tender') {
-      return row.tender;
-    }
-    if (metric === 'not_started') {
-      return row.not_started;
-    }
-    if (metric === 'held') {
-      return row.held;
-    }
-    if (metric === 'land_issue') {
-      return row.land_issue ?? 0;
-    }
-    if (metric === 'unknowns') {
-      return this.unknownsOf(row);
-    }
-    return row.projects;
-  }
-
-  private unknownsOf(row: DistrictSummaryRow): number {
-    const classified =
-      (row.completed ?? 0) +
-      (row.in_progress ?? 0) +
-      (row.tender ?? 0) +
-      (row.not_started ?? 0) +
-      (row.held ?? 0) +
-      (row.land_issue ?? 0);
-    const remainder = Math.max(0, (row.projects ?? 0) - classified);
-    return Math.max(row.unknowns ?? 0, remainder);
+    return row[metric] ?? 0;
   }
 
   private color(metric: MapMetric, t: number): string {
     const start =
       metric === 'completed'
         ? { r: 232, g: 250, b: 235 }
-        : metric === 'unknowns'
+        : metric === 'others'
           ? { r: 241, g: 245, b: 249 }
           : { r: 255, g: 232, b: 214 };
     const end =
       metric === 'completed'
         ? { r: 22, g: 163, b: 74 }
-        : metric === 'unknowns'
+        : metric === 'others'
           ? { r: 100, g: 116, b: 139 }
           : { r: 242, g: 158, b: 36 };
     const mix = (a: number, b: number) => Math.round(a + (b - a) * t);
