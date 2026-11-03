@@ -602,7 +602,7 @@
             />
           </label>
           <label>
-            Rows Per Page
+            Max rows per page
             <input
               type="number"
               [(ngModel)]="settings.rows_limit"
@@ -931,7 +931,7 @@
 
                   @if (slide.layout === 'full_table' || slide.layout === 'two_column') {
                     <label class="inline-field">
-                      Rows per page
+                      Max rows per page
                       <input
                         type="number"
                         [(ngModel)]="slide.rows_limit"
@@ -1460,20 +1460,30 @@
                 @if (slide.note) {
                   <p class="slide-card__note">{{ slide.note }}</p>
                 }
+                @if (slide.caption) {
+                  <p class="slide-card__caption">{{ slide.caption }}</p>
+                }
                 <div class="slide-table-wrap">
-                  <table>
+                  <table [class.slide-table--fitted]="!!slide.col_widths?.length">
+                    @if (slide.col_widths?.length) {
+                      <colgroup>
+                        @for (width of slide.col_widths; track $index) {
+                          <col [style.width.%]="columnPercent(slide, $index)" />
+                        }
+                      </colgroup>
+                    }
                     <thead>
                       <tr>
-                        @for (header of slide.headers || []; track header) {
+                        @for (header of slide.headers || []; track $index) {
                           <th>{{ header }}</th>
                         }
                       </tr>
                     </thead>
                     <tbody>
-                      @for (row of slide.rows || []; track $index) {
+                      @for (row of slide.rows || []; track $index; let r = $index) {
                         <tr>
-                          @for (cell of row; track $index) {
-                            <td>{{ cell }}</td>
+                          @for (cell of row; track $index; let c = $index) {
+                            <td [class.slide-cell--identifier]="isIdentifierCell(slide, r, c)">{{ cell }}</td>
                           }
                         </tr>
                       }

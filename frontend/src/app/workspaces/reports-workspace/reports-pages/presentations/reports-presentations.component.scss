@@ -90,6 +90,28 @@
   overflow-x: auto;
 }
 
+.slide-card__caption,
+.slide-cell--identifier {
+  color: #5a6578;
+  font-style: italic;
+}
+
+.slide-card__caption {
+  margin: 0.35rem 0;
+  font-size: 0.78rem;
+}
+
+// Measured table slides: keep the PowerPoint column proportions and wrap inside each cell.
+.slide-card table.slide-table--fitted {
+  table-layout: fixed;
+
+  th,
+  td {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+}
+
 .slide-card table,
 .kpi-grid table,
 .two-col-preview table {

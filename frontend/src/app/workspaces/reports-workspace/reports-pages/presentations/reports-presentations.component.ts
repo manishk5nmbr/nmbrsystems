@@ -1274,6 +1274,17 @@ export class ReportsPresentationsComponent {
     return value;
   }
 
+  /** Column share (%) from the measured PowerPoint widths; null lets the browser decide. */
+  protected columnPercent(slide: PresentationSlide, index: number): number | null {
+    const widths = slide.col_widths || [];
+    const total = widths.reduce((sum, width) => sum + width, 0);
+    return total > 0 && widths[index] ? (widths[index] / total) * 100 : null;
+  }
+
+  protected isIdentifierCell(slide: PresentationSlide, row: number, col: number): boolean {
+    return (slide.identifier_cells || []).some(([r, c]) => r === row && c === col);
+  }
+
   private queryPayload() {
     this.ensureSlidesSynced();
     return {

@@ -24,12 +24,15 @@ from .interactive import (FILTER_OPS, TEXT_MATCH_OPS, _apply_setup_filters,
                           build_interactive_preview, build_interactive_setup)
 from .master_grid import STAGE_COLUMNS
 from .parser import parse_date, parse_number
+from .pptx_table_layout import (CELL_MARGIN_X, CELL_MARGIN_Y, TABLE_LEFT,
+                                TABLE_TOP, TABLE_WIDTH, plan_table)
 
 MAX_FLAGSHIP_PROJECTS = 80
 MAX_TABLE_ROWS = 15
-# Wider tables continue on the next slide; Sl. No. / Name of Project repeat on each part.
-MAX_TABLE_COLUMNS = 8
+# Tables too wide for one slide continue on the next; Sl. No. / Name of Project repeat on each part.
 PINNED_TABLE_KEYS = ("sl_no", "project_name")
+# Continuation identifiers (repeated project name, "3 (contd.)") are set apart from cell content.
+IDENTIFIER_COLOR = "#5A6578"
 MIN_TABLE_ROWS = 7
 MAX_SLIDES = 60
 MAX_LOGO_BYTES = 800_000
@@ -1221,27 +1224,56 @@ def _chunk_rows(rows, size):
     return [rows[index : index + size] for index in range(0, len(rows), size)]
 
 
-def _column_pages(keys):
-    """Column indexes per slide: at most MAX_TABLE_COLUMNS, pinned keys on every part,
-    and a category kept on one slide whenever it fits."""
-    if len(keys) <= MAX_TABLE_COLUMNS:
-        return [list(range(len(keys)))]
-    pinned = [index for index, key in enumerate(keys) if key in PINNED_TABLE_KEYS]
-    rest = [index for index, key in enumerate(keys) if key not in PINNED_TABLE_KEYS]
-    room = max(1, MAX_TABLE_COLUMNS - len(pinned))
-    pages = []
-    current = []
-    for start, end, _category, _label in category_runs([keys[i] for i in rest]):
-        run = rest[start : end + 1]
-        for offset in range(0, len(run), room):
-            part = run[offset : offset + room]
-            if current and len(current) + len(part) > room:
-                pages.append(current)
-                current = []
-            current.extend(part)
-    if current:
-        pages.append(current)
-    return [pinned + page for page in pages] or [pinned]
+def _column_groups(keys):
+    """Category id per column, so related columns stay together when a table is split."""
+    groups = [None] * len(keys)
+    for start, end, category, _label in category_runs(keys):
+        for index in range(start, end + 1):
+            groups[index] = category
+    return groups
+
+
+def _row_labels(table, keys, rows):
+    """Project name per row for continuation identifiers ("" when unknown)."""
+    projects = table.get("projects") or []
+    if not keys or len(projects) != len(rows):
+        return []
+    return [_cell(project, "project_name") if isinstance(project, dict) else "" for project in projects]
+
+
+def _full_table_slides(table, headers, keys, title, spec, options):
+    """Table slides sized to their content: font, column widths and parts, and row pages
+    are measured once here, so the preview and the PowerPoint show the same slides."""
+    rows = table.get("rows") or []
+    has_band = bool(keys) and bool(_category_band(keys))
+    plan = plan_table(
+        headers,
+        rows,
+        font_size=int(options["theme"].get("body_font_size") or 11),
+        max_rows=spec["rows_limit"],
+        pinned=[index for index, key in enumerate(keys) if key in PINNED_TABLE_KEYS],
+        groups=_column_groups(keys) if keys else None,
+        sl_col=keys.index("sl_no") if "sl_no" in keys else None,
+        name_col=keys.index("project_name") if "project_name" in keys else None,
+        row_labels=_row_labels(table, keys, rows),
+        has_band=has_band,
+    )
+    slides = []
+    for page in plan.pages:
+        parts = plan.parts if page.rows else plan.parts[:1]
+        for part_no, part in enumerate(parts):
+            page_keys = [keys[index] for index in part.columns] if keys else []
+            slides.append(
+                {
+                    "type": "table",
+                    "title": f"{title} (contd.)" if part_no or page.continued else title,
+                    "categories": _category_band(page_keys) if has_band else [],
+                    "note": "" if page.rows else "No rows for this report source.",
+                    **plan.render(page, part),
+                    **_slide_chrome(spec),
+                }
+            )
+    return slides
 
 
 def _category_band(keys):
@@ -1446,26 +1478,7 @@ def build_presentation_preview(
         if len(keys) != len(headers):
             keys = []
         title = spec.get("title") or table.get("label") or "Report"
-        chunks = _chunk_rows(table["rows"], spec["rows_limit"])
-        for chunk in chunks:
-            pages = _column_pages(keys) if keys else [list(range(len(headers)))]
-            if not chunk:
-                pages = pages[:1]
-            for page_no, cols in enumerate(pages):
-                page_keys = [keys[index] for index in cols] if keys else []
-                slides.append(
-                    {
-                        "type": "table",
-                        "title": f"{title} (contd.)" if page_no else title,
-                        "headers": [headers[index] for index in cols],
-                        "categories": _category_band(page_keys),
-                        "rows": [[row[index] for index in cols] for row in chunk],
-                        "note": ""
-                        if chunk
-                        else "No rows for this report source.",
-                        **_slide_chrome(spec),
-                    }
-                )
+        slides.extend(_full_table_slides(table, headers, keys, title, spec, options))
 
     first_index = {}
     for index, slide in enumerate(slides):
@@ -1639,7 +1652,21 @@ def _fill_category_band(table, band, body_size):
         col += span
 
 
-def _fill_table(table, headers, rows, theme, body_size, band=None):
+def _pad_cell(cell, margins):
+    """Explicit padding, top-anchored, matching what the table layout measured.
+
+    Same tcPr attributes as ``cell.margin_*`` / ``vertical_anchor``, set in one pass because
+    big decks have thousands of cells. Table cells always wrap their text.
+    """
+    if not margins:
+        return
+    x, y = (str(int(Inches(value))) for value in margins)
+    tc_pr = cell._tc.get_or_add_tcPr()
+    for name, value in (("marL", x), ("marR", x), ("marT", y), ("marB", y), ("anchor", "t")):
+        tc_pr.set(name, value)
+
+
+def _fill_table(table, headers, rows, theme, body_size, band=None, margins=None):
     header_bg = _hex_to_rgb(theme["table_header_color"], "#1A365D")
     header_fg = _hex_to_rgb(theme["table_header_text_color"], "#FFFFFF")
     text = _hex_to_rgb(theme["text_color"], "#1A202C")
@@ -1655,6 +1682,7 @@ def _fill_table(table, headers, rows, theme, body_size, band=None):
                 run.font.bold = True
                 run.font.size = Pt(max(body_size - 1, 8))
                 run.font.color.rgb = header_fg
+        _pad_cell(cell, margins)
         cell.fill.solid()
         cell.fill.fore_color.rgb = header_bg
     for r_index, row in enumerate(rows, 1 + offset):
@@ -1665,6 +1693,7 @@ def _fill_table(table, headers, rows, theme, body_size, band=None):
                 for run in paragraph.runs:
                     run.font.size = Pt(body_size)
                     run.font.color.rgb = text
+            _pad_cell(cell, margins)
 
 
 def _add_title(slide, text, theme, top=0.28, width=12.4):
@@ -1990,6 +2019,76 @@ def _title_width(slide_data):
     return 9.0 if slide_data.get("link_label") else 12.4
 
 
+def _render_table_slide(slide, slide_data, theme, body_size):
+    """Draw a measured table slide (see ``_full_table_slides``). Widths, heights and font size
+    are applied as stored, never recalculated, so the file matches the preview."""
+    headers = slide_data.get("headers") or []
+    rows = slide_data.get("rows") or []
+    size = int(slide_data.get("font_size") or body_size)
+    muted = _hex_to_rgb(IDENTIFIER_COLOR, IDENTIFIER_COLOR)
+    top = TABLE_TOP
+    caption = slide_data.get("caption") or ""
+    if caption:
+        height = float(slide_data.get("caption_height") or 0.3)
+        box = slide.shapes.add_textbox(
+            Inches(TABLE_LEFT), Inches(top), Inches(TABLE_WIDTH), Inches(height)
+        )
+        frame = box.text_frame
+        frame.word_wrap = True
+        frame.margin_left = frame.margin_right = Inches(CELL_MARGIN_X)
+        frame.margin_top = frame.margin_bottom = Inches(CELL_MARGIN_Y)
+        _set_run(frame.paragraphs[0], caption, size=size, color=muted).font.italic = True
+        top += height
+    bottom = top
+    if headers:
+        band = slide_data.get("categories") or []
+        body = rows or [[BLANK] * len(headers)]
+        widths = slide_data.get("col_widths") or [TABLE_WIDTH / len(headers)] * len(headers)
+        heights = [float(slide_data.get("header_height") or 0.4)]
+        heights += [float(height) for height in slide_data.get("row_heights") or []]
+        heights += [0.35] * (len(body) + 1 - len(heights))
+        if band:
+            heights.insert(0, float(slide_data.get("band_height") or 0.3))
+        table = slide.shapes.add_table(
+            len(heights),
+            len(headers),
+            Inches(TABLE_LEFT),
+            Inches(top),
+            Inches(sum(widths)),
+            Inches(sum(heights)),
+        ).table
+        for col, width in enumerate(widths):
+            table.columns[col].width = Inches(width)
+        for index, height in enumerate(heights):
+            table.rows[index].height = Inches(height)
+        _fill_table(
+            table,
+            headers,
+            body,
+            theme,
+            size,
+            band=band,
+            margins=(CELL_MARGIN_X, CELL_MARGIN_Y),
+        )
+        offset = 2 if band else 1
+        for r_index, c_index in slide_data.get("identifier_cells") or []:
+            for paragraph in table.cell(r_index + offset, c_index).text_frame.paragraphs:
+                for run in paragraph.runs:
+                    run.font.italic = True
+                    run.font.color.rgb = muted
+        bottom = top + sum(heights)
+    if slide_data.get("note") and not rows:
+        note = slide.shapes.add_textbox(
+            Inches(0.55), Inches(bottom + 0.15), Inches(12), Inches(0.4)
+        )
+        _set_run(
+            note.text_frame.paragraphs[0],
+            slide_data.get("note") or "",
+            size=body_size,
+            color=_hex_to_rgb(theme["text_color"], "#4A5568"),
+        )
+
+
 def presentation_pptx_bytes(preview, settings=None):
     options = settings if isinstance(settings, dict) else preview.get("settings") or {}
     theme = options.get("theme") or DESIGN_TEMPLATES[0]["theme"]
@@ -2027,36 +2126,7 @@ def presentation_pptx_bytes(preview, settings=None):
             _add_title(
                 slide, slide_data.get("title") or "Table", theme, width=title_width
             )
-            headers = slide_data.get("headers") or []
-            rows = slide_data.get("rows") or []
-            if slide_data.get("note") and not rows:
-                note = slide.shapes.add_textbox(
-                    Inches(0.55), Inches(1.3), Inches(12), Inches(0.4)
-                )
-                _set_run(
-                    note.text_frame.paragraphs[0],
-                    slide_data.get("note") or "",
-                    size=body_size,
-                    color=_hex_to_rgb(theme["text_color"], "#4A5568"),
-                )
-            if headers:
-                band = slide_data.get("categories") or []
-                table = slide.shapes.add_table(
-                    max(len(rows), 1) + 1 + (1 if band else 0),
-                    len(headers),
-                    Inches(0.35),
-                    Inches(1.1),
-                    Inches(12.6),
-                    Inches(5.9),
-                ).table
-                _fill_table(
-                    table,
-                    headers,
-                    rows or [[BLANK] * len(headers)],
-                    theme,
-                    body_size,
-                    band=band,
-                )
+            _render_table_slide(slide, slide_data, theme, body_size)
             continue
         if kind == "two_column":
             _add_title(

@@ -720,6 +720,14 @@ export interface PresentationSlide {
   subtitle?: string;
   headers?: string[];
   rows?: string[][];
+  /** Measured table layout (inches / pt), shared with the downloaded PowerPoint. */
+  col_widths?: number[];
+  font_size?: number;
+  /** [row, column] cells holding continuation identifiers rather than cell content. */
+  identifier_cells?: [number, number][];
+  /** Source row and piece shown on each table row ("(contd.)" rows have piece > 0). */
+  row_refs?: { index: number; piece: number; pieces: number }[];
+  caption?: string;
   note?: string;
   images?: PresentationPhoto[];
   photo?: PresentationPhoto | null;
