@@ -2668,6 +2668,7 @@ def _interactive_payload(request):
         as_on,
         payload.get("setup_filters"),
         request,
+        payload.get("register_view"),
     )
     return payload, as_on, preview
 
@@ -2685,6 +2686,7 @@ def interactive_setup(request):
                 as_on,
                 payload.get("setup_filters"),
                 request,
+                payload.get("register_view"),
             )
         )
     except ValueError as exc:

@@ -41,7 +41,7 @@ const PRESET = {
   can_manage: true,
 };
 
-function setup(meta = META) {
+function setup(meta = META, url: Record<string, string> = {}) {
   const api = {
     interactiveMeta: () => of(meta),
     interactivePresets: () => of({ items: [PRESET], is_admin: false }),
@@ -66,7 +66,7 @@ function setup(meta = META) {
         provide: ReportsColumnOrderService,
         useValue: { visibleKeys: () => [], hiddenKeys: () => [], keys: () => [], reload: () => {} },
       },
-      { provide: ActivatedRoute, useValue: { queryParamMap: of(convertToParamMap({})) } },
+      { provide: ActivatedRoute, useValue: { queryParamMap: of(convertToParamMap(url)) } },
       { provide: Router, useValue: { navigate: () => Promise.resolve(true) } },
     ],
   });
@@ -82,6 +82,24 @@ function setup(meta = META) {
   };
   return { cmp, checkbox };
 }
+
+describe('ReportsInteractiveComponent opened from a Projects list', () => {
+  it('sends the list with the report until the user asks for all projects', () => {
+    const { cmp } = setup(META, {
+      register_view: '{"status_key":"completed"}',
+      report_label: 'Completed',
+    });
+    expect(cmp.registerLabel()).toBe('Completed');
+    expect(cmp.queryPayload().register_view).toEqual({ status_key: 'completed' });
+    cmp.clearRegisterView();
+    expect(cmp.queryPayload().register_view).toBeUndefined();
+  });
+
+  it('ignores a broken link', () => {
+    const { cmp } = setup(META, { register_view: 'not json' });
+    expect(cmp.registerView()).toBeNull();
+  });
+});
 
 describe('ReportsInteractiveComponent sheet-by column on the Columns step', () => {
   it('ticks the default sheet-by column without locking it, and Clear removes it', () => {

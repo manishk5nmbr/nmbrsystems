@@ -61,11 +61,11 @@
 
   <section class="sd-cards" [class.sd-loading]="loading()">
     @for (card of cards(); track card.key) {
-      <article class="sd-card gpms-card sd-tone--{{ card.key }}">
+      <a class="sd-card sd-link gpms-card sd-tone--{{ card.key }}" [routerLink]="card.link" [queryParams]="card.query">
         <b class="sd-card__value">{{ fmt(card.count) }}</b>
         <span class="sd-card__label">{{ card.label }}</span>
         <small class="sd-card__pct">{{ card.pct }}</small>
-      </article>
+      </a>
     }
   </section>
 
@@ -94,7 +94,11 @@
           <tbody>
             @for (card of cards(); track card.key) {
               <tr>
-                <td><span class="sd-dot sd-tone--{{ card.key }}"></span>{{ card.label }}</td>
+                <td>
+                  <a class="sd-link sd-legend__link" [routerLink]="card.link" [queryParams]="card.query">
+                    <span class="sd-dot sd-tone--{{ card.key }}"></span>{{ card.label }}
+                  </a>
+                </td>
                 <td>{{ fmt(card.count) }}</td>
                 <td>{{ card.pct }}</td>
               </tr>
@@ -109,7 +113,9 @@
       <p class="sd-panel__sub">Project count by status, month by month</p>
       <div class="sd-trend-legend">
         @for (card of cards(); track card.key) {
-          <span><span class="sd-dot sd-tone--{{ card.key }}"></span>{{ card.label }}</span>
+          <a class="sd-link" [routerLink]="card.link" [queryParams]="card.query">
+            <span class="sd-dot sd-tone--{{ card.key }}"></span>{{ card.label }}
+          </a>
         }
       </div>
       <svg
@@ -148,7 +154,7 @@
       <p class="sd-panel__sub">Average of each project's latest physical and financial %</p>
       <div class="sd-gauges">
         @for (g of gauges(); track g.label) {
-          <div class="sd-gauge">
+          <a class="sd-gauge sd-link" [routerLink]="g.link" [queryParams]="g.query">
             <svg viewBox="0 0 120 120" role="img" [attr.aria-label]="g.label">
               <circle cx="60" cy="60" [attr.r]="gaugeR" class="sd-gauge__track" />
               @if (g.value != null) {
@@ -167,7 +173,7 @@
             </svg>
             <div class="sd-gauge__label">{{ g.label }}</div>
             <small class="sd-gauge__basis">{{ g.basis }}</small>
-          </div>
+          </a>
         }
       </div>
     </article>
@@ -192,10 +198,30 @@
           />
           <text class="sd-chart__val" [attr.x]="bar.mid" [attr.y]="bar.y - 6" text-anchor="middle">{{ fmt(bar.count) }}</text>
           <text [attr.x]="bar.mid" y="224" text-anchor="middle">{{ bar.label }}</text>
+          @if (bar.link) {
+            <!-- Covers the whole column, so a very short bar is still easy to click. -->
+            <rect
+              class="sd-bar-hit"
+              [attr.x]="bar.slotX"
+              [attr.y]="histBox.top"
+              [attr.width]="bar.slotWidth"
+              height="206"
+              role="link"
+              tabindex="0"
+              [attr.aria-label]="'Open ' + fmt(bar.count) + ' projects at ' + bar.label + ' physical progress'"
+              (click)="openProjects(bar.query)"
+              (keydown.enter)="openProjects(bar.query)"
+            />
+          }
         }
       </svg>
       @if (notReported()) {
-        <p class="sd-note">{{ fmt(notReported()) }} projects have no physical progress report yet and are not counted here.</p>
+        <p class="sd-note">
+          <a class="sd-note__link" [routerLink]="notReportedDrill().link" [queryParams]="notReportedDrill().query">
+            {{ fmt(notReported()) }} projects
+          </a>
+          have no physical progress report yet and are not counted here.
+        </p>
       }
     </article>
 

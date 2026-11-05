@@ -499,6 +499,97 @@ td.open-col {
   color: var(--gpms-text-muted, #64748b);
 }
 
+.dash-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.75rem;
+
+  &__chip {
+    padding: 0.2rem 0.6rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--gpms-primary-muted);
+    color: var(--gpms-primary-dark);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  &__columns {
+    margin-left: auto;
+  }
+}
+
+.download-menu {
+  position: relative;
+
+  &__list {
+    position: absolute;
+    top: calc(100% + 0.25rem);
+    right: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    min-width: 7rem;
+    padding: 0.25rem;
+    border: 1px solid var(--gpms-border);
+    border-radius: 8px;
+    background: var(--gpms-surface);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+
+    button {
+      padding: 0.4rem 0.6rem;
+      border: 0;
+      border-radius: 6px;
+      background: none;
+      color: var(--gpms-text);
+      font: inherit;
+      font-size: 0.875rem;
+      text-align: left;
+      white-space: nowrap;
+      cursor: pointer;
+
+      &:hover {
+        background: var(--gpms-primary-muted);
+      }
+    }
+  }
+}
+
+.dash-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0 0.75rem 0.5rem;
+
+  > div {
+    padding: 0.45rem 0.7rem;
+    border: 1px solid var(--gpms-border);
+    border-radius: 8px;
+    background: var(--gpms-surface);
+  }
+
+  dt {
+    color: var(--gpms-text-muted);
+    font-size: 0.75rem;
+  }
+
+  dd {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 640px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .pill--warn {
   background: rgba(217, 119, 6, 0.14);
   color: #b45309;

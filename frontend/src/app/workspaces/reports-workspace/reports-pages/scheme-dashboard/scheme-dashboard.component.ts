@@ -1,6 +1,8 @@
 import { Component, computed, effect, inject, OnDestroy, signal, untracked } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { Spinner } from '../../../../shared/components/spinner/spinner';
+import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
 import {
   ReportsApiService,
   SchemeDashboard,
@@ -17,6 +19,9 @@ const GAUGE_C = 2 * Math.PI * GAUGE_R;
 const TREND = { left: 48, right: 624, top: 16, bottom: 226 };
 /** Distribution chart box (SVG units). */
 const HIST = { left: 48, right: 512, top: 24, bottom: 204, bar: 52 };
+
+const DASHBOARD_ROUTE = '/reports/scheme-dashboard';
+const PROJECTS_ROUTE = '/reports/register';
 
 const fmt = (n: number) => n.toLocaleString('en-IN');
 
@@ -35,12 +40,15 @@ function monthLabel(iso: string): string {
 
 @Component({
   selector: 'app-scheme-dashboard',
-  imports: [Spinner],
+  imports: [RouterLink, Spinner],
   templateUrl: './scheme-dashboard.component.html',
   styleUrl: './scheme-dashboard.component.scss',
 })
 export class SchemeDashboardComponent implements OnDestroy {
   private readonly api = inject(ReportsApiService);
+  private readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly scope = inject(DistrictScopeService);
   private request?: Subscription;
   private readonly reloadOnScope = effect(() => {
@@ -51,8 +59,8 @@ export class SchemeDashboardComponent implements OnDestroy {
   protected readonly data = signal<SchemeDashboard | null>(null);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
-  protected readonly schemeId = signal<number | null>(null);
-  protected readonly districtId = signal<number | null>(null);
+  protected readonly schemeId = signal<number | null>(this.urlId('scheme'));
+  protected readonly districtId = signal<number | null>(this.urlId('district'));
 
   protected readonly fmt = fmt;
   /** No scheme selected means every project in the register. */
@@ -64,6 +72,7 @@ export class SchemeDashboardComponent implements OnDestroy {
     return (this.data()?.status ?? []).map((row) => ({
       ...row,
       pct: total ? ((row.count * 100) / total).toFixed(1) + '%' : '0.0%',
+      ...this.drill(row.count, { status_key: row.key }),
     }));
   });
 
@@ -89,16 +98,23 @@ export class SchemeDashboardComponent implements OnDestroy {
   protected readonly gauges = computed(() => {
     const progress = this.progress();
     const total = this.total();
-    const gauge = (label: string, value: number | null, reported: number, tone: string) => ({
+    const gauge = (
+      label: string,
+      value: number | null,
+      reported: number,
+      tone: string,
+      filter: string,
+    ) => ({
       label,
       value,
       tone,
       dash: `${((value ?? 0) / 100) * GAUGE_C} ${GAUGE_C}`,
       basis: `${fmt(reported)} of ${fmt(total)} projects reported`,
+      ...this.drill(reported, { reported: filter }),
     });
     return [
-      gauge('Physical progress', progress?.physical_avg ?? null, progress?.physical_reported ?? 0, 'in_progress'),
-      gauge('Financial progress', progress?.financial_avg ?? null, progress?.financial_reported ?? 0, 'completed'),
+      gauge('Physical progress', progress?.physical_avg ?? null, progress?.physical_reported ?? 0, 'in_progress', 'physical'),
+      gauge('Financial progress', progress?.financial_avg ?? null, progress?.financial_reported ?? 0, 'completed', 'financial'),
     ];
   });
 
@@ -118,6 +134,9 @@ export class SchemeDashboardComponent implements OnDestroy {
           height: HIST.bottom - y(row.count),
           mid: x + HIST.bar / 2,
           full: row.key === 'p100',
+          slotX: HIST.left + i * slot,
+          slotWidth: slot,
+          ...this.drill(row.count, { physical_band: row.key }),
         };
       }),
     };
@@ -127,6 +146,10 @@ export class SchemeDashboardComponent implements OnDestroy {
     const progress = this.progress();
     return progress ? Math.max(0, this.total() - progress.physical_reported) : 0;
   });
+
+  protected readonly notReportedDrill = computed(() =>
+    this.drill(this.notReported(), { reported: 'no_physical' }),
+  );
 
   protected readonly trend = computed(() => {
     const points = this.data()?.trend ?? [];
@@ -217,6 +240,45 @@ export class SchemeDashboardComponent implements OnDestroy {
     this.load();
   }
 
+  protected openProjects(query: Record<string, string | number>): void {
+    void this.router.navigate([PROJECTS_ROUTE], { queryParams: query });
+  }
+
+  private urlId(name: string): number | null {
+    return Number(this.route.snapshot.queryParamMap.get(name)) || null;
+  }
+
+  /** Link to the Projects register for one dashboard number; no link when there is nothing to open. */
+  private drill(count: number, filter: Record<string, string>) {
+    const data = this.data();
+    const schemeId = data?.scheme?.id;
+    const district = data?.districts.find((row) => row.id === data.district);
+    const query: Record<string, string | number> = { ...filter };
+    const back: Record<string, number> = {};
+    if (schemeId) {
+      query['scheme_id'] = schemeId;
+      back['scheme'] = schemeId;
+    }
+    if (district) {
+      query['district'] = district.name;
+      back['district'] = district.id;
+    }
+    query['dashboardUrl'] = this.router.serializeUrl(
+      this.router.createUrlTree([DASHBOARD_ROUTE], { queryParams: back }),
+    );
+    return { link: count > 0 && this.auth.hasModule('projects') ? PROJECTS_ROUTE : null, query };
+  }
+
+  /** Keeps the filters in the URL, so Back from the register returns to the same view. */
+  private syncUrl(): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { scheme: this.schemeId(), district: this.districtId() },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
   private load(): void {
     this.loading.set(true);
     this.error.set('');
@@ -233,6 +295,7 @@ export class SchemeDashboardComponent implements OnDestroy {
         }
         this.data.set(res);
         this.loading.set(false);
+        this.syncUrl();
       },
       error: () => {
         this.loading.set(false);

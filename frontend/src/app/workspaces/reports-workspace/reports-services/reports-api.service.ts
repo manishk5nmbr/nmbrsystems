@@ -285,6 +285,12 @@ export interface ReportRun {
   created_date?: string;
 }
 
+export interface DashboardSummary {
+  aa_amount_cr: number;
+  physical_avg: number | null;
+  financial_avg: number | null;
+}
+
 export interface ProjectListParams {
   id?: number | string;
   q?: string;
@@ -292,6 +298,10 @@ export interface ProjectListParams {
   region?: string;
   scheme?: string;
   status?: string;
+  scheme_id?: string;
+  status_key?: string;
+  physical_band?: string;
+  reported?: string;
   facility_type?: string;
   block?: string;
   major?: string;
@@ -498,6 +508,7 @@ export interface InteractiveQuery {
   sheet?: string;
   filters?: Record<string, string>;
   setup_filters?: SetupFilters;
+  register_view?: Record<string, string | undefined>;
   sort?: string;
   dir?: string;
   include_district_summary?: boolean;
@@ -971,9 +982,19 @@ export class ReportsApiService {
       limit: number;
       offset: number;
       districts: { name: string; count: number }[];
+      dashboard_filters?: { param: string; label: string }[];
+      dashboard_summary?: DashboardSummary | null;
       projects: ReportProject[];
     }>(`${this.apiUrl}/project-master/`, {
       params: this.params(query),
+      withCredentials: true,
+    });
+  }
+
+  projectMasterExport(file: 'xlsx' | 'xlsx_single' | 'pdf', query: ProjectListParams = {}) {
+    return this.http.get(`${this.apiUrl}/project-master/export/`, {
+      params: this.params({ ...query, file }),
+      responseType: 'blob',
       withCredentials: true,
     });
   }
@@ -1191,6 +1212,7 @@ export class ReportsApiService {
     as_on_date?: string;
     sheet_by: string;
     setup_filters?: SetupFilters;
+    register_view?: Record<string, string | undefined>;
   }) {
     return this.http.post<InteractiveSetup>(`${this.apiUrl}/interactive/setup/`, payload, {
       withCredentials: true,

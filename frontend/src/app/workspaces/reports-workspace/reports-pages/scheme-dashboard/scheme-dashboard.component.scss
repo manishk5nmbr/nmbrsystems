@@ -1,4 +1,4 @@
-:host {
+  :host {
   display: flex;
   flex-direction: column;
   gap: var(--gpms-space-md);
@@ -13,6 +13,25 @@
 .sd-tone--dropped { --tone: #9333ea; }
 .sd-tone--land_issue { --tone: #a16207; }
 .sd-tone--others { --tone: #8a8fa3; }
+
+// Without an href (nothing to open) a link stays plain text.
+.sd-link {
+  color: inherit;
+  text-decoration: none;
+
+  &[href] {
+    cursor: pointer;
+  }
+
+  &[href]:hover {
+    color: var(--gpms-primary-dark);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--gpms-primary-dark);
+    outline-offset: 2px;
+  }
+}
 
 .sd-hero {
   display: flex;
@@ -136,6 +155,15 @@
   padding: 0.8rem;
   border-top: 4px solid var(--tone);
 
+  &[href] {
+    transition: box-shadow 0.15s, transform 0.15s;
+  }
+
+  &[href]:hover {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+    transform: translateY(-2px);
+  }
+
   &__value {
     font-size: 1.5rem;
     color: var(--tone);
@@ -192,6 +220,11 @@
   background: #fff6e0;
   color: #7a5300;
   font-size: 0.8rem;
+
+  &__link {
+    color: inherit;
+    font-weight: 600;
+  }
 }
 
 .sd-dot {
@@ -259,6 +292,21 @@
   td:last-child {
     color: var(--gpms-text-muted);
   }
+
+  tr {
+    position: relative;
+  }
+
+  tr:has(a[href]):hover {
+    background: var(--gpms-bg);
+  }
+
+  // The link stretches over its row, so the count and % are clickable too.
+  &__link[href]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
 }
 
 .sd-trend-legend {
@@ -306,6 +354,21 @@
 
   &--full {
     fill: #15803d;
+  }
+}
+
+.sd-bar-hit {
+  fill: transparent;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    fill: rgba(37, 99, 235, 0.08);
+  }
+
+  &:focus-visible {
+    outline: none;
+    stroke: var(--gpms-primary-dark);
   }
 }
 

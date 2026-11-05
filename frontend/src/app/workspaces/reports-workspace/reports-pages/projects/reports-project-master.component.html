@@ -19,7 +19,7 @@
     </label>
     <div class="toolbar__meta">
       <span class="pill">{{ rangeLabel }}</span>
-      @if (district || q || hasColumnFilters) {
+      @if (district || q || hasColumnFilters || dashboardChips().length) {
         <button type="button" class="ghost" (click)="clearAll()">Clear all</button>
       }
       @if (viewDirty) {
@@ -53,6 +53,84 @@
       </span>
     </div>
   </header>
+
+  @if (dashboardUrl || dashboardChips().length) {
+    <div class="dash-filters" role="group" aria-label="Filters from the dashboard">
+      @if (dashboardUrl) {
+        <button type="button" class="ghost" (click)="backToDashboard()">← Back to Dashboard</button>
+      }
+      @for (chip of dashboardChips(); track chip.param) {
+        <button
+          type="button"
+          class="dash-filters__chip"
+          [attr.aria-label]="'Remove filter ' + chip.label"
+          (click)="removeDashboardFilter(chip.param)"
+        >
+          {{ chip.label }} <span aria-hidden="true">✕</span>
+        </button>
+      }
+      @if (hasDashboardFilters()) {
+        <button
+          type="button"
+          class="ghost dash-filters__columns"
+          [attr.aria-pressed]="allColumns()"
+          (click)="allColumns.set(!allColumns())"
+        >
+          {{ allColumns() ? 'Compact columns' : 'All columns' }}
+        </button>
+        @if (canExport) {
+          <div class="download-menu">
+            <app-btn
+              size="sm"
+              [loading]="exporting()"
+              [disabled]="!count()"
+              (click)="toggleDownloadMenu($event)"
+            >
+              Download ▾
+            </app-btn>
+            @if (downloadMenuOpen()) {
+              <div class="download-menu__list" role="menu">
+                <button type="button" role="menuitem" (click)="download('pdf')">PDF</button>
+                <button type="button" role="menuitem" (click)="download('xlsx')">
+                  Excel District Wise
+                </button>
+                <button type="button" role="menuitem" (click)="download('xlsx_single')">
+                  Excel Single Sheet
+                </button>
+              </div>
+            }
+          </div>
+          <app-btn size="sm" variant="secondary" [disabled]="!count()" (click)="customizeReport()">
+            Customize Report
+          </app-btn>
+        }
+      }
+      @if (exportError()) {
+        <span class="pill pill--warn">{{ exportError() }}</span>
+      }
+    </div>
+  }
+
+  @if (dashboardSummary(); as summary) {
+    <dl class="dash-summary">
+      <div>
+        <dt>Projects</dt>
+        <dd>{{ amountLabel(count()) }}</dd>
+      </div>
+      <div>
+        <dt>AA Amount</dt>
+        <dd>₹{{ amountLabel(summary.aa_amount_cr) }} Cr</dd>
+      </div>
+      <div>
+        <dt>Avg Physical</dt>
+        <dd>{{ pctLabel(summary.physical_avg) }}</dd>
+      </div>
+      <div>
+        <dt>Avg Financial</dt>
+        <dd>{{ pctLabel(summary.financial_avg) }}</dd>
+      </div>
+    </dl>
+  }
 
   <div class="chip-row" role="group" aria-label="Districts">
     <button

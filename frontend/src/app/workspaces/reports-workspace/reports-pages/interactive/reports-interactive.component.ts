@@ -122,6 +122,16 @@ interface PresetCompare {
   columns: ListDiff<ReportColumn>;
 }
 
+/** The Projects register list a report was opened from, as sent in the URL. */
+function parseRegisterView(raw: string | null): Record<string, string> | null {
+  try {
+    const view = JSON.parse(raw ?? '');
+    return view && typeof view === 'object' && !Array.isArray(view) ? view : null;
+  } catch {
+    return null;
+  }
+}
+
 @Component({
   selector: 'app-reports-interactive',
   imports: [FormsModule, NgTemplateOutlet, Btn, Spinner],
@@ -143,6 +153,8 @@ export class ReportsInteractiveComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private pendingPresetId: number | null = null;
+  protected readonly registerView = signal<Record<string, string> | null>(null);
+  protected readonly registerLabel = signal('');
   private readonly reloadOnScope = effect(() => {
     this.scope.revision();
     untracked(() => {
@@ -412,6 +424,8 @@ export class ReportsInteractiveComponent {
       const raw = params.get('preset');
       const id = raw ? Number(raw) : NaN;
       this.pendingPresetId = Number.isFinite(id) && id > 0 ? id : null;
+      this.registerView.set(parseRegisterView(params.get('register_view')));
+      this.registerLabel.set(params.get('report_label') ?? '');
       this.tryApplyPendingPreset();
     });
     this.api.interactiveMeta().subscribe({
@@ -729,6 +743,19 @@ export class ReportsInteractiveComponent {
     return TWO_VALUE_OPS.has(op || '');
   }
 
+  protected clearRegisterView(): void {
+    this.registerView.set(null);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { register_view: null, report_label: null },
+      queryParamsHandling: 'merge',
+    });
+    this.loadSetup();
+    if (this.step() === 4) {
+      this.loadPreview();
+    }
+  }
+
   private loadSetup(): void {
     const hadSetup = !!this.setup();
     const listScroll = this.openListScroll();
@@ -739,6 +766,7 @@ export class ReportsInteractiveComponent {
         as_on_date: this.asOnDate,
         sheet_by: this.sheetBy(),
         setup_filters: this.buildSetupFilters(),
+        register_view: this.registerView() ?? undefined,
       })
       .subscribe({
         next: (res) => {
@@ -1153,6 +1181,7 @@ export class ReportsInteractiveComponent {
       sheet: sheet || undefined,
       filters: this.columnFilters(),
       setup_filters: this.buildSetupFilters(),
+      register_view: this.registerView() ?? undefined,
       sort: sortKey || STATUS_PRIORITY_SORT_KEY,
       dir: sortKey && sortKey !== STATUS_PRIORITY_SORT_KEY ? this.dir() : 'asc',
       include_district_summary: this.includeDistrictSummary(),

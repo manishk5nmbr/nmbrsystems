@@ -1,6 +1,13 @@
 from django.urls import path
 
-from . import allocation_api, master_crud, master_grid, scheme_dashboard, views
+from . import (
+    allocation_api,
+    master_crud,
+    master_grid,
+    register_export,
+    scheme_dashboard,
+    views,
+)
 
 app_name = "report_gen"
 
@@ -38,6 +45,11 @@ urlpatterns = [
         "project-master/",
         master_grid.project_master_list,
         name="project_master_list",
+    ),
+    path(
+        "project-master/export/",
+        register_export.project_master_export,
+        name="project_master_export",
     ),
     path(
         "project-master/create/",

@@ -1,3 +1,12 @@
+@if (registerView()) {
+  <p class="register-view gpms-card">
+    <span>Report limited to the list you opened: <b>{{ registerLabel() }}</b></span>
+    <button type="button" class="register-view__clear" (click)="clearRegisterView()">
+      Use all projects
+    </button>
+  </p>
+}
+
 <section class="about gpms-card">
   <div class="about__copy">
     @if (activePreset(); as saved) {

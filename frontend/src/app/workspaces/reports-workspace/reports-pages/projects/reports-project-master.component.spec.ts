@@ -7,6 +7,7 @@ import { AuthService } from '../../../gpms-workspace/gpms-services/authService.s
 import { DistrictScopeService } from '../../reports-services/district-scope.service';
 import { ProjectViewPrefs, ReportsApiService } from '../../reports-services/reports-api.service';
 import { ReportsColumnOrderService } from '../../reports-services/reports-column-order.service';
+import { MASTER_EXCEL_COLUMNS } from './excel-columns';
 import { ReportsProjectMasterComponent } from './reports-project-master.component';
 
 const SAVED: ProjectViewPrefs = {
@@ -39,6 +40,8 @@ describe('ReportsProjectMasterComponent - Save My View', () => {
       projectMaster: vi.fn(() => of({ count: 0, projects: [], districts: [] })),
       projectMasterFacet: vi.fn(() => of({ values: [] })),
       nameRows: vi.fn(() => of({ items: [] })),
+      projectMasterExport: vi.fn(() => of(new Blob(['file']))),
+      saveBlob: vi.fn(),
     };
     TestBed.configureTestingModule({
       imports: [ReportsProjectMasterComponent],
@@ -93,6 +96,76 @@ describe('ReportsProjectMasterComponent - Save My View', () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(component.district).toBe('Banka');
     expect(component.viewDirty).toBe(true); // differs from what is saved
+  });
+
+  it('opens a dashboard link as it is: no saved view, and its filters reach the API', () => {
+    const component = setup(SAVED, { status_key: 'completed', scheme_id: '5' });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(api['projectMaster'].mock.lastCall?.[0]).toMatchObject({
+      status_key: 'completed',
+      scheme_id: '5',
+    });
+    expect(component.viewDirty).toBe(false);
+  });
+
+  it('removes one dashboard filter, and Clear all removes the rest', () => {
+    const component = setup(null, { status_key: 'completed', scheme_id: '5' });
+    component.removeDashboardFilter('scheme_id');
+    expect(api['projectMaster'].mock.lastCall?.[0].scheme_id).toBeUndefined();
+    expect(api['projectMaster'].mock.lastCall?.[0].status_key).toBe('completed');
+    component.clearAll();
+    expect(api['projectMaster'].mock.lastCall?.[0].status_key).toBeUndefined();
+  });
+
+  it('shows compact columns for a dashboard list until all columns are asked for', () => {
+    const component = setup(null, { status_key: 'completed' });
+    const keys = component.columns().map((col: { key: string }) => col.key);
+    expect(keys).toContain('physical_pct');
+    expect(keys.length).toBeLessThan(MASTER_EXCEL_COLUMNS.length);
+    component.allColumns.set(true);
+    expect(component.columns().length).toBe(MASTER_EXCEL_COLUMNS.length);
+  });
+
+  it('keeps every column on the normal register', () => {
+    const component = setup(null);
+    expect(component.columns().length).toBe(MASTER_EXCEL_COLUMNS.length);
+  });
+
+  it('downloads the list on screen as Excel or PDF, named after its filters', () => {
+    const component = setup(null, { status_key: 'loa', district: 'Patna' });
+    component.dashboardChips.set([{ param: 'status_key', label: 'LoA/Agreement' }]);
+    component.downloadMenuOpen.set(true);
+    component.download('xlsx');
+    expect(component.downloadMenuOpen()).toBe(false);
+    const [file, query] = api['projectMasterExport'].mock.calls[0];
+    expect(file).toBe('xlsx');
+    expect(query).toMatchObject({ status_key: 'loa', district: 'Patna' });
+    expect(api['saveBlob'].mock.calls[0][1]).toMatch(/^LoA-Agreement_Patna-.*\.xlsx$/);
+    component.download('pdf');
+    expect(api['projectMasterExport'].mock.calls[1][0]).toBe('pdf');
+    expect(api['saveBlob'].mock.calls[1][1]).toMatch(/^LoA-Agreement_Patna-.*\.pdf$/);
+    component.download('xlsx_single');
+    expect(api['projectMasterExport'].mock.calls[2][0]).toBe('xlsx_single');
+    expect(api['saveBlob'].mock.calls[2][1]).toMatch(/\.xlsx$/);
+    expect(component.exporting()).toBe(false);
+  });
+
+  it('opens Customize Report with the same list', () => {
+    const component = setup(null, { status_key: 'tender' });
+    component.dashboardChips.set([{ param: 'status_key', label: 'In-Tender' }]);
+    component.customizeReport();
+    const [commands, extras] = navigate.mock.lastCall as [string[], { queryParams: Record<string, string> }];
+    expect(commands).toEqual(['/reports/interactive']);
+    expect(JSON.parse(extras.queryParams['register_view'])).toEqual({ status_key: 'tender' });
+    expect(extras.queryParams['report_label']).toBe('In-Tender');
+  });
+
+  it('only trusts a Back link that points at the dashboard', () => {
+    expect(setup(null, { dashboardUrl: 'https://evil.example' }).dashboardUrl).toBe('');
+    TestBed.resetTestingModule();
+    expect(setup(null, { dashboardUrl: '/reports/scheme-dashboard?scheme=5' }).dashboardUrl).toBe(
+      '/reports/scheme-dashboard?scheme=5',
+    );
   });
 
   it('does nothing special when no view was ever saved', () => {

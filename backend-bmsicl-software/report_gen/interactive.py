@@ -303,11 +303,18 @@ def _safe_sheet_title(name, used):
     return title
 
 
-def _project_rows(as_on_date=None, request=None):
-    from .master_grid import _serialize_master, master_report_qs
+def _project_rows(as_on_date=None, request=None, register_view=None):
+    """``register_view`` limits the rows to a list opened in the Projects register."""
+    from .master_grid import (_serialize_master, master_report_qs,
+                              register_view_filter)
 
     rows = []
-    qs = master_report_qs(request, as_on_date=as_on_date, stage_columns=True)
+    extra_filter = None
+    if register_view and isinstance(register_view, dict):
+        extra_filter = register_view_filter(request, register_view)
+    qs = master_report_qs(
+        request, as_on_date=as_on_date, extra_filter=extra_filter, stage_columns=True
+    )
     for sl_no, row in enumerate(qs, 1):
         rows.append(_serialize_master(row, sl_no=sl_no, request=request))
     return rows
@@ -740,10 +747,12 @@ def _facet_conditions(rule):
     return {"join": join, "conditions": conditions}
 
 
-def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None, request=None):
+def build_interactive_setup(
+    sheet_by, as_on_date=None, setup_filters=None, request=None, register_view=None
+):
     sheet_by = _resolve_sheet_by(sheet_by)
     filters = _normalize_setup_filters(setup_filters)
-    all_rows = _project_rows(as_on_date, request)
+    all_rows = _project_rows(as_on_date, request, register_view)
     rows = _apply_setup_filters(all_rows, filters)
     qualify = sheet_by in CHILD_SHEET_KEYS and len(_districts_in_filters(filters)) != 1
     sheet_count = _sheet_count(rows, sheet_by, qualify_child=qualify)
@@ -833,11 +842,20 @@ def build_interactive_setup(sheet_by, as_on_date=None, setup_filters=None, reque
     }
 
 
-def build_interactive_preview(sheet_by, columns, as_on_date=None, setup_filters=None, request=None):
+def build_interactive_preview(
+    sheet_by,
+    columns,
+    as_on_date=None,
+    setup_filters=None,
+    request=None,
+    register_view=None,
+):
     sheet_by = _resolve_sheet_by(sheet_by)
     selected = _resolve_columns(columns)
     filters = _normalize_setup_filters(setup_filters)
-    rows = _apply_setup_filters(_project_rows(as_on_date, request), filters)
+    rows = _apply_setup_filters(
+        _project_rows(as_on_date, request, register_view), filters
+    )
     qualify = sheet_by in CHILD_SHEET_KEYS and len(_districts_in_filters(filters)) != 1
     grouped = _group_rows(rows, sheet_by, qualify_child=qualify)
     if len(grouped) > MAX_SHEETS:

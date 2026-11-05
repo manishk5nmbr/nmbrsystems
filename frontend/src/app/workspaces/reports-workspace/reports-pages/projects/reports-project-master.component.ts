@@ -7,9 +7,12 @@ import { Spinner } from '../../../../shared/components/spinner/spinner';
 import { Btn } from '../../../../shared/components/btn/btn';
 import { AuthService } from '../../../gpms-workspace/gpms-services/authService.service';
 import {
+  DashboardSummary,
   ProjectViewPrefs,
   ReportProject,
   ReportsApiService,
+  excelFilename,
+  localIsoDate,
 } from '../../reports-services/reports-api.service';
 import { ReportsColumnOrderService } from '../../reports-services/reports-column-order.service';
 import { DistrictScopeService } from '../../reports-services/district-scope.service';
@@ -21,6 +24,21 @@ import { openGoogleMapDialog, resolveMapCoords } from '../../../../shared/compon
 const PAGE_SIZE = 50;
 const MULTI_SEP = '||';
 const BLANK = '__blank__';
+/** Filters a Scheme Wise Dashboard link adds; the API names them for the chips. */
+const DASHBOARD_PARAMS = ['scheme_id', 'status_key', 'physical_band', 'reported'];
+/** Columns of a list opened from the dashboard, until the user asks for all of them. */
+const COMPACT_COLUMNS = new Set([
+  'sl_no',
+  'district',
+  'block',
+  'project_name',
+  'fund',
+  'status_label',
+  'aa_amount',
+  'agency',
+  'physical_pct',
+  'financial_pct',
+]);
 
 @Component({
   selector: 'app-reports-project-master',
@@ -47,9 +65,12 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     untracked(() => this.load());
   });
 
-  protected readonly columns = computed(() =>
-    this.columnOrder.order('project-master', MASTER_EXCEL_COLUMNS),
-  );
+  protected readonly columns = computed(() => {
+    const columns = this.columnOrder.order('project-master', MASTER_EXCEL_COLUMNS);
+    return this.hasDashboardFilters() && !this.allColumns()
+      ? columns.filter((col) => COMPACT_COLUMNS.has(col.key))
+      : columns;
+  });
   protected readonly pageSize = PAGE_SIZE;
   protected district = '';
   protected q = '';
@@ -60,6 +81,17 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   protected dir: 'asc' | 'desc' = 'asc';
   protected selectedKey: string | null = null;
   protected readonly columnFilters = signal<Record<string, string>>({});
+  private readonly dashboardFilters = signal<Record<string, string>>({});
+  protected readonly hasDashboardFilters = computed(
+    () => Object.keys(this.dashboardFilters()).length > 0,
+  );
+  protected readonly allColumns = signal(false);
+  protected readonly dashboardChips = signal<{ param: string; label: string }[]>([]);
+  protected readonly dashboardSummary = signal<DashboardSummary | null>(null);
+  protected readonly exporting = signal(false);
+  protected readonly downloadMenuOpen = signal(false);
+  protected readonly exportError = signal('');
+  protected dashboardUrl = '';
   // "Save My View": what this login last saved explicitly (filters, sort, district only).
   protected readonly savedView = signal<ProjectViewPrefs | null>(null);
   protected readonly viewSaving = signal(false);
@@ -90,6 +122,9 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     return this.auth.canAdd();
   }
   protected get canDeleteProject(): boolean { return this.auth.isSu(); }
+  protected get canExport(): boolean {
+    return this.auth.hasModule('interactive');
+  }
 
   protected toggleZoom(): void {
     this.zoomed.update((isZoomed) => !isZoomed);
@@ -144,7 +179,9 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
       // changes (including "Clear all") are working state and never re-apply it.
       if (first) {
         first = false;
-        const hasViewParams = ['district', 'filters', 'sort', 'dir'].some((k) => params.has(k));
+        const hasViewParams = ['district', 'filters', 'sort', 'dir', ...DASHBOARD_PARAMS].some((k) =>
+          params.has(k),
+        );
         if (saved && !hasViewParams) {
           this.router.navigate([], {
             relativeTo: this.route,
@@ -168,6 +205,13 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
       this.sort = params.get('sort') ?? '';
       this.dir = params.get('dir') === 'desc' ? 'desc' : 'asc';
       this.columnFilters.set(this.parseFilters(params.get('filters')));
+      this.dashboardFilters.set(
+        Object.fromEntries(
+          DASHBOARD_PARAMS.filter((key) => params.has(key)).map((key) => [key, params.get(key) ?? '']),
+        ),
+      );
+      const dashboardUrl = params.get('dashboardUrl') ?? '';
+      this.dashboardUrl = dashboardUrl.startsWith('/reports/scheme-dashboard') ? dashboardUrl : '';
       // Coming back from a record: highlight that row and bring it into view.
       const sel = Number(params.get('sel'));
       this.scrollToRow = sel > 0 ? sel : null;
@@ -188,6 +232,77 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
 
   protected get hasColumnFilters(): boolean {
     return Object.keys(this.columnFilters()).length > 0;
+  }
+
+  protected amountLabel(value: number): string {
+    return value.toLocaleString('en-IN');
+  }
+
+  protected pctLabel(value: number | null): string {
+    return value == null ? '–' : `${value}%`;
+  }
+
+  protected removeDashboardFilter(param: string): void {
+    this.dashboardFilters.update((filters) => {
+      const next = { ...filters };
+      delete next[param];
+      return next;
+    });
+    this.page = 1;
+    this.writeQuery();
+  }
+
+  protected backToDashboard(): void {
+    void this.router.navigateByUrl(this.dashboardUrl);
+  }
+
+  /** The list in words: its filters, then its districts. */
+  private listLabels(): string[] {
+    return [
+      ...this.dashboardChips().map((chip) => chip.label),
+      ...this.district.split(MULTI_SEP).filter(Boolean),
+    ];
+  }
+
+  protected toggleDownloadMenu(event: Event): void {
+    event.stopPropagation();
+    this.downloadMenuOpen.update((open) => !open);
+  }
+
+  protected download(file: 'xlsx' | 'xlsx_single' | 'pdf'): void {
+    this.downloadMenuOpen.set(false);
+    if (this.exporting()) {
+      return;
+    }
+    this.exporting.set(true);
+    this.exportError.set('');
+    const name = this.listLabels().join('_').replace(/[\\/:*?"<>|]+/g, '-') || 'Projects';
+    this.api
+      .projectMasterExport(file, {
+        ...this.listQuery(),
+        sort: this.sort || undefined,
+        dir: this.sort ? this.dir : undefined,
+      })
+      .subscribe({
+        next: (blob) => {
+          const filename = excelFilename(name, localIsoDate());
+          this.api.saveBlob(blob, file === 'pdf' ? filename.replace(/\.xlsx$/i, '.pdf') : filename);
+          this.exporting.set(false);
+        },
+        error: () => {
+          this.exporting.set(false);
+          this.exportError.set('Could not build the file. Please try again.');
+        },
+      });
+  }
+
+  protected customizeReport(): void {
+    void this.router.navigate(['/reports/interactive'], {
+      queryParams: {
+        register_view: JSON.stringify(this.listQuery()),
+        report_label: this.listLabels().join(' · '),
+      },
+    });
   }
 
   protected onSearchInput(): void {
@@ -495,6 +610,10 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
 
   /** True when the screen differs from what was last saved (or from "nothing saved"). */
   protected get viewDirty(): boolean {
+    // A list opened from the dashboard is a one-off look, not a change to the saved view.
+    if (this.hasDashboardFilters()) {
+      return false;
+    }
     return this.viewKey(this.currentView()) !== this.viewKey(this.savedView());
   }
 
@@ -554,12 +673,15 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     this.sort = '';
     this.dir = 'asc';
     this.columnFilters.set({});
+    this.dashboardFilters.set({});
+    this.allColumns.set(false);
     this.writeQuery();
   }
 
   @HostListener('document:click')
   protected closeMenus(): void {
     this.openFilter = null;
+    this.downloadMenuOpen.set(false);
   }
 
   @HostListener('document:keydown.escape')
@@ -583,6 +705,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
       sort: this.sort || null,
       dir: this.sort && this.dir === 'desc' ? 'desc' : null,
       filters: this.hasColumnFilters ? JSON.stringify(this.columnFilters()) : null,
+      ...Object.fromEntries(DASHBOARD_PARAMS.map((key) => [key, this.dashboardFilters()[key] ?? null])),
       // The returned-to row highlight is a one-off; drop it once the user moves on.
       sel: null,
     };
@@ -636,6 +759,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     return {
       q: this.q || undefined,
       district: this.district || undefined,
+      ...this.dashboardFilters(),
       filters: Object.keys(this.columnFilters()).length ? JSON.stringify(Object.fromEntries(Object.entries(this.columnFilters()).map(([key, value]) => [key, value.split(MULTI_SEP).map((item) => item === BLANK ? '' : item)]))) : undefined,
     };
   }
@@ -656,6 +780,8 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
         next: (res) => {
           this.count.set(res.count);
           this.rows.set(res.projects || []);
+          this.dashboardChips.set(res.dashboard_filters || []);
+          this.dashboardSummary.set(res.dashboard_summary ?? null);
           this.districts.set(
             (res.districts || []).filter((item) => item.name && item.name !== 'Unassigned'),
           );

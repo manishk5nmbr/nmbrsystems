@@ -1,5 +1,6 @@
 """Project-master register: one row per rg_projects row, latest lifecycle child."""
 
+from copy import copy
 from datetime import date
 from decimal import Decimal
 import json
@@ -8,7 +9,7 @@ from typing import NamedTuple
 
 from django.db.models import Count, F, OuterRef, Q, Subquery, Value
 from django.db.models.fields import DecimalField
-from django.http import JsonResponse
+from django.http import JsonResponse, QueryDict
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET
@@ -27,6 +28,17 @@ from .models import (AdministrativeApproval, AdministrativeRevision,
                      TechnicalRevision, TechnicalSanction, TenderDetail)
 
 CR_TO_RUPEES = Decimal("10000000")
+
+#: Query parameters that decide which rows the register lists.
+REGISTER_VIEW_PARAMS = (
+    "district",
+    "q",
+    "filters",
+    "scheme_id",
+    "status_key",
+    "physical_band",
+    "reported",
+)
 
 # Fund-requirement columns for the current reporting window (Sep'26–Dec'26).
 # Heading-driven for now; later this can become a shared scalable month map.
@@ -748,9 +760,9 @@ def _sort_master(qs, request):
     return qs.order_by(f"{prefix}{field}", "pk")
 
 
-@csrf_exempt
-@require_GET
-def project_master_list(request):
+def _register_querysets(request):
+    """(rows behind the district chips, rows of the list), before any column filter."""
+    from .scheme_dashboard import apply_dashboard_filters
     from .views import _apply_district_filter
 
     qs = apply_project_scope(master_base_qs(), request)
@@ -760,11 +772,49 @@ def project_master_list(request):
             qs = qs.filter(pk=int(project_id))
         except (TypeError, ValueError):
             qs = qs.none()
+    # Before the chips, so their counts describe the projects opened from the dashboard.
+    qs = apply_dashboard_filters(qs, request)
     chip_qs = qs
     district = (request.GET.get("district") or "").strip()
     if district:
         qs = _apply_district_filter(qs, district)
-    qs = _search_master(qs, request)
+    return chip_qs, _search_master(qs, request)
+
+
+def _matched_rows(qs, filters, request):
+    """(sl_no, pk) of the rows whose serialized values pass the column filters."""
+    # Match on serialized values (same as before), but only annotate the
+    # columns the filters/sort need; full rows are built for one page only.
+    needed = _needed_annotations([*filters, request.GET.get("sort") or ""])
+    scan = _sort_master(_annotate_latest_subset(qs, only=needed), request)
+    return [
+        (index + 1, row.pk)
+        for index, row in enumerate(scan)
+        if _matches(_serialize_master(row, request=request), filters)
+    ]
+
+
+def register_view_filter(request, view):
+    """Q for the rows the register lists under ``view``, its own query parameters."""
+    params = QueryDict(mutable=True)
+    for key in REGISTER_VIEW_PARAMS:
+        if view.get(key):
+            params[key] = str(view[key])
+    register = copy(request)
+    register.GET = params
+    _chip_qs, qs = _register_querysets(register)
+    filters = _parse_filters(register)
+    if filters:
+        return Q(pk__in=[pk for _, pk in _matched_rows(qs, filters, register)])
+    return Q(pk__in=qs.values("pk"))
+
+
+@csrf_exempt
+@require_GET
+def project_master_list(request):
+    from .scheme_dashboard import dashboard_filter_labels, dashboard_summary
+
+    chip_qs, qs = _register_querysets(request)
     filters = _parse_filters(request)
 
     facet = (request.GET.get("facet") or "").strip()
@@ -793,16 +843,11 @@ def project_master_list(request):
         offset = 0
     limit = min(max(limit, 1), 200)
     offset = max(offset, 0)
+    summary_qs = qs
     if filters:
-        # Match on serialized values (same as before), but only annotate the
-        # columns the filters/sort need; full rows are built for one page only.
-        needed = _needed_annotations([*filters, request.GET.get("sort") or ""])
-        scan = _sort_master(_annotate_latest_subset(qs, only=needed), request)
-        matched = []
-        for index, row in enumerate(scan):
-            if _matches(_serialize_master(row, request=request), filters):
-                matched.append((index + 1, row.pk))
+        matched = _matched_rows(qs, filters, request)
         total = len(matched)
+        summary_qs = qs.filter(pk__in=[pk for _, pk in matched])
         page_ids = matched[offset : offset + limit]
         by_id = {
             row.pk: row
@@ -830,12 +875,17 @@ def project_master_list(request):
         .annotate(count=Count("pk"))
         .order_by("district__name_en")
     ]
+    dashboard_filters = dashboard_filter_labels(request)
     return JsonResponse(
         {
             "count": total,
             "limit": limit,
             "offset": offset,
             "districts": districts,
+            "dashboard_filters": dashboard_filters,
+            "dashboard_summary": (
+                dashboard_summary(summary_qs) if dashboard_filters else None
+            ),
             "projects": page,
         }
     )
