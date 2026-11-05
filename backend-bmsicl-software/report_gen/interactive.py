@@ -867,25 +867,14 @@ def build_interactive_preview(sheet_by, columns, as_on_date=None, setup_filters=
         (item for item in interactive_meta()["sheet_by"] if item["key"] == sheet_by),
         {"key": sheet_by, "label": "Sheet"},
     )
-    lookup = _column_lookup()
-    selected_keys = {col["key"] for col in selected}
-    if sheet_by and sheet_by not in selected_keys:
-        selected.append(
-            {
-                "key": sheet_by,
-                "label": lookup.get(sheet_by) or grouping.get("label") or sheet_by,
-            }
-        )
-        selected_keys.add(sheet_by)
-    if sheet_by in CHILD_SHEET_KEYS and "district" not in selected_keys:
-        selected.append(
-            {"key": "district", "label": lookup.get("district") or "District Name"}
-        )
     # Keep the requested column sequence (preset / column-order editor). Do not re-rank.
     preview_columns = [{"key": "sl_no", "label": "Sl. No."}, *selected]
 
     keep = {"id", "sheet_code", "sheet_name", "sl_no", "status", "district"}
     keep.update(col["key"] for col in preview_columns)
+    # The per-district ZIP regroups these rows, so the value stays even when the column is unticked.
+    if sheet_by:
+        keep.add(sheet_by)
     trimmed = [{key: row.get(key, "") for key in keep} for row in preview_rows]
     districts = _districts_in_filters(filters)
     how = (

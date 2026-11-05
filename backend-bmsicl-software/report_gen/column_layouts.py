@@ -356,6 +356,33 @@ def sync_interactive_preset_columns(
     preset.save()
 
 
+def sync_preset_layout(preset, user) -> None:
+    """Make ``user``'s layout of a saved report show the columns the report was saved with.
+
+    The layout wins when the report is opened, so it has to follow a save. Unticked columns
+    stay on it as hidden, and other logins keep their own layouts.
+    """
+    from .models import ReportColumnLayout
+
+    code = interactive_preset_code(preset.id)
+    row = _layout_row(code, user)
+    if row is None or not _has_columns(row):
+        return
+    columns = list(preset.columns or [])
+    keys = [*row.column_keys, *[key for key in columns if key not in row.column_keys]]
+    ReportColumnLayout.objects.update_or_create(
+        user=user,
+        code=code,
+        defaults={
+            "column_keys": keys,
+            "hidden_keys": [
+                key for key in keys if key not in columns and key not in PINNED_KEYS
+            ],
+            "updated_by": user,
+        },
+    )
+
+
 # --- Project View "Save My View": saved column filters, sort and district ------------
 
 PROJECT_VIEW_CODE = "project-master"

@@ -28,8 +28,8 @@ const META = {
   max_sheets: 300,
 };
 
-// Saved before the sheet-by column was locked, so it does not list that column.
-const OLD_PRESET = {
+// Saved with its sheet-by column unticked, so it does not list that column.
+const PRESET = {
   id: 7,
   title: 'By facility',
   description: '',
@@ -44,7 +44,7 @@ const OLD_PRESET = {
 function setup(meta = META) {
   const api = {
     interactiveMeta: () => of(meta),
-    interactivePresets: () => of({ items: [OLD_PRESET], is_admin: false }),
+    interactivePresets: () => of({ items: [PRESET], is_admin: false }),
     interactiveSetup: () => of({ sheet_count: 1, row_count: 1, too_many: false, facets: [] }),
     interactivePreview: () =>
       of({
@@ -84,41 +84,52 @@ function setup(meta = META) {
 }
 
 describe('ReportsInteractiveComponent sheet-by column on the Columns step', () => {
-  it('ticks and locks the default sheet-by column, and Clear keeps it', () => {
+  it('ticks the default sheet-by column without locking it, and Clear removes it', () => {
     const { cmp, checkbox } = setup();
     cmp.step.set(3);
-    expect(checkbox('District Name').disabled).toBe(true);
+    expect(checkbox('District Name').disabled).toBe(false);
     expect(checkbox('District Name').checked).toBe(true);
     cmp.selectAllColumns(false);
-    expect(cmp.selectedKeys()).toEqual(['district']);
+    expect(cmp.selectedKeys()).toEqual([]);
   });
 
-  it('moves the lock when the sheet-by column changes', () => {
+  it('lets the sheet-by column be unticked and stay unticked going back and forward', () => {
+    const { cmp, checkbox } = setup();
+    cmp.step.set(3);
+    checkbox('District Name').click();
+    expect(cmp.selectedKeys()).not.toContain('district');
+    cmp.goToStep(2);
+    cmp.goToStep(3);
+    expect(checkbox('District Name').disabled).toBe(false);
+    expect(checkbox('District Name').checked).toBe(false);
+  });
+
+  it('ticks a newly chosen sheet-by column without locking it', () => {
     const { cmp, checkbox } = setup();
     cmp.chooseSheetBy('facility_type');
     cmp.step.set(3);
-    expect(checkbox('Facility Type').disabled).toBe(true);
+    expect(checkbox('Facility Type').disabled).toBe(false);
     expect(checkbox('Facility Type').checked).toBe(true);
-    expect(checkbox('District Name').disabled).toBe(false);
   });
 
-  it('ticks the sheet-by column of a saved report that does not list it', () => {
+  it('opens a saved report with Use as saved, its sheet-by column unlocked', () => {
     const { cmp, checkbox } = setup();
-    cmp.usePreset(OLD_PRESET);
+    cmp.usePreset(PRESET);
     cmp.goToStep(3);
-    expect(checkbox('Facility Type').disabled).toBe(true);
-    expect(checkbox('Facility Type').checked).toBe(true);
+    expect(cmp.sheetByLabel()).toBe('Facility Type');
+    expect(checkbox('Facility Type').disabled).toBe(false);
+    expect(checkbox('Facility Type').checked).toBe(false);
   });
 
-  it('keeps the sheet-by column of a saved report on Select all', () => {
-    const { cmp } = setup();
-    cmp.usePreset(OLD_PRESET);
-    cmp.goToStep(3);
-    cmp.selectAllColumns(true);
-    expect(cmp.selectedKeys()).toContain('facility_type');
+  it('opens a saved report with Edit as saved, its sheet-by column unlocked', () => {
+    const { cmp, checkbox } = setup();
+    cmp.editPreset(PRESET);
+    cmp.step.set(3);
+    expect(checkbox('Facility Type').disabled).toBe(false);
+    expect(checkbox('Facility Type').checked).toBe(false);
   });
 
-  it('ticks a missing sheet-by column on Select all and on a group All', () => {
+  it('ticks the sheet-by column on Select all and on a group All', () => {
     const { cmp } = setup();
     cmp.selectedKeys.set(['project_name']);
     cmp.selectAllColumns(true);
@@ -128,10 +139,10 @@ describe('ReportsInteractiveComponent sheet-by column on the Columns step', () =
     expect(cmp.selectedKeys()).toContain('district');
   });
 
-  it('keeps the sheet-by column on a group None', () => {
+  it('removes the sheet-by column on a group None', () => {
     const { cmp } = setup();
     cmp.selectGroup('details', false);
-    expect(cmp.selectedKeys()).toEqual(['district']);
+    expect(cmp.selectedKeys()).not.toContain('district');
   });
 
   it('ticks the sheet-by column on Create a new report when the defaults leave it out', () => {

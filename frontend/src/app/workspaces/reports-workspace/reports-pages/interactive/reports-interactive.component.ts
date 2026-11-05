@@ -530,7 +530,7 @@ export class ReportsInteractiveComponent {
         ?.columns.map((col) => col.key) ?? [];
     this.selectedKeys.update((current) => {
       const rest = current.filter((key) => !keys.includes(key));
-      return this.withSheetByColumn(on ? [...rest, ...keys] : rest);
+      return this.orderedKeys(on ? [...rest, ...keys] : rest);
     });
   }
 
@@ -541,20 +541,18 @@ export class ReportsInteractiveComponent {
 
   protected selectAllColumns(on: boolean): void {
     const keys = on ? this.dataColumns().map((col) => col.key) : [];
-    this.selectedKeys.set(this.withSheetByColumn(keys));
+    this.selectedKeys.set(this.orderedKeys(keys));
   }
 
-  /** The sheet-by column is always on the sheet; its checkbox is locked on the Columns step. */
-  private withSheetByColumn(keys: string[]): string[] {
-    const key = this.sheetBy();
-    const known = this.dataColumns().some((col) => col.key === key);
-    return this.orderedKeys(known ? [...keys, key] : keys);
-  }
-
-  protected chooseSheetBy(key: string): void {
+  private setSheetBy(key: string): void {
     this.sheetBy.set(key);
     const label = this.sheetByOptions().find((item) => item.key === key)?.label || '';
     this.sheetByLabel.set(label);
+  }
+
+  /** Picking a sheet-by column ticks it; it can still be unticked on the Columns step. */
+  protected chooseSheetBy(key: string): void {
+    this.setSheetBy(key);
     const known = this.dataColumns().some((col) => col.key === key);
     if (key && known && !this.selectedKeys().includes(key)) {
       this.selectedKeys.update((keys) => this.orderedKeys([...keys, key]));
@@ -1601,7 +1599,7 @@ export class ReportsInteractiveComponent {
     this.resetFilterState();
     this.setup.set(null);
     this.selectedKeys.set([...this.defaultColumns]);
-    // After the default columns are in place, so the sheet-by column is always ticked.
+    // After the default columns are in place, so the sheet-by column starts ticked.
     this.chooseSheetBy(this.defaultSheetBy);
     this.step.set(1);
     this.homeTab.set('new');
@@ -1621,8 +1619,8 @@ export class ReportsInteractiveComponent {
     const preferred = this.columnOrder.visibleKeys(layoutCode);
     const ordered = (preferred.length ? preferred : columns).filter((key) => known.has(key));
     this.selectedKeys.set(ordered.length ? ordered : [...this.defaultColumns]);
-    // After the saved columns are in place, so the sheet-by column is always ticked.
-    this.chooseSheetBy(item.sheet_by);
+    // Not chooseSheetBy: a sheet-by column the report left unticked stays unticked.
+    this.setSheetBy(item.sheet_by);
   }
 
   protected usePreset(item: InteractivePreset): void {

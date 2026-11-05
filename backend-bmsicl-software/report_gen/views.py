@@ -2837,6 +2837,8 @@ def _preset_or_404(preset_id, user):
 @csrf_exempt
 @require_POST
 def interactive_preset_item(request, preset_id):
+    from .column_layouts import sync_preset_layout
+
     row = _preset_or_404(preset_id, request.user)
     if row is None:
         return JsonResponse({"error": "Saved report not found."}, status=404)
@@ -2847,7 +2849,10 @@ def interactive_preset_item(request, preset_id):
         fields = preset_config_from_payload(payload)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
-    return _preset_update(request, row, fields, _serialize_preset_row)
+    response = _preset_update(request, row, fields, _serialize_preset_row)
+    if response.status_code == 200:
+        sync_preset_layout(row, request.user)
+    return response
 
 
 @login_required
