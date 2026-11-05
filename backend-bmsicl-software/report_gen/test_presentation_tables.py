@@ -73,6 +73,7 @@ def _project(index, **extra):
 def _settings(columns, rows_limit=7, body=11, **slide):
     # The page always sends the full theme; export uses it as sent.
     return {
+        "design_template": "classic_navy",
         "theme": {**presentations.DESIGN_TEMPLATES[0]["theme"], "body_font_size": body},
         "slides": [
             {
@@ -514,6 +515,7 @@ class EndpointConsistencyTests(SimpleTestCase):
 class UnchangedLayoutsTests(SimpleTestCase):
     def test_two_column_slides_keep_their_old_table(self):
         settings = {
+            "design_template": "classic_navy",
             "slides": [
                 {
                     "layout": "two_column",
@@ -539,7 +541,10 @@ class UnchangedLayoutsTests(SimpleTestCase):
         self.assertNotIn("col_widths", preview["slides"][0])
 
     def test_kpi_slides_keep_their_old_tables(self):
-        settings = {"slides": [{"layout": "kpi_stack", "title": "Project", "sources": [{"type": "live_filters"}]}]}
+        settings = {
+            "design_template": "classic_navy",
+            "slides": [{"layout": "kpi_stack", "title": "Project", "sources": [{"type": "live_filters"}]}],
+        }
         preview = _preview([_project(0)], settings)
         deck = Presentation(BytesIO(presentation_pptx_bytes(preview)))
         shapes = [s for s in deck.slides[0].shapes if s.has_table]

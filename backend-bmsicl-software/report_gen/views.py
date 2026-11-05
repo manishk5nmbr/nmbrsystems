@@ -2944,6 +2944,8 @@ def _presentation_payload(request):
     settings = payload.get("settings") or {}
     if payload.get("title") and isinstance(settings, dict) and not settings.get("title"):
         settings = {**settings, "title": payload.get("title")}
+    if not str((settings.get("title") if isinstance(settings, dict) else "") or "").strip():
+        raise ValueError("Enter a cover title.")
     preview = build_presentation_preview(
         payload.get("template"),
         payload.get("title") or "",

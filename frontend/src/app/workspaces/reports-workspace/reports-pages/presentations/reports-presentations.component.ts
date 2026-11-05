@@ -95,6 +95,7 @@ const DEFAULT_TEXT_OPS: [string, string][] = [
   ['not_blank', 'has a value'],
 ];
 const EMPTY_KEYWORD: Required<SetupKeyword> = { value: '', field: '', mode: 'all' };
+const GLANCE_TITLE = 'Project – At a glance';
 
 const DEFAULT_THEME: PresentationTheme = {
   title_color: '#1A365D',
@@ -111,14 +112,14 @@ const DEFAULT_THEME: PresentationTheme = {
 const DEFAULT_SETTINGS: PresentationSettings = {
   title: '',
   subtitle: '',
-  design_template: 'classic_navy',
+  design_template: 'bmsicl_review',
   cover_layout: 'centered',
   rows_limit: DEFAULT_ROW_COUNT,
   logo_data_url: '',
   logo_name: '',
   logo_height_in: 1.1,
   slide_count: 0,
-  max_projects: 40,
+  max_projects: 80,
   theme: { ...DEFAULT_THEME },
   default_columns: [],
   slides: [],
@@ -328,22 +329,28 @@ export class ReportsPresentationsComponent {
 
   protected readonly filterBlockedReason = (): string => {
     const count = this.setup()?.row_count;
-    const max = this.settings.max_projects || this.maxFlagship();
+    const limit = this.maxFlagship();
+    // The server caps Max projects, so a higher typed value must not hide the block until preview.
+    const max = Math.min(this.settings.max_projects || limit, limit);
     const hasKpiStack = (this.settings.slides || []).some(
       (slide) =>
         slide.enabled !== false &&
         (slide.layout === 'kpi_stack' || slide.layout === 'kpi_photo'),
     );
     if (hasKpiStack && typeof count === 'number' && count > max) {
-      return (
-        `KPI cards would create ${count} slides but Max projects is ${max}. ` +
-        `Raise Max projects, disable the KPI slide, or narrow the filters.`
-      );
+      const advice =
+        max < limit
+          ? 'Raise Max projects, disable the KPI slide, or narrow the filters.'
+          : 'Disable the KPI slide or narrow the filters.';
+      return `KPI cards would create ${count} slides but Max projects is ${max}. ${advice}`;
     }
     return '';
   };
 
   protected readonly settingsBlockedReason = (): string => {
+    if (!(this.settings.title || '').trim()) {
+      return 'Enter a cover title.';
+    }
     const enabled = (this.settings.slides || []).filter((slide) => slide.enabled !== false);
     if (!enabled.length) {
       return 'Enable at least one slide.';
@@ -467,7 +474,8 @@ export class ReportsPresentationsComponent {
   ): PresentationSettings {
     const defaults = this.starterSettings(template);
     const incoming: Partial<PresentationSettings> = raw || {};
-    const designKey = incoming.design_template || defaults.design_template || 'classic_navy';
+    const designKey =
+      incoming.design_template || defaults.design_template || DEFAULT_SETTINGS.design_template;
     const design = this.designTemplates().find((item) => item.key === designKey);
     const theme = this.mergeTheme(design?.theme, defaults.theme, incoming.theme);
     let slides = (incoming.slides || []).map((slide) => this.normalizeSlide(slide));
@@ -496,28 +504,18 @@ export class ReportsPresentationsComponent {
 
   private starterSettings(template: string): PresentationSettings {
     const design = this.designTemplates()[0];
-    const theme = this.mergeTheme(design?.theme);
-    const defaultCols = this.glanceColumns().length
-      ? this.glanceColumns()
-          .slice(0, 9)
-          .map((col) => col.key)
-      : [];
-    const kpiLeft = this.kpiFields()
-      .slice(0, 6)
-      .map((item) => item.key);
-    const kpiRight = this.kpiFields()
-      .slice(6, 14)
-      .map((item) => item.key);
-    const slides = this.starterSlides(template, defaultCols, kpiLeft, kpiRight);
+    const defaults = this.designDefaults(design);
+    const slides = this.starterSlides(template, defaults.columns, defaults.left, defaults.right);
     return {
       ...DEFAULT_SETTINGS,
-      design_template: design?.key || 'classic_navy',
-      theme,
-      default_columns: defaultCols,
+      design_template: design?.key || DEFAULT_SETTINGS.design_template,
+      theme: this.mergeTheme(design?.theme),
+      logo_height_in: defaults.logo,
+      default_columns: [...defaults.columns],
       slides,
       slide_count: slides.length,
-      max_projects: 40,
-      rows_limit:DEFAULT_ROW_COUNT,
+      max_projects: this.maxFlagship(),
+      rows_limit: defaults.rows,
     };
   }
 
@@ -527,47 +525,37 @@ export class ReportsPresentationsComponent {
     kpiLeft: string[],
     kpiRight: string[],
   ): PresentationSlideSpec[] {
+    const cover = this.normalizeSlide({ id: 'cover', layout: 'cover', title: 'Cover' });
+    const thanks = this.normalizeSlide({ id: 'thanks', layout: 'thank_you', title: 'Thank You' });
     if (template === 'scheme_abstract') {
       return [
-        this.normalizeSlide({ id: 'cover', layout: 'cover', title: 'Cover' }),
+        cover,
         this.normalizeSlide({
           id: 'summary',
           layout: 'full_table',
-          title: 'Project — At a glance',
+          title: GLANCE_TITLE,
           sources: [{ type: 'scheme_abstract', label: 'Scheme abstract', columns: defaultCols }],
         }),
-        this.normalizeSlide({ id: 'thanks', layout: 'thank_you', title: 'Thank You' }),
-      ];
-    }
-    if (template === 'flagship_review') {
-      return [
-        this.normalizeSlide({ id: 'cover', layout: 'cover', title: 'Cover' }),
-        this.normalizeSlide({
-          id: 'glance',
-          layout: 'full_table',
-          title: 'Project — At a glance',
-          sources: [{ type: 'live_filters', label: 'Filtered projects', columns: defaultCols }],
-        }),
-        this.normalizeSlide({
-          id: 'kpi',
-          layout: 'kpi_stack',
-          title: 'Project details',
-          sources: [{ type: 'live_filters', label: 'Filtered projects' }],
-          kpi_left: kpiLeft,
-          kpi_right: kpiRight,
-        }),
-        this.normalizeSlide({ id: 'thanks', layout: 'thank_you', title: 'Thank You' }),
+        thanks,
       ];
     }
     return [
-      this.normalizeSlide({ id: 'cover', layout: 'cover', title: 'Cover' }),
+      cover,
       this.normalizeSlide({
-        id: 'report-1',
+        id: 'glance',
         layout: 'full_table',
-        title: 'Report 1',
+        title: GLANCE_TITLE,
         sources: [{ type: 'live_filters', label: 'Filtered projects', columns: defaultCols }],
       }),
-      this.normalizeSlide({ id: 'thanks', layout: 'thank_you', title: 'Thank You' }),
+      this.normalizeSlide({
+        id: 'kpi',
+        layout: 'kpi_photo',
+        title: 'Project details',
+        sources: [{ type: 'live_filters', label: 'Filtered projects' }],
+        kpi_left: kpiLeft,
+        kpi_right: kpiRight,
+      }),
+      thanks,
     ];
   }
 
@@ -782,6 +770,11 @@ export class ReportsPresentationsComponent {
       },
       key,
     );
+    // The starter slides carry the first design's defaults, whichever design stays selected.
+    this.applyDesignDefaults(
+      this.designTemplates()[0],
+      this.designByKey(this.settings.design_template),
+    );
   }
 
   protected goToFilters(): void {
@@ -837,9 +830,67 @@ export class ReportsPresentationsComponent {
   }
 
   protected selectDesignTemplate(key: string): void {
+    const previous = this.designByKey(this.settings.design_template);
+    const design = this.designByKey(key);
     this.settings.design_template = key;
-    const design = this.designTemplates().find((item) => item.key === key);
     this.settings.theme = this.mergeTheme(design?.theme);
+    this.applyDesignDefaults(previous, design);
+  }
+
+  /** The review design always has a logo on its cover: the BMSICL one when none is chosen. */
+  protected hasBuiltInLogo(): boolean {
+    return this.settings.design_template === DEFAULT_SETTINGS.design_template;
+  }
+
+  /** Lowest Max rows per page the chosen design allows. */
+  protected minRows(): number {
+    return this.designByKey(this.settings.design_template)?.min_rows || this.minTableRows();
+  }
+
+  private designByKey(key?: string): PresentationDesignTemplate | undefined {
+    return this.designTemplates().find((item) => item.key === key);
+  }
+
+  private designDefaults(design?: PresentationDesignTemplate) {
+    const fields = this.kpiFields().map((item) => item.key);
+    const columns = this.glanceColumns().map((col) => col.key);
+    return {
+      rows: design?.rows_limit ?? DEFAULT_ROW_COUNT,
+      logo: design?.logo_height_in ?? DEFAULT_SETTINGS.logo_height_in,
+      columns: design?.default_columns ?? columns.slice(0, 9),
+      left: design?.kpi_left ?? fields.slice(0, 6),
+      right: design?.kpi_right ?? fields.slice(6, 14),
+    };
+  }
+
+  /** Move whatever is still on the old design's defaults to the new one's; user choices stay. */
+  private applyDesignDefaults(
+    previous?: PresentationDesignTemplate,
+    design?: PresentationDesignTemplate,
+  ): void {
+    const before = this.designDefaults(previous);
+    const after = this.designDefaults(design);
+    const same = (a: string[] = [], b: string[] = []) =>
+      a.length === b.length && a.every((value, index) => value === b[index]);
+    const rows = this.settings.rows_limit ?? before.rows;
+    this.settings.rows_limit = rows === before.rows ? after.rows : Math.max(rows, this.minRows());
+    if (this.settings.logo_height_in === before.logo) {
+      this.settings.logo_height_in = after.logo;
+    }
+    if (same(this.settings.default_columns, before.columns)) {
+      this.settings.default_columns = [...after.columns];
+    }
+    for (const slide of this.settings.slides || []) {
+      if (same(slide.kpi_left, before.left) && same(slide.kpi_right, before.right)) {
+        slide.kpi_left = [...after.left];
+        slide.kpi_right = [...after.right];
+      }
+      for (const source of slide.sources || []) {
+        if (source.type === 'live_filters' && same(source.columns, before.columns)) {
+          source.columns = [...after.columns];
+        }
+      }
+    }
   }
 
   /** Bound from the template for theme color/size controls. */
@@ -884,9 +935,9 @@ export class ReportsPresentationsComponent {
       !(slide.kpi_left || []).length &&
       !(slide.kpi_right || []).length
     ) {
-      const fields = this.kpiFields();
-      slide.kpi_left = fields.slice(0, 6).map((item) => item.key);
-      slide.kpi_right = fields.slice(6, 14).map((item) => item.key);
+      const defaults = this.designDefaults(this.designByKey(this.settings.design_template));
+      slide.kpi_left = [...defaults.left];
+      slide.kpi_right = [...defaults.right];
     }
     if (layout === 'progress_images' || layout === 'kpi_photo') {
       this.loadPhotoCatalog(slide);

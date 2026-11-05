@@ -1,7 +1,8 @@
 """Measured layout for full-table slides: font size, column widths, column parts and row pages.
 
-Pure calculation, no python-pptx. Widths come from Calibri advance widths (the deck's table
-font). PowerPoint does the final wrapping, so every estimate carries a small safety margin.
+Pure calculation, no python-pptx. Widths come from the table font's advance widths, kept with
+the table area and spacing in a ``TableProfile`` (Calibri by default). PowerPoint does the final
+wrapping, so every estimate carries a small safety margin.
 
 Original cell text is never shortened, rewritten or repeated: a row too tall for one slide is
 cut only between grapheme clusters at a line start, and its pieces join back to the exact
@@ -81,37 +82,86 @@ _NEWLINES = ("\n", "\r\n", "\r", "\v", " ", " ")
 _CLUSTER = regex.compile(r"\X")
 
 
-def is_blank(value):
-    return str(value or "").strip() in BLANK_VALUES
+@dataclass(frozen=True, eq=False)
+class TableProfile:
+    """Table area, spacing and font metrics of one table design.
+
+    Compared and hashed by identity: a profile is part of the cached measurements' keys, so
+    hashing must not walk the width tables, and each design keeps its own cache entries.
+    """
+
+    table_top: float
+    table_width: float
+    table_bottom: float
+    cell_margin_x: float
+    cell_margin_y: float
+    row_padding: float
+    caption_gap: float
+    min_column_width: float
+    width_safety: float
+    line_height: float
+    tall_line_height: float
+    tab_em: float
+    ascii_regular: tuple  # 1/1000 em for ASCII 32-126
+    ascii_bold: tuple
+    extra_widths: dict  # (regular, bold) for common non-ASCII characters
+    header_delta: int  # header font size relative to the body size
+    blank_values: tuple
+    even_columns: bool = False  # share spare width evenly, so long text wraps instead of widening
 
 
-def header_size(size):
-    return max(int(size) - 1, MIN_FONT_SIZE)
+CALIBRI_PROFILE = TableProfile(
+    table_top=TABLE_TOP,
+    table_width=TABLE_WIDTH,
+    table_bottom=TABLE_BOTTOM,
+    cell_margin_x=CELL_MARGIN_X,
+    cell_margin_y=CELL_MARGIN_Y,
+    row_padding=ROW_PADDING,
+    caption_gap=CAPTION_GAP,
+    min_column_width=MIN_COLUMN_WIDTH,
+    width_safety=WIDTH_SAFETY,
+    line_height=LINE_HEIGHT,
+    tall_line_height=TALL_LINE_HEIGHT,
+    tab_em=_TAB_EM,
+    ascii_regular=_ASCII_REGULAR,
+    ascii_bold=_ASCII_BOLD,
+    extra_widths=_EXTRA_WIDTHS,
+    header_delta=-1,
+    blank_values=BLANK_VALUES,
+)
 
 
-def _char_width(ch, bold):
+def is_blank(value, profile=CALIBRI_PROFILE):
+    return str(value or "").strip() in profile.blank_values
+
+
+def header_size(size, profile=CALIBRI_PROFILE):
+    return max(int(size) + profile.header_delta, MIN_FONT_SIZE)
+
+
+def _char_width(ch, bold, profile=CALIBRI_PROFILE):
     """(em, tall) for one code point."""
     code = ord(ch)
     if 32 <= code <= 126:
-        return (_ASCII_BOLD if bold else _ASCII_REGULAR)[code - 32] / 1000, False
-    pair = _EXTRA_WIDTHS.get(ch)
+        return (profile.ascii_bold if bold else profile.ascii_regular)[code - 32] / 1000, False
+    pair = profile.extra_widths.get(ch)
     if pair:
         return pair[1 if bold else 0] / 1000, False
     if ch == "\t":
-        return _TAB_EM, False
+        return profile.tab_em, False
     category = unicodedata.category(ch)
     if category in ("Mn", "Me", "Cf", "Cc"):
         return 0.0, False
     base = unicodedata.normalize("NFD", ch)[0]
     if base != ch and 32 <= ord(base) <= 126:
-        return _char_width(base, bold)[0], False
+        return _char_width(base, bold, profile)[0], False
     if unicodedata.east_asian_width(ch) in ("W", "F"):
         return _WIDE_EM, True
     return _FALLBACK_EM, True
 
 
 @lru_cache(maxsize=8192)
-def _cluster_width(cluster, bold):
+def _cluster_width(cluster, bold, profile=CALIBRI_PROFILE):
     """(em, tall) for one grapheme cluster; an emoji sequence counts as one glyph."""
     if any(
         ch in "️⃣" or (ord(ch) >= 0x1F000 and unicodedata.category(ch) == "So")
@@ -120,14 +170,14 @@ def _cluster_width(cluster, bold):
         return _EMOJI_EM, True
     em, tall = 0.0, False
     for ch in cluster:
-        width, wide = _char_width(ch, bold)
+        width, wide = _char_width(ch, bold, profile)
         em += width
         tall = tall or wide
     return em, tall
 
 
 @lru_cache(maxsize=4096)
-def _tokens(text, bold):
+def _tokens(text, bold, profile=CALIBRI_PROFILE):
     """Grapheme clusters of ``text`` as (offset, length, kind, em, tall).
 
     ``kind`` is word, space or newline; "\\r\\n" is a single cluster, so it is never cut.
@@ -141,18 +191,18 @@ def _tokens(text, bold):
             kind = "space"
         else:
             kind = "word"
-        em, tall = _cluster_width(cluster, bold)
+        em, tall = _cluster_width(cluster, bold, profile)
         out.append((match.start(), len(cluster), kind, em, tall))
     return tuple(out)
 
 
 @lru_cache(maxsize=4096)
-def _words(text, bold):
+def _words(text, bold, profile=CALIBRI_PROFILE):
     """(longest word em up to LONG_WORD_EM, longest paragraph em, tall) of ``text``."""
     words = []
     longest_line = word = line = 0.0
     tall = False
-    for _offset, _length, kind, em, wide in _tokens(text, bold):
+    for _offset, _length, kind, em, wide in _tokens(text, bold, profile):
         tall = tall or wide
         if kind == "word":
             word += em
@@ -170,14 +220,14 @@ def _words(text, bold):
 
 
 @lru_cache(maxsize=16384)
-def wrap_lines(text, width_in, size, bold=False):
+def wrap_lines(text, width_in, size, bold=False, profile=CALIBRI_PROFILE):
     """Line start offsets of ``text`` word-wrapped into ``width_in`` inches at ``size`` pt.
 
     Breaks at spaces like PowerPoint; a word wider than the line is broken between grapheme
     clusters. Every offset returned is a grapheme-cluster boundary. Returns (starts, tall).
     """
     # The tolerance keeps a word that exactly fills its column from being split by rounding.
-    limit = max(width_in, 0.01) * 72 / (size * WIDTH_SAFETY) + 1e-9
+    limit = max(width_in, 0.01) * 72 / (size * profile.width_safety) + 1e-9
     starts = [0]
     tall = False
     line = pending = 0.0
@@ -205,7 +255,7 @@ def wrap_lines(text, width_in, size, bold=False):
             pending = 0.0
             has_content = True
 
-    for offset, length, kind, em, wide in _tokens(text, bold):
+    for offset, length, kind, em, wide in _tokens(text, bold, profile):
         tall = tall or wide
         if kind == "word":
             word.append((offset, em))
@@ -224,19 +274,23 @@ def wrap_lines(text, width_in, size, bold=False):
     return tuple(starts), tall
 
 
-def _line_height(size, tall):
-    return size * (TALL_LINE_HEIGHT if tall else LINE_HEIGHT) / 72
+def _line_height(size, tall, profile=CALIBRI_PROFILE):
+    return size * (profile.tall_line_height if tall else profile.line_height) / 72
 
 
-def text_height(text, width, size, bold=False):
+def text_height(text, width, size, bold=False, profile=CALIBRI_PROFILE):
     """Inches a cell ``width`` wide needs for ``text`` (margins included)."""
-    starts, tall = wrap_lines(str(text), width - 2 * CELL_MARGIN_X, size, bold)
-    return len(starts) * _line_height(size, tall) + 2 * CELL_MARGIN_Y + ROW_PADDING
+    starts, tall = wrap_lines(str(text), width - 2 * profile.cell_margin_x, size, bold, profile)
+    lines = len(starts) * _line_height(size, tall, profile)
+    return lines + 2 * profile.cell_margin_y + profile.row_padding
 
 
-def _caption_height(text, size):
-    starts, tall = wrap_lines(text, TABLE_WIDTH - 2 * CELL_MARGIN_X, size)
-    return len(starts) * _line_height(size, tall) + 2 * CELL_MARGIN_Y + CAPTION_GAP
+def _caption_height(text, size, profile=CALIBRI_PROFILE):
+    starts, tall = wrap_lines(
+        text, profile.table_width - 2 * profile.cell_margin_x, size, False, profile
+    )
+    lines = len(starts) * _line_height(size, tall, profile)
+    return lines + 2 * profile.cell_margin_y + profile.caption_gap
 
 
 @dataclass
@@ -248,41 +302,57 @@ class _ColumnText:
     line_max: float
     line_typical: float
     has_values: bool = True
+    profile: TableProfile = CALIBRI_PROFILE
 
     def widths(self, size):
         """(minimum, comfortable, preferred, has_values) in inches at ``size`` pt."""
-        pad = 2 * CELL_MARGIN_X
-        header_pt = self.header_word * header_size(size)
+        profile = self.profile
+        safety = profile.width_safety
+        pad = 2 * profile.cell_margin_x
+        header_pt = self.header_word * header_size(size, profile)
         value_pt = self.value_word * size
-        minimum = max(MIN_COLUMN_WIDTH, max(header_pt, value_pt) * WIDTH_SAFETY / 72 + pad)
-        cap = MAX_COLUMN_SHARE * TABLE_WIDTH
-        preferred = max(minimum, min(self.line_max * size * WIDTH_SAFETY / 72 + pad, cap))
-        typical = self.line_typical * size * WIDTH_SAFETY / 72 / COMFORT_LINES + pad
+        minimum = max(profile.min_column_width, max(header_pt, value_pt) * safety / 72 + pad)
+        cap = MAX_COLUMN_SHARE * profile.table_width
+        preferred = max(minimum, min(self.line_max * size * safety / 72 + pad, cap))
+        typical = self.line_typical * size * safety / 72 / COMFORT_LINES + pad
         comfortable = max(minimum, min(typical, preferred, COMFORT_MAX_WIDTH))
         return minimum, comfortable, preferred, self.has_values
 
 
-def _measure_column(header, values):
-    header_word, _line, _tall = _words(str(header), True)
+def _measure_column(header, values, profile=CALIBRI_PROFILE):
+    header_word, _line, _tall = _words(str(header), True, profile)
     lines = []
     value_word = 0.0
     for value in values:
-        if is_blank(value):
+        if is_blank(value, profile):
             continue
-        word, line, _tall = _words(str(value), False)
+        word, line, _tall = _words(str(value), False, profile)
         value_word = max(value_word, word)
         lines.append(line)
     lines.sort()
     # Lower-rank percentile: with two or more values the single longest is never "typical".
     typical = lines[int(COMFORT_PERCENTILE * (len(lines) - 1))] if lines else 0.0
-    return _ColumnText(header_word, value_word, lines[-1] if lines else 0.0, typical, bool(lines))
+    longest = lines[-1] if lines else 0.0
+    return _ColumnText(header_word, value_word, longest, typical, bool(lines), profile)
 
 
-def _fit(columns, total, fixed=None):
+def _level(widths, columns, extra):
+    """Raise the narrowest of ``columns`` to one common width, using up ``extra``."""
+    ordered = sorted(widths[col] for col in columns)
+    for count in range(len(ordered), 0, -1):
+        level = (extra + sum(ordered[:count])) / count
+        if level >= ordered[count - 1]:
+            break
+    for col in columns:
+        widths[col] = max(widths[col], level)
+
+
+def _fit(columns, total, fixed=None, even=False):
     """Widths ({col: inches}) filling ``total``; None when comfortable widths don't fit.
 
     ``columns`` maps column -> (minimum, comfortable, preferred, has_values); ``fixed`` keeps
-    the given widths (pinned columns repeat with the same width on every part).
+    the given widths (pinned columns repeat with the same width on every part). ``even`` levels
+    the columns with the spare width instead of giving it to those with the longest text.
     """
     fixed = fixed or {}
     widths = {col: fixed.get(col, sizes[1]) for col, sizes in columns.items()}
@@ -290,6 +360,9 @@ def _fit(columns, total, fixed=None):
     if extra < -1e-9:
         return None
     flexible = [col for col in columns if col not in fixed]
+    if even and flexible and extra > 0:
+        _level(widths, flexible, extra)
+        return widths
     want = {col: columns[col][2] - widths[col] for col in flexible if columns[col][2] > widths[col]}
     if want and extra > 0:
         give = min(extra, sum(want.values()))
@@ -337,10 +410,14 @@ class TablePlan:
     headers: list
     pages: list = field(default_factory=list)
     has_band: bool = False
+    profile: TableProfile = CALIBRI_PROFILE
 
     def header_height(self, part, size):
+        profile = self.profile
         heights = [
-            text_height(self.headers[col], width, header_size(size), bold=True)
+            text_height(
+                self.headers[col], width, header_size(size, profile), bold=True, profile=profile
+            )
             for col, width in zip(part.columns, part.widths)
         ]
         return max(heights or [0.0])
@@ -348,11 +425,14 @@ class TablePlan:
     def band_height(self, size):
         if not self.has_band:
             return 0.0
-        return _line_height(header_size(size), False) + 2 * CELL_MARGIN_Y + ROW_PADDING
+        profile = self.profile
+        line = _line_height(header_size(size, profile), False, profile)
+        return line + 2 * profile.cell_margin_y + profile.row_padding
 
     def render(self, page, part):
         """Slide fields for one page of one column part."""
         size = page.font_size
+        profile = self.profile
         rows = []
         heights = []
         identifier_cells = []
@@ -362,7 +442,7 @@ class TablePlan:
             rows.append(cells)
             heights.append(
                 max(
-                    text_height(text, width, size)
+                    text_height(text, width, size, profile=profile)
                     for text, width in zip(cells, part.widths)
                 )
             )
@@ -374,8 +454,9 @@ class TablePlan:
             refs.append({"index": piece.index, "piece": piece.piece, "pieces": piece.pieces})
         if not page.rows:
             heights = [
-                max(text_height("—", width, size) for width in part.widths)
+                max(text_height("—", width, size, profile=profile) for width in part.widths)
             ]
+        caption_height = _caption_height(page.caption, size, profile) if page.caption else 0
         return {
             "headers": [self.headers[col] for col in part.columns],
             "rows": rows,
@@ -387,7 +468,7 @@ class TablePlan:
             "identifier_cells": identifier_cells,
             "row_refs": refs,
             "caption": page.caption,
-            "caption_height": round(_caption_height(page.caption, size), 4) if page.caption else 0,
+            "caption_height": round(caption_height, 4),
         }
 
 
@@ -401,7 +482,7 @@ def _column_runs(columns, groups):
     return runs
 
 
-def _split(sizes, pinned, groups, total):
+def _split(sizes, pinned, groups, total, even=False):
     """Column parts by width: pinned columns on every part, related columns kept together."""
     comfortable = {col: values[1] for col, values in sizes.items()}
     room = total - sum(comfortable[col] for col in pinned)
@@ -430,7 +511,7 @@ def _split(sizes, pinned, groups, total):
     out = []
     for part in parts:
         columns = list(pinned) + part
-        widths = _fit({col: sizes[col] for col in columns}, total, fixed)
+        widths = _fit({col: sizes[col] for col in columns}, total, fixed, even)
         out.append(Part(columns, [widths[col] for col in columns]))
     return out
 
@@ -447,22 +528,26 @@ def _squeezed(sizes, pinned, total):
     return out
 
 
-def _plan_columns(texts, start_size, pinned, groups):
+def _plan_columns(texts, start_size, pinned, groups, profile=CALIBRI_PROFILE, sl_col=None):
     """D1: shrink from the selected size to 8pt to fit one slide; only then split by width."""
     columns = list(range(len(texts)))
     floor = min(start_size, MIN_FONT_SIZE)
+    total = profile.table_width
+    even = profile.even_columns
     for size in range(start_size, floor - 1, -1):
         sizes = {col: texts[col].widths(size) for col in columns}
-        widths = _fit(sizes, TABLE_WIDTH)
+        # An even share would make the Sl. No. column as wide as the others.
+        kept = {sl_col: sizes[sl_col][1]} if even and sl_col is not None else None
+        widths = _fit(sizes, total, kept, even)
         if widths is not None:
             return size, [Part(columns, [widths[col] for col in columns])]
     for size in range(start_size, floor - 1, -1):
         sizes = {col: texts[col].widths(size) for col in columns}
-        parts = _split(sizes, pinned, groups, TABLE_WIDTH)
+        parts = _split(sizes, pinned, groups, total, even)
         if parts:
             return size, parts
     sizes = {col: texts[col].widths(floor) for col in columns}
-    return floor, _squeezed(sizes, pinned, TABLE_WIDTH)
+    return floor, _squeezed(sizes, pinned, total)
 
 
 def plan_table(
@@ -477,6 +562,7 @@ def plan_table(
     name_col=None,
     row_labels=None,
     has_band=False,
+    profile=CALIBRI_PROFILE,
 ):
     """Font size, column parts and row pages for one full-table slide definition.
 
@@ -489,10 +575,10 @@ def plan_table(
     groups = list(groups) if groups and len(groups) == count else [None] * count
     pinned = [col for col in pinned if 0 <= col < count]
     texts = [
-        _measure_column(headers[col], [row[col] for row in rows]) for col in range(count)
+        _measure_column(headers[col], [row[col] for row in rows], profile) for col in range(count)
     ]
-    size, parts = _plan_columns(texts, int(font_size), pinned, groups)
-    plan = TablePlan(size, parts, headers, has_band=has_band)
+    size, parts = _plan_columns(texts, int(font_size), pinned, groups, profile, sl_col)
+    plan = TablePlan(size, parts, headers, has_band=has_band, profile=profile)
     plan.pages = _paginate(
         plan, rows, max(int(max_rows or 1), 1), sl_col, name_col, row_labels or []
     )
@@ -509,15 +595,16 @@ def _column_widths(parts):
 
 
 def _available(plan, size, caption=""):
+    profile = plan.profile
     header = max(plan.header_height(part, size) for part in plan.parts)
-    room = TABLE_BOTTOM - TABLE_TOP - header - plan.band_height(size)
+    room = profile.table_bottom - profile.table_top - header - plan.band_height(size)
     if caption:
-        room -= _caption_height(caption, size)
+        room -= _caption_height(caption, size, profile)
     return room
 
 
-def _row_height(row, widths, size):
-    return max(text_height(row[col], width, size) for col, width in widths.items())
+def _row_height(row, widths, size, profile=CALIBRI_PROFILE):
+    return max(text_height(row[col], width, size, profile=profile) for col, width in widths.items())
 
 
 def _paginate(plan, rows, max_rows, sl_col, name_col, labels):
@@ -534,7 +621,7 @@ def _paginate(plan, rows, max_rows, sl_col, name_col, labels):
         current, used = [], 0.0
 
     for index, row in enumerate(rows):
-        height = _row_height(row, widths, size)
+        height = _row_height(row, widths, size, plan.profile)
         if height <= room + 1e-9:
             if current and (used + height > room + 1e-9 or len(current) >= max_rows):
                 close()
@@ -550,18 +637,25 @@ def _paginate(plan, rows, max_rows, sl_col, name_col, labels):
 def _tall_row(plan, index, row, widths, sl_col, name_col, labels):
     """D3: a row taller than an empty slide. Smaller sizes first (to 8pt), then continue its
     text on further slides. Pieces are cut at line starts, so they join to the exact original."""
+    profile = plan.profile
+    margin_x = profile.cell_margin_x
     for size in range(plan.font_size - 1, MIN_FONT_SIZE - 1, -1):
-        if _row_height(row, widths, size) <= _available(plan, size) + 1e-9:
+        if _row_height(row, widths, size, profile) <= _available(plan, size) + 1e-9:
             return [Page(size, [RowPiece(index, 0, list(row))])]
     size = min(plan.font_size, MIN_FONT_SIZE)
     label = labels[index] if index < len(labels) and labels[index] else ""
     if not label:
         label = next(
-            (value for col, value in enumerate(row) if col != sl_col and not is_blank(value)),
+            (
+                value
+                for col, value in enumerate(row)
+                if col != sl_col and not is_blank(value, profile)
+            ),
             "",
         )
     lines = {
-        col: wrap_lines(row[col], width - 2 * CELL_MARGIN_X, size) for col, width in widths.items()
+        col: wrap_lines(row[col], width - 2 * margin_x, size, False, profile)
+        for col, width in widths.items()
     }
     position = {col: 0 for col in widths}
 
@@ -583,14 +677,16 @@ def _tall_row(plan, index, row, widths, sl_col, name_col, labels):
             if name_col is None or left(name_col):
                 caption = caption_text
         if k and name_col is not None and not left(name_col):
-            if text_height(label, widths[name_col], size) <= _available(plan, size) + 1e-9:
+            label_height = text_height(label, widths[name_col], size, profile=profile)
+            if label_height <= _available(plan, size) + 1e-9:
                 cells[name_col] = label
                 identifiers.add(name_col)
             else:
                 caption = caption_text
         # Only a project name longer than a whole slide can crowd out the content; then the
         # Sl. No. marker / "(contd.)" title identifies the row instead of the caption.
-        if caption and _available(plan, size, caption) < MIN_CONTINUED_LINES * _line_height(size, True):
+        tall_lines = MIN_CONTINUED_LINES * _line_height(size, True, profile)
+        if caption and _available(plan, size, caption) < tall_lines:
             caption = ""
         room = _available(plan, size, caption)
         for col, width in widths.items():
@@ -600,16 +696,18 @@ def _tall_row(plan, index, row, widths, sl_col, name_col, labels):
             first = position[col]
             if first >= len(starts):
                 continue
-            capacity = max(
-                int((room - 2 * CELL_MARGIN_Y - ROW_PADDING) / _line_height(size, tall) + 1e-9), 1
-            )
+            usable = room - 2 * profile.cell_margin_y - profile.row_padding
+            capacity = max(int(usable / _line_height(size, tall, profile) + 1e-9), 1)
             last = min(len(starts), first + capacity)
             text = row[col]
             while True:
                 end = starts[last] if last < len(starts) else len(text)
                 piece = text[starts[first]:end]
                 # A piece ending in a line break shows one more (empty) line.
-                if last - first <= 1 or len(wrap_lines(piece, width - 2 * CELL_MARGIN_X, size)[0]) <= capacity:
+                inner = width - 2 * margin_x
+                if last - first <= 1 or (
+                    len(wrap_lines(piece, inner, size, False, profile)[0]) <= capacity
+                ):
                     break
                 last -= 1
             cells[col] = piece

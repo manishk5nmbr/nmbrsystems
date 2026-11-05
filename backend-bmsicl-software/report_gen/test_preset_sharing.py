@@ -251,7 +251,9 @@ class PrivatePresetVisibilityTests(TestCase):
     def deck_body(preset_id):
         return {
             "template": "custom_deck",
+            "title": "Deck",
             "settings": {
+                "design_template": "classic_navy",
                 "slides": [
                     {
                         "layout": "full_table",
@@ -333,6 +335,14 @@ class PrivatePresetVisibilityTests(TestCase):
             )
         self.assertIn("Saved Interactive report not found.", text)
         self.assertNotIn("A. A Amount", text)
+
+    def test_review_design_is_the_default_but_others_stay_available(self):
+        self.client.force_login(self.owner)
+        meta = self.client.get("/api/app/report-gen/presentations/").json()
+        keys = [item["key"] for item in meta["design_templates"]]
+        self.assertEqual(keys[0], "bmsicl_review")
+        self.assertEqual(set(keys[1:]), {"classic_navy", "clean_slate", "forest_brief"})
+        self.assertEqual(meta["defaults"]["settings"]["design_template"], "bmsicl_review")
 
     def test_global_report_stays_visible_to_other_users(self):
         codes = self.layout_codes(self.other)

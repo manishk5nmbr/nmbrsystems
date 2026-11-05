@@ -562,6 +562,13 @@ export interface PresentationDesignTemplate {
   name: string;
   description: string;
   theme: PresentationTheme;
+  /** Defaults applied when the design is chosen; absent on designs using the standard ones. */
+  rows_limit?: number;
+  min_rows?: number;
+  logo_height_in?: number;
+  default_columns?: string[];
+  kpi_left?: string[];
+  kpi_right?: string[];
 }
 
 export interface PresentationTheme {

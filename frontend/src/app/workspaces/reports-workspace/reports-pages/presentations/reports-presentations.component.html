@@ -576,6 +576,7 @@
               type="text"
               [(ngModel)]="settings.title"
               maxlength="200"
+              required
               placeholder="Meeting title"
             />
           </label>
@@ -606,8 +607,8 @@
             <input
               type="number"
               [(ngModel)]="settings.rows_limit"
-              min="7"
-              max="15"
+              [min]="minRows()"
+              [max]="maxTableRows()"
             />
           </label>
           
@@ -633,13 +634,21 @@
                 <button type="button" class="ghost" (click)="useDefaultLogo()">Use default</button>
               }
               @if (settings.logo_name || settings.logo_data_url || logoMode !== 'none') {
-                <button type="button" class="ghost" (click)="clearLogo()">No logo</button>
+                <button type="button" class="ghost" (click)="clearLogo()">
+                  {{ hasBuiltInLogo() ? 'Use BMSICL logo' : 'No logo' }}
+                </button>
               }
             </div>
             @if (logoMode === 'default' && defaultLogo().logo_set) {
               <p class="slide-card__note">Using default logo from Software configuration.</p>
             } @else if (logoMode === 'none') {
-              <p class="slide-card__note">Cover will export without a logo.</p>
+              <p class="slide-card__note">
+                {{
+                  hasBuiltInLogo()
+                    ? 'Cover will use the BMSICL logo.'
+                    : 'Cover will export without a logo.'
+                }}
+              </p>
             }
             @if (settings.logo_data_url) {
               <img
@@ -935,7 +944,7 @@
                       <input
                         type="number"
                         [(ngModel)]="slide.rows_limit"
-                        [min]="minTableRows()"
+                        [min]="minRows()"
                         [max]="maxTableRows()"
                       />
                     </label>

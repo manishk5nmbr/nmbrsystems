@@ -9,7 +9,9 @@ from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
+from django.db.models import F
 from django.http import HttpResponse
+from django.utils import timezone
 from PIL import Image, ImageOps
 from pptx import Presentation
 from pptx.dml.color import RGBColor
@@ -22,12 +24,19 @@ from .interactive import (FILTER_OPS, TEXT_MATCH_OPS, _apply_setup_filters,
                           _column_catalog, _filter_count, category_runs,
                           _normalize_setup_filters, _project_rows,
                           build_interactive_preview, build_interactive_setup)
-from .master_grid import STAGE_COLUMNS
+from .master_grid import FUND_REQUIREMENT_MONTHS, STAGE_COLUMNS
 from .parser import parse_date, parse_number
-from .pptx_table_layout import (CELL_MARGIN_X, CELL_MARGIN_Y, TABLE_LEFT,
-                                TABLE_TOP, TABLE_WIDTH, plan_table)
+from .pptx_design import (HALF_PROFILE, MONEY_KEYS, PERCENT_KEYS,
+                          REVIEW_TEMPLATE, TIMES_PROFILE, amount_display,
+                          fit_kpi, is_review, kpi_overflow_message,
+                          render_deck, review_date, review_kpi, review_table,
+                          stretch_rows, table_links)
+from .pptx_table_layout import (CALIBRI_PROFILE, CELL_MARGIN_X, CELL_MARGIN_Y,
+                                TABLE_LEFT, TABLE_TOP, TABLE_WIDTH, plan_table)
 
 MAX_FLAGSHIP_PROJECTS = 80
+# ``source`` of a photo from PhysicalProgressImage; other photos are PhysicalProgressPhoto rows.
+WORK_PHOTO_SOURCE = "progress_work"
 MAX_TABLE_ROWS = 15
 # Tables too wide for one slide continue on the next; Sl. No. / Name of Project repeat on each part.
 PINNED_TABLE_KEYS = ("sl_no", "project_name")
@@ -59,15 +68,16 @@ TEMPLATES = [
     {
         "key": "flagship_review",
         "name": "Flagship review",
-        "description": "Cover + glance table + per-project KPI cards + thank you.",
+        "description": "Cover + glance table + per-project photo slides + thank you.",
     },
     {
         "key": "custom_deck",
         "name": "Custom deck",
-        "description": "Blank composer — add slides and bind any report source.",
+        "description": "Starts as the review deck — add slides and bind any report source.",
     },
 ]
 TEMPLATE_KEYS = {item["key"] for item in TEMPLATES}
+GLANCE_TITLE = "Project – At a glance"
 
 DESIGN_TEMPLATES = [
     {
@@ -118,6 +128,7 @@ DESIGN_TEMPLATES = [
             "as_on_font_size": 16,
         },
     },
+    REVIEW_TEMPLATE,
 ]
 
 COVER_LAYOUTS = [
@@ -315,7 +326,35 @@ KPI_FIELDS = [
     ("land_issue_details", "Land Issue Details", "text"),
     ("previous_physical_pct", "Previous Physical (%)", "amount"),
     ("previous_financial_pct", "Previous Financial (%)", "amount"),
+    # Appended last: the page picks its default KPI fields by position.
+    ("aa_with_date", "Administrative Approval (Cr) and date", "text"),
+    ("estimate_nit", "Estimate Amount/NIT date", "text"),
+    ("eot_granted", "EOT Granted", "text"),
+    ("design_consultant", "Design Consultant", "text"),
+    ("supervision_consultant", "Supervision Consultant", "text"),
+    ("fund_requirement", "Fund Requirement (Cr)", "text"),
 ]
+KPI_CONSULTANTS = {
+    "design_consultant": "Design Consultant",
+    "supervision_consultant": "Supervision Consultant",
+}
+# KPI fields joined from other fields or tables, built only for slides that show them.
+KPI_DERIVED = {"aa_with_date", "estimate_nit", "eot_granted", *KPI_CONSULTANTS}
+GLANCE_DATE_KEYS = {
+    "work_order_date",
+    "completion_date",
+    "expected_completion",
+    "start_date",
+    *(col.key for col in STAGE_COLUMNS if col.kind == "date"),
+}
+# Every report column that holds a date, including those other designs show as stored.
+REVIEW_DATE_KEYS = GLANCE_DATE_KEYS | {key for key, _label, kind in KPI_FIELDS if kind == "date"}
+REVIEW_MONEY_KEYS = {
+    *MONEY_KEYS,
+    *FUND_REQUIREMENT_MONTHS,
+    *(col.key for col in STAGE_COLUMNS if col.kind == "amount"),
+}
+REVIEW_PERCENT_KEYS = PERCENT_KEYS | {col.key for col in STAGE_COLUMNS if col.kind == "pct"}
 DEFAULT_KPI_LEFT = [
     "physical_pct",
     "financial_pct",
@@ -445,6 +484,7 @@ def _serialize_presentation_photo(photo, request=None):
 
     project = photo.progress.project
     report_date = photo.progress.report_date
+    physical_pct = getattr(photo.progress, "physical_pct", None)
     district = ""
     if getattr(project, "district", None) is not None:
         district = (
@@ -455,17 +495,13 @@ def _serialize_presentation_photo(photo, request=None):
     return {
         "id": photo.id,
         "url": stored_file_url(request, photo.image) if request is not None else "",
-        "caption": photo.caption or "",
+        "caption": getattr(photo, "caption", "") or "",
         "original_name": photo.original_name or "",
         "project_id": project.id,
         "project_name": project.project_name or "",
         "district": district or "",
         "report_date": report_date.strftime("%d/%m/%Y") if report_date else "",
-        "physical_pct": (
-            ""
-            if photo.progress.physical_pct is None
-            else str(photo.progress.physical_pct)
-        ),
+        "physical_pct": "" if physical_pct is None else str(physical_pct),
     }
 
 
@@ -537,8 +573,12 @@ def _load_photos_by_ids(photo_ids, request=None):
 
 
 def _latest_project_photos(project_ids, request=None):
-    """One progress photo per project: the latest report, then the first photo on that report."""
-    from .models import PhysicalProgressPhoto
+    """One progress photo per project: the latest report, then the first photo on that report.
+
+    A project with none uses its latest Physical progress of work photo. Those live in another
+    table with its own ids, so the photo carries a ``source`` to be read back from the right one.
+    """
+    from .models import PhysicalProgressImage, PhysicalProgressPhoto
 
     ids = [pid for pid in project_ids if pid]
     if not ids:
@@ -556,6 +596,24 @@ def _latest_project_photos(project_ids, request=None):
             chosen[project_id] = _serialize_presentation_photo(photo, request)
         if len(chosen) >= len(set(ids)):
             break
+    missing = set(ids) - set(chosen)
+    if not missing:
+        return chosen
+    images = (
+        PhysicalProgressImage.objects.filter(progress__project_id__in=missing)
+        .exclude(image="")
+        .select_related("progress", "progress__project", "progress__project__district")
+        .order_by(
+            "progress__project_id", F("progress__report_date").desc(nulls_last=True), "-id"
+        )
+    )
+    for image in images:
+        project_id = image.progress.project_id
+        if project_id not in chosen:
+            chosen[project_id] = {
+                **_serialize_presentation_photo(image, request),
+                "source": WORK_PHOTO_SOURCE,
+            }
     return chosen
 
 
@@ -583,11 +641,12 @@ def _photos_for_slide_spec(spec, matched_rows, request=None):
     return _load_photos_by_ids(spec.get("photo_ids") or [], request)
 
 
-def _photo_stream(photo_id):
-    from .models import PhysicalProgressPhoto
+def _photo_stream(photo_id, source=None):
+    from .models import PhysicalProgressImage, PhysicalProgressPhoto
 
+    model = PhysicalProgressImage if source == WORK_PHOTO_SOURCE else PhysicalProgressPhoto
     photo = (
-        PhysicalProgressPhoto.objects.filter(pk=photo_id)
+        model.objects.filter(pk=photo_id)
         .exclude(image="")
         .only("id", "image")
         .first()
@@ -600,9 +659,8 @@ def _photo_stream(photo_id):
         photo.image.close()
     except Exception:
         return None
-    if not payload:
-        return None
-    return BytesIO(payload)
+    upright = _upright_photo(payload)
+    return upright[0] if upright else None
 
 
 def _photo_grid(count):
@@ -770,7 +828,7 @@ def _slide_spec(raw=None, **defaults):
         "rows_limit": _clamp_int(
             data.get("rows_limit"),
             defaults.get("rows_limit", MIN_TABLE_ROWS),
-            MIN_TABLE_ROWS,
+            defaults.get("min_rows", MIN_TABLE_ROWS),
             MAX_TABLE_ROWS,
         ),
         "sources": sources,
@@ -811,31 +869,16 @@ def _slide_spec(raw=None, **defaults):
 
 
 def _starter_slides(template_key):
+    row_limits = _design_row_limits(REVIEW_TEMPLATE["key"])
     if template_key == "scheme_abstract":
         return [
             _slide_spec(layout="cover", title="Cover", id="cover"),
             _slide_spec(
                 layout="full_table",
-                title="Project — At a glance",
+                title=GLANCE_TITLE,
                 sources=[{"type": "scheme_abstract", "label": "Scheme abstract"}],
                 id="summary",
-            ),
-            _slide_spec(layout="thank_you", title="Thank You", id="thanks"),
-        ]
-    if template_key == "flagship_review":
-        return [
-            _slide_spec(layout="cover", title="Cover", id="cover"),
-            _slide_spec(
-                layout="full_table",
-                title="Project — At a glance",
-                sources=[{"type": "live_filters", "label": "Filtered projects"}],
-                id="glance",
-            ),
-            _slide_spec(
-                layout="kpi_stack",
-                title="Project details",
-                sources=[{"type": "live_filters", "label": "Filtered projects"}],
-                id="kpi",
+                **row_limits,
             ),
             _slide_spec(layout="thank_you", title="Thank You", id="thanks"),
         ]
@@ -843,16 +886,25 @@ def _starter_slides(template_key):
         _slide_spec(layout="cover", title="Cover", id="cover"),
         _slide_spec(
             layout="full_table",
-            title="Report 1",
+            title=GLANCE_TITLE,
             sources=[{"type": "live_filters", "label": "Filtered projects"}],
-            id="report1",
+            id="glance",
+            **row_limits,
+        ),
+        _slide_spec(
+            layout="kpi_photo",
+            title="Project details",
+            sources=[{"type": "live_filters", "label": "Filtered projects"}],
+            kpi_left=REVIEW_TEMPLATE["kpi_left"],
+            kpi_right=REVIEW_TEMPLATE["kpi_right"],
+            id="kpi",
         ),
         _slide_spec(layout="thank_you", title="Thank You", id="thanks"),
     ]
 
 
 def _default_settings(template_key="custom_deck"):
-    design = DESIGN_TEMPLATES[0]
+    design = REVIEW_TEMPLATE
     return {
         "title": "",
         "subtitle": "",
@@ -860,11 +912,11 @@ def _default_settings(template_key="custom_deck"):
         "cover_layout": "centered",
         "logo_data_url": "",
         "logo_name": "",
-        "logo_height_in": DEFAULT_LOGO_HEIGHT_IN,
+        "logo_height_in": design["logo_height_in"],
         "slide_count": 0,
-        "max_projects": 40,
+        "max_projects": MAX_FLAGSHIP_PROJECTS,
         "theme": dict(design["theme"]),
-        "default_columns": list(DEFAULT_GLANCE_KEYS),
+        "default_columns": list(design["default_columns"]),
         "slides": _starter_slides(template_key),
         # legacy flags kept for older presets
         "include_cover": True,
@@ -919,7 +971,7 @@ def _migrate_legacy_settings(data, template_key):
     return data
 
 
-def _resize_slides(slides, slide_count):
+def _resize_slides(slides, slide_count, row_limits=None):
     if not slide_count:
         return slides
     slides = list(slides)
@@ -929,9 +981,18 @@ def _resize_slides(slides, slide_count):
                 layout="full_table",
                 title=f"Report {len(slides)}",
                 sources=[{"type": "live_filters"}],
+                **(row_limits or {}),
             )
         )
     return slides[:slide_count]
+
+
+def _design_row_limits(design_key):
+    """``_slide_spec`` row defaults of a design that doesn't use the usual 7-15 rows."""
+    design = next((item for item in DESIGN_TEMPLATES if item["key"] == design_key), {})
+    if "min_rows" not in design:
+        return {}
+    return {"rows_limit": design["rows_limit"], "min_rows": design["min_rows"]}
 
 
 def normalize_settings(raw, template_key):
@@ -940,6 +1001,7 @@ def normalize_settings(raw, template_key):
         template_key = "custom_deck"
     defaults = _default_settings(template_key)
     data = raw if isinstance(raw, dict) else {}
+    sent_slides = bool(data.get("slides"))
     data = _migrate_legacy_settings(data, template_key)
     title = str(data.get("title") or "").strip()
     if len(title) > 200:
@@ -953,11 +1015,16 @@ def normalize_settings(raw, template_key):
     cover_layout = str(data.get("cover_layout") or "centered").strip()
     if cover_layout not in {item["key"] for item in COVER_LAYOUTS}:
         cover_layout = "centered"
-    slides = [_slide_spec(item) for item in (data.get("slides") or [])[:MAX_SLIDES]]
+    row_limits = _design_row_limits(design_key)
+    slides = [_slide_spec(item, **row_limits) for item in (data.get("slides") or [])[:MAX_SLIDES]]
     if not slides:
         slides = _starter_slides(template_key)
     slide_count = _clamp_int(data.get("slide_count"), 0, 0, MAX_SLIDES)
-    slides = _resize_slides(slides, slide_count)
+    slides = _resize_slides(slides, slide_count, row_limits)
+    if row_limits and not sent_slides:
+        # Starter and legacy slides were built with the standard default.
+        for slide in slides:
+            slide["rows_limit"] = row_limits["rows_limit"]
     enabled = [item for item in slides if item.get("enabled")]
     if not enabled:
         raise ValueError("Enable at least one slide.")
@@ -1019,7 +1086,11 @@ def presentation_meta(request=None):
         settings["logo_name"] = default_logo["logo_name"]
     return {
         "templates": TEMPLATES,
-        "design_templates": DESIGN_TEMPLATES,
+        # The page starts on the first design, so the review design leads the list.
+        "design_templates": [
+            REVIEW_TEMPLATE,
+            *(item for item in DESIGN_TEMPLATES if item is not REVIEW_TEMPLATE),
+        ],
         "cover_layouts": COVER_LAYOUTS,
         "slide_layouts": SLIDE_LAYOUTS,
         "content_sources": CONTENT_SOURCES,
@@ -1113,13 +1184,7 @@ def _field_value(row, key, kind="text"):
 
 def _glance_table(rows, column_keys):
     lookup = {key: label for key, label in GLANCE_COLUMNS}
-    kinds = {
-        "work_order_date": "date",
-        "completion_date": "date",
-        "expected_completion": "date",
-        "start_date": "date",
-        **{col.key: "date" for col in STAGE_COLUMNS if col.kind == "date"},
-    }
+    kinds = {key: "date" for key in GLANCE_DATE_KEYS}
     headers = [lookup.get(key, key) for key in column_keys]
     body = []
     for index, row in enumerate(rows, 1):
@@ -1241,38 +1306,90 @@ def _row_labels(table, keys, rows):
     return [_cell(project, "project_name") if isinstance(project, dict) else "" for project in projects]
 
 
-def _full_table_slides(table, headers, keys, title, spec, options):
-    """Table slides sized to their content: font, column widths and parts, and row pages
-    are measured once here, so the preview and the PowerPoint show the same slides."""
-    rows = table.get("rows") or []
-    has_band = bool(keys) and bool(_category_band(keys))
-    plan = plan_table(
+def _plan_for(table, headers, keys, rows, font_size, max_rows, profile, has_band=False):
+    return plan_table(
         headers,
         rows,
-        font_size=int(options["theme"].get("body_font_size") or 11),
-        max_rows=spec["rows_limit"],
+        font_size=font_size,
+        max_rows=max_rows,
         pinned=[index for index, key in enumerate(keys) if key in PINNED_TABLE_KEYS],
         groups=_column_groups(keys) if keys else None,
         sl_col=keys.index("sl_no") if "sl_no" in keys else None,
         name_col=keys.index("project_name") if "project_name" in keys else None,
         row_labels=_row_labels(table, keys, rows),
         has_band=has_band,
+        profile=profile,
     )
+
+
+def _full_table_slides(table, headers, keys, title, spec, options):
+    """Table slides sized to their content: font, column widths and parts, and row pages
+    are measured once here, so the preview and the PowerPoint show the same slides."""
+    rows = table.get("rows") or []
+    review = is_review(options)
+    has_band = not review and bool(keys) and bool(_category_band(keys))
+    plan = _plan_for(
+        table,
+        headers,
+        keys,
+        rows,
+        int(options["theme"].get("body_font_size") or 11),
+        spec["rows_limit"],
+        TIMES_PROFILE if review else CALIBRI_PROFILE,
+        has_band,
+    )
+    projects = table.get("projects") or []
     slides = []
     for page in plan.pages:
         parts = plan.parts if page.rows else plan.parts[:1]
         for part_no, part in enumerate(parts):
             page_keys = [keys[index] for index in part.columns] if keys else []
-            slides.append(
-                {
-                    "type": "table",
-                    "title": f"{title} (contd.)" if part_no or page.continued else title,
-                    "categories": _category_band(page_keys) if has_band else [],
-                    "note": "" if page.rows else "No rows for this report source.",
-                    **plan.render(page, part),
-                    **_slide_chrome(spec),
-                }
-            )
+            slide = {
+                "type": "table",
+                "title": f"{title} (contd.)" if part_no or page.continued else title,
+                "categories": _category_band(page_keys) if has_band else [],
+                "note": "" if page.rows else "No rows for this report source.",
+                **plan.render(page, part),
+                **_slide_chrome(spec),
+            }
+            if review:
+                stretch_rows(slide)
+                if len(projects) == len(rows):
+                    slide["link_cells"] = table_links(slide, page_keys, projects)
+            slides.append(slide)
+    return slides
+
+
+def _review_side(table, spec, options):
+    """Measured views of one side of a two-column slide; each view fills one slide."""
+    headers = table.get("headers") or []
+    if not headers:
+        return []
+    keys = table.get("keys") or []
+    if len(keys) != len(headers):
+        keys = []
+    size = max(int(options["theme"].get("body_font_size") or 12) - 1, 8)
+    rows = table.get("rows") or []
+    plan = _plan_for(table, headers, keys, rows, size, spec["rows_limit"], HALF_PROFILE)
+    views = []
+    for page in plan.pages:
+        for part in plan.parts if page.rows else plan.parts[:1]:
+            views.append(stretch_rows(plan.render(page, part), HALF_PROFILE))
+    return views
+
+
+def _review_two_column(left, right, spec, options):
+    sides = (
+        ("left", left, _review_side(left, spec, options), "Report A"),
+        ("right", right, _review_side(right, spec, options), "Report B"),
+    )
+    slides = []
+    for index in range(max(len(sides[0][2]), len(sides[1][2]), 1)):
+        slide = {"type": "two_column", "title": spec.get("title") or "Reports"}
+        for name, table, views, fallback in sides:
+            view = views[index] if index < len(views) else {"headers": [], "rows": []}
+            slide[name] = {"label": table.get("label") or fallback, **view}
+        slides.append({**slide, **_slide_chrome(spec)})
     return slides
 
 
@@ -1295,7 +1412,7 @@ def _category_band(keys):
     ]
 
 
-def _kpi_pairs(row, keys):
+def _kpi_pairs(row, keys, review=False):
     lookup = {key: (label, kind) for key, label, kind in KPI_FIELDS}
     pairs = []
     for key in keys:
@@ -1303,8 +1420,56 @@ def _kpi_pairs(row, keys):
         if not meta:
             continue
         label, kind = meta
-        pairs.append([label, _field_value(row, key, kind)])
+        value = _field_value(row, key, kind)
+        pairs.append(list(review_kpi(key, label, kind, value)) if review else [label, value])
     return pairs
+
+
+def _project_consultants(project_ids):
+    """{(project id, consultant type): [names]}, latest appointment first."""
+    from .models import ProjectConsultant
+
+    names = {}
+    rows = (
+        ProjectConsultant.objects.filter(
+            project_id__in=project_ids,
+            consultant_type__name__in=KPI_CONSULTANTS.values(),
+        )
+        .order_by("-date_of_appointment", "-id")
+        .values_list("project_id", "consultant_type__name", "consultant__name")
+    )
+    for project_id, type_name, name in rows:
+        names.setdefault((project_id, type_name), []).append(name)
+    return names
+
+
+def _with_kpi_extras(projects, keys, review=False):
+    """Project rows plus any joined KPI fields ``keys`` asks for; unchanged when it asks for none."""
+    wanted = KPI_DERIVED.intersection(keys)
+    if not wanted:
+        return projects
+    consultants = {}
+    if wanted.intersection(KPI_CONSULTANTS):
+        consultants = _project_consultants([row.get("id") for row in projects if row.get("id")])
+    date_text = review_date if review else _display_date
+    amount_text = amount_display if review else str
+
+    def joined(row, amount_key, date_key):
+        parts = (amount_text(_cell(row, amount_key)), date_text(row.get(date_key)))
+        return " / ".join(part for part in parts if part)
+
+    rows = []
+    for row in projects:
+        item = dict(row)
+        item["aa_with_date"] = joined(row, "aa_amount", "aa_date")
+        item["estimate_nit"] = joined(row, "boq_amount", "nit_date")
+        # The date the extension runs to; a project without one keeps its Yes/No answer.
+        eot_date = row.get("supp_extension_till") or row.get("eot_expected_completion")
+        item["eot_granted"] = date_text(eot_date) or _cell(row, "eot_granted")
+        for key, type_name in KPI_CONSULTANTS.items():
+            item[key] = ", ".join(consultants.get((row.get("id"), type_name), []))
+        rows.append(item)
+    return rows
 
 
 def _cover_slide(title, subtitle, options):
@@ -1337,10 +1502,16 @@ def build_presentation_preview(
         (item["name"] for item in TEMPLATES if item["key"] == template_key),
         "Presentation",
     )
-    subtitle = options["subtitle"] or (f"As on {as_on}" if as_on else "Live register")
+    review = is_review(options)
+    if review:
+        date_line = timezone.localdate().strftime("%d-%m-%Y")  # the day the deck is generated
+    else:
+        date_line = f"As on {as_on}" if as_on else "Live register"
+    subtitle = options["subtitle"] or date_line
     slides = []
     too_many = False
     message = ""
+    unfit_projects = []
     matched_rows, _filters = _filtered_rows(as_on_date, live_filters, request)
 
     for spec in options["slides"]:
@@ -1361,6 +1532,11 @@ def build_presentation_preview(
                     or options.get("logo_data_url")
                     or "",
                     **_slide_chrome(spec),
+                    **(
+                        {"role": "thank_you", "own_logo": bool(spec.get("logo_data_url"))}
+                        if review
+                        else {}
+                    ),
                 }
             )
             continue
@@ -1404,14 +1580,25 @@ def build_presentation_preview(
             )
             for source in sources
         ]
+        if review:
+            tables = [
+                review_table(table, REVIEW_DATE_KEYS, REVIEW_MONEY_KEYS, REVIEW_PERCENT_KEYS)
+                for table in tables
+            ]
 
         if layout in {"kpi_stack", "kpi_photo"}:
             projects = tables[0]["projects"] if tables else []
-            if len(projects) > options["max_projects"]:
+            limit = options["max_projects"]
+            if len(projects) > limit:
                 too_many = True
+                advice = (
+                    "Narrow filters or raise the limit."
+                    if limit < MAX_FLAGSHIP_PROJECTS
+                    else "Narrow filters or disable this slide."
+                )
                 message = (
                     f"KPI cards need {len(projects)} projects but Max projects is "
-                    f"{options['max_projects']}. Narrow filters or raise the limit."
+                    f"{limit}. {advice}"
                 )
                 break
             photos_by_project = {}
@@ -1422,19 +1609,32 @@ def build_presentation_preview(
                     project_id = photo.get("project_id")
                     if project_id in project_ids:
                         photos_by_project[project_id] = photo
-            for row in projects:
-                name = _cell(row, "project_name") +", "+ _cell(row,"district") or "Project"
-                slides.append(
-                    {
-                        "type": "kpi",
-                        "variant": "photo" if layout == "kpi_photo" else "stack",
-                        "title": name,
-                        "left": _kpi_pairs(row, spec["kpi_left"]),
-                        "right": _kpi_pairs(row, spec["kpi_right"]),
-                        "photo": photos_by_project.get(row.get("id")),
-                        **_slide_chrome(spec),
-                    }
-                )
+            kpi_keys = [*spec["kpi_left"], *spec["kpi_right"]]
+            for row in _with_kpi_extras(projects, kpi_keys, review):
+                name_parts = (_cell(row, "project_name"), _cell(row, "district"))
+                name = ", ".join(part for part in name_parts if part) or "Project"
+                slide = {
+                    "type": "kpi",
+                    "variant": "photo" if layout == "kpi_photo" else "stack",
+                    "title": name,
+                    "left": _kpi_pairs(row, spec["kpi_left"], review),
+                    "right": _kpi_pairs(row, spec["kpi_right"], review),
+                    "photo": photos_by_project.get(row.get("id")),
+                    **_slide_chrome(spec),
+                }
+                if review:
+                    slide["project_id"] = row.get("id")
+                    slide["fit"] = fit_kpi(
+                        name,
+                        slide["left"],
+                        slide["right"],
+                        photo_area=slide["variant"] == "photo",
+                        title_size=options["theme"]["title_font_size"],
+                        link_label=slide["link_label"] or "Back to top",
+                    )
+                    if not slide["fit"]["fits"]:
+                        unfit_projects.append(name)
+                slides.append(slide)
             continue
 
         if layout == "two_column":
@@ -1444,6 +1644,9 @@ def build_presentation_preview(
                 if len(tables) > 1
                 else {"label": "", "headers": [], "rows": []}
             )
+            if review:
+                slides.extend(_review_two_column(left, right, spec, options))
+                continue
             left_chunks = _chunk_rows(left["rows"], spec["rows_limit"])
             right_chunks = _chunk_rows(right["rows"], spec["rows_limit"])
             pages = max(len(left_chunks), len(right_chunks), 1)
@@ -1479,6 +1682,10 @@ def build_presentation_preview(
             keys = []
         title = spec.get("title") or table.get("label") or "Report"
         slides.extend(_full_table_slides(table, headers, keys, title, spec, options))
+
+    if unfit_projects and not too_many:
+        too_many = True
+        message = kpi_overflow_message(unfit_projects)
 
     first_index = {}
     for index, slide in enumerate(slides):
@@ -2091,6 +2298,8 @@ def _render_table_slide(slide, slide_data, theme, body_size):
 
 def presentation_pptx_bytes(preview, settings=None):
     options = settings if isinstance(settings, dict) else preview.get("settings") or {}
+    if is_review(preview.get("settings")):
+        return render_deck(preview, options)
     theme = options.get("theme") or DESIGN_TEMPLATES[0]["theme"]
     prs = Presentation()
     prs.slide_width = Inches(13.333)
@@ -2185,7 +2394,7 @@ def presentation_pptx_bytes(preview, settings=None):
                     theme,
                 )
                 photo = slide_data.get("photo") or {}
-                stream = _photo_stream(photo.get("id")) if photo else None
+                stream = _photo_stream(photo.get("id"), photo.get("source")) if photo else None
                 picture_top = 1.15 + right_height + 0.12
                 picture_height = max(7.15 - picture_top, 1.1)
                 if stream is not None:
@@ -2332,15 +2541,23 @@ BLOCK_PHOTO_SCAN = 4
 
 
 def _block_photo(photo):
-    """Return (image stream, has_gps) for an uploaded photo; None when unreadable.
+    """Return (image stream, has_gps) for an uploaded photo; None when unreadable."""
+    try:
+        photo.image.open("rb")
+        payload = photo.image.read()
+        photo.image.close()
+    except Exception:
+        return None
+    return _upright_photo(payload)
+
+
+def _upright_photo(payload):
+    """Return (image stream, has_gps) for image bytes; None when unreadable.
 
     The image is re-encoded upright (EXIF orientation applied) so phone photos are not rotated,
     and scaled down to BLOCK_PHOTO_MAX_PX on its longer side.
     """
     try:
-        photo.image.open("rb")
-        payload = photo.image.read()
-        photo.image.close()
         with Image.open(BytesIO(payload)) as image:
             has_gps = bool(image.getexif().get_ifd(0x8825))
             image = ImageOps.exif_transpose(image)
