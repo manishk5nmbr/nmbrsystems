@@ -242,9 +242,9 @@
       </div>
     } @else {
       <ol class="wizard__steps" aria-label="Presentation setup">
-        <li class="is-active">1 · Template</li>
-        <li>2 · Filters</li>
-        <li>3 · PPT settings</li>
+        <li class="is-active is-cursor-step" (click)="goToStep(1)">1 · Template</li>
+        <li class="is-cursor-step" (click)="goToStep(2)">2 · Filters</li>
+        <li class="is-cursor-step" (click)="goToStep(3)">3 · PPT settings</li>
         <li>4 · Preview &amp; download</li>
       </ol>
       <div class="wizard__body">
@@ -275,9 +275,9 @@
     }
   } @else if (step() === 2) {
     <ol class="wizard__steps" aria-label="Presentation setup">
-      <li class="is-done">1 · Template</li>
-      <li class="is-active">2 · Filters</li>
-      <li>3 · PPT settings</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(1)">1 · Template</li>
+      <li class="is-active is-cursor-step" (click)="goToStep(2)">2 · Filters</li>
+      <li class="is-cursor-step" (click)="goToStep(3)">3 · PPT settings</li>
       <li>4 · Preview &amp; download</li>
     </ol>
     <div class="wizard__body">
@@ -552,9 +552,9 @@
     </div>
   } @else if (step() === 3) {
     <ol class="wizard__steps" aria-label="Presentation setup">
-      <li class="is-done">1 · Template</li>
-      <li class="is-done">2 · Filters</li>
-      <li class="is-active">3 · PPT settings</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(1)">1 · Template</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(2)">2 · Filters</li>
+      <li class="is-active is-cursor-step" (click)="goToStep(3)">3 · PPT settings</li>
       <li>4 · Preview &amp; download</li>
     </ol>
     <div class="wizard__body">
@@ -1391,9 +1391,9 @@
     </div>
   } @else if (step() === 4) {
     <ol class="wizard__steps" aria-label="Presentation setup">
-      <li class="is-done">1 · Template</li>
-      <li class="is-done">2 · Filters</li>
-      <li class="is-done">3 · PPT settings</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(1)">1 · Template</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(2)">2 · Filters</li>
+      <li class="is-done is-cursor-step" (click)="goToStep(3)">3 · PPT settings</li>
       <li class="is-active">4 · Preview &amp; download</li>
     </ol>
     <div class="wizard__body">

@@ -806,6 +806,30 @@ export class ReportsPresentationsComponent {
     this.ensureSetupLoaded();
   }
 
+  /** Step labels follow the Back and Next buttons. Step 4 only opens by building the preview. */
+  protected goToStep(n: number): void {
+    const current = this.step();
+    if (n < 1 || n > 3 || n === current) {
+      return;
+    }
+    if (n < current) {
+      this.error.set('');
+      this.zoomed.set(false);
+      if (n === 1) {
+        this.goToTemplate();
+      } else if (n === 2) {
+        this.goToFiltersFromLater();
+      } else {
+        this.goToSettingsFromPreview();
+      }
+    } else if (current === 1) {
+      // Same path as "Next": the filters step loads the setup the later steps need.
+      this.goToFilters();
+    } else if (!this.setupLoading()) {
+      this.goToSettings();
+    }
+  }
+
   /** "Use" skips the filter-count request; fetch it once the user goes back into the wizard. */
   private ensureSetupLoaded(): void {
     if (!this.setup() && !this.setupLoading()) {
