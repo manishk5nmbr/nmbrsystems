@@ -780,7 +780,7 @@ class ParseMixedValuesTests(SimpleTestCase):
         self.assertTrue(all(row.source_sheet == "All Projects" for row in parsed))
 
         blank_aa = parsed[0]
-        self.assertEqual(blank_aa.aa_value, Decimal("0"))
+        self.assertIsNone(blank_aa.aa_value)
         self.assertEqual(blank_aa.agreement_value, Decimal("1.4626708"))
         self.assertEqual(blank_aa.start_raw, "21/03/2025")
         self.assertEqual(blank_aa.loa_issued_raw, "Yes")

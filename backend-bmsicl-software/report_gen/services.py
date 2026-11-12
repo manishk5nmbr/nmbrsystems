@@ -1838,6 +1838,15 @@ def _cr_to_rupees(value: Decimal | None) -> Decimal | None:
     return value * CR_TO_RUPEES if value is not None else None
 
 
+def _amount_field(name: str, crore: Decimal | None) -> dict:
+    """{name: rupees}, or {} when the cell had no number (blank or text only).
+
+    Leaving the field out keeps the saved amount, on rows with or without a
+    Project Code. A new row gets no amount.
+    """
+    return {} if crore is None else {name: _cr_to_rupees(crore)}
+
+
 def _sync_import_lifecycle(
     project: Project,
     row: ParsedRow,
@@ -1852,6 +1861,9 @@ def _sync_import_lifecycle(
     snapshots (progress, expenditure, land issue) are only added when the
     value actually changed — so re-uploading a download never duplicates data.
 
+    On every row, an A.A., Revised A.A. or Agreement Amount cell with no number
+    keeps the saved amount (see _amount_field).
+
     Returns True when a progress row was written for batch.as_on_date.
     """
     actor = batch.imported_by
@@ -1861,18 +1873,24 @@ def _sync_import_lifecycle(
             AdministrativeApproval,
             project,
             {
-                "amount": _cr_to_rupees(row.aa_value),
+                **_amount_field("amount", row.aa_value),
                 "remarks": row.aa_amount_comments or "",
                 **audit,
             },
             keep_blank=keep_blank,
         )
-    if row.revised_aa_value is not None or row.revised_aa_raw:
+    # Text-only Revised A.A. / Revised Amount cells have no value, only wording
+    # in revised_aa_comments; save it like the A.A. block does.
+    if (
+        row.revised_aa_value is not None
+        or row.revised_aa_raw
+        or row.revised_aa_comments
+    ):
         _update_or_create_latest(
             AdministrativeRevision,
             project,
             {
-                "revised_amount": _cr_to_rupees(row.revised_aa_value),
+                **_amount_field("revised_amount", row.revised_aa_value),
                 "letter_date": parse_date(row.revised_aa_date_raw),
                 "remarks": row.revised_aa_comments,
                 **audit,
@@ -2059,7 +2077,7 @@ def _sync_import_lifecycle(
     agreement_values = {
         "agency": cache.resolve_agency(row.agency_raw),
         "agency_notes": row.agency_notes or "",
-        "agreement_amount": _cr_to_rupees(row.agreement_value),
+        **_amount_field("agreement_amount", row.agreement_value),
         "agreement_amount_comments": row.agreement_amount_comments or "",
         "agreement_date": parse_date(row.agreement_date_raw),
         "work_order_date": parse_date(row.work_order_date_raw),

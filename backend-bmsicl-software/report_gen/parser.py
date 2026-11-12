@@ -1740,16 +1740,18 @@ class ParsedRow:
     issues: list[ParsedIssue] = field(default_factory=list)
 
 
-def _parse_amount_at(
-    raw, index: int | None, *, blank_as_zero: bool = False
-) -> tuple[Decimal | None, str, str]:
-    """Return (crore_units, display_raw, leftover_comment)."""
-    if index is None or index >= len(raw):
-        return (Decimal("0"), "0", "") if blank_as_zero else (None, "", "")
-    cell = raw[index]
-    if cell in (None, "") and not blank_as_zero:
+def _parse_amount_at(raw, index: int | None) -> tuple[Decimal | None, str, str]:
+    """Return (crore_units, display_raw, leftover_comment).
+
+    A blank cell, or text with no number in it, has no amount, so it stays None.
+    Only a 0 that is really typed in the cell is saved as 0.
+    """
+    if index is None or index >= len(raw) or not cell_text(raw[index]):
         return None, "", ""
-    return parse_money(cell)
+    amount, display, comment = parse_money(raw[index])
+    if display == "0" and comment:
+        return None, "", comment
+    return amount, display, comment
 
 
 def _parse_pct_at(
@@ -1801,12 +1803,11 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                 project_code = normalize_project_code(
                     col_text(raw, indices.get("project_code"))
                 )
-                # Code rows come from our own download: blank means "keep what is
-                # saved" (no 0 default) and percents are whole numbers (1 = 1%).
+                # Code rows come from our own download: percents are whole numbers
+                # (1 = 1%).
                 legacy_row = not project_code
-                blank_as_zero = legacy_row
                 aa_value, aa_raw, aa_extra = _parse_amount_at(
-                    raw, indices.get("aa_amount"), blank_as_zero=blank_as_zero
+                    raw, indices.get("aa_amount")
                 )
                 rev_aa_value, rev_aa_raw, rev_aa_extra = _parse_amount_at(
                     raw, indices.get("revised_aa_amount")
@@ -1815,7 +1816,7 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                     raw, indices.get("revised_amount")
                 )
                 agreement_value, agreement_raw, agreement_extra = _parse_amount_at(
-                    raw, indices.get("agreement_amount"), blank_as_zero=blank_as_zero
+                    raw, indices.get("agreement_amount")
                 )
                 phys, phys_scale = _parse_pct_at(
                     raw, indices.get("physical_pct"), rescale_fraction=legacy_row
