@@ -19,6 +19,7 @@ ACTION_CHOICES = [
 ]    
 
 class ProjectAudit(models.Model):
+    label = models.CharField(max_length=200,null=False,blank=False)
     project_id = models.PositiveIntegerField(db_index=True)
     columns = models.TextField(blank=True, null=True)
     old_columns_val = models.TextField(blank=True, null=True)

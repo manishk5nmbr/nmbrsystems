@@ -71,6 +71,8 @@ from .services import (APPLY_REQUEST_BUDGET_SECONDS, OFFICIAL_DISTRICT_KEYS,
                        parse_agency_status, remap_import_batch,
                        retain_geo_names, seed_reference_data)
 from .software_settings import upload_error
+from .project_audit_service import project_child_audits_store
+from django.db import DatabaseError
 
 def _extract_source(code, spec):
     if code == "R4":
@@ -4530,6 +4532,9 @@ def projects_audit_lists(request):
     # ------------------------- 
     try:
         page = max(int(request.GET.get("page", 1)), 1)
+        page = int(page)
+        if page < 1:
+            page = 1
     except ValueError:
         page = 1
 
@@ -4559,7 +4564,7 @@ def projects_audit_lists(request):
     result = JsonResponse({
             "items": items,
             "count": paginator.count,
-            "page": page_obj.number,
+            "page": page_obj.number if page_obj else 0,
             "limit": limit,
             "total_pages": paginator.num_pages,
             "has_next": page_obj.has_next(),
@@ -4835,6 +4840,13 @@ def project_lifecycle_collection(request, project_id, kind):
         )
         with transaction.atomic():
             row.save()
+            project_child_audits_store(
+                request=request,
+                project=project,
+                row=row,
+                kind=kind,
+                action="create",
+            )
     except DuplicateConsultantAssignment as exc:
         return JsonResponse({"error": str(exc)}, status=409)
     except ValueError as exc:
@@ -4871,7 +4883,6 @@ def project_lifecycle_collection(request, project_id, kind):
         {"item": serialize_lifecycle_row(request, kind, row)}, status=201
     )
 
-
 @login_required
 @csrf_exempt
 def project_lifecycle_item(request, project_id, kind, row_id):
@@ -4881,6 +4892,10 @@ def project_lifecycle_item(request, project_id, kind, row_id):
     from .lifecycle import (DuplicateConsultantAssignment,
                             apply_lifecycle_payload, lifecycle_spec,
                             reuse_queryset, serialize_lifecycle_row)
+    from .project_audit_service import (
+        lifecycle_audit_snapshot,
+        project_child_audits_store,
+    )
 
     spec = lifecycle_spec(kind)
     if not spec:
@@ -4904,11 +4919,22 @@ def project_lifecycle_item(request, project_id, kind, row_id):
         return JsonResponse({"error": denied}, status=403)
     body = parse_request_body(request) or {}
     try:
+        # 1. Capture original database values
+        old_data = lifecycle_audit_snapshot(row)
         apply_lifecycle_payload(
             row, kind, body, request.FILES, reuse_scope=reuse_queryset(kind, request)
         )
+        
         with transaction.atomic():
             row.save()
+            project_child_audits_store(
+                request=request,
+                project=project,
+                row=row,
+                kind=kind,
+                action="update",
+                old_data=old_data,
+            )    
     except DuplicateConsultantAssignment as exc:
         return JsonResponse({"error": str(exc)}, status=409)
     except ValueError as exc:
@@ -4953,6 +4979,10 @@ def project_lifecycle_delete(request, project_id, kind, row_id):
 
     from .activity import record_activity
     from .lifecycle import delete_lifecycle_files, lifecycle_spec
+    from .project_audit_service import (
+    lifecycle_audit_snapshot,
+    project_child_audits_store,
+)
 
     spec = lifecycle_spec(kind)
     if not spec:
@@ -4971,7 +5001,18 @@ def project_lifecycle_delete(request, project_id, kind, row_id):
     if denied:
         return JsonResponse({"error": denied}, status=403)
     delete_lifecycle_files(row, kind)
-    row.delete()
+    old_data = lifecycle_audit_snapshot(row)
+    
+    with transaction.atomic():
+        project_child_audits_store(
+            request=request,
+            project=project,
+            row=row,
+            kind=kind,
+            action="delete",
+            old_data=old_data,
+        )
+        row.delete()
     record_activity(
         actor=request.user,
         source=ActivitySource.CELL,

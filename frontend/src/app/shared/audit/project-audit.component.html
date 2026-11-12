@@ -5,8 +5,8 @@
         &#8592; Back
       </button>
       <div class="audit-approval">
-        <h1>Audit Approval</h1>
-        <p>Review changes made to records.</p>
+        <h1>Activity Log</h1>
+        <p>Review audit changes made to records.</p>
       </div>  
     </div>
     <span class="result-count">Records : {{ count() }} </span>
@@ -29,24 +29,25 @@
         type="text"
         name="action"
         [(ngModel)]="filters.action"
+        class="narrow-column"
         placeholder="e.g. update"
       />
     </label>
 
     <label>
       <span>Sort by</span>
-      <select name="sortby" [(ngModel)]="filters.sort_by">
-        <option [ngValue]="'id'">ID</option>
-        <option [ngValue]="'action'">ACTION</option>
-        <option [ngValue]="'columns'">COLUMNS</option>
-        <option [ngValue]="'updated_on'">UPDATED_ON</option>
-        <option [ngValue]="'updated_by'">UPDATED_BY</option>
+      <select name="sortby" class="narrow-column" [(ngModel)]="filters.sort_by">
+        <option [ngValue]="'id'">id</option>
+        <option [ngValue]="'action'">action</option>
+        <option [ngValue]="'columns'">columns</option>
+        <option [ngValue]="'updated_on'">updated_on</option>
+        <option [ngValue]="'updated_by'">updated_by</option>
       </select>
     </label>
 
     <label>
       <span>Sort Order</span>
-      <select name="sortOrder" [(ngModel)]="filters.sort_order">
+      <select name="sortOrder" class="narrow-column" [(ngModel)]="filters.sort_order">
         <option [ngValue]="'asc'">asc</option>
         <option [ngValue]="'desc'">desc</option>
       </select>
@@ -58,13 +59,17 @@
         type="number"
         name="page"
         [(ngModel)]="filters.page"
-        placeholder="e.g. 1,2,3,.."
+        min="1"
+        step="1"
+        class="narrow-column"
+        placeholder="e.g. 1, 2, 3..."
+        (change)="onPageChange()"
       />
     </label>
     
     <label>
       <span>Limit</span>
-      <select name="limit" [(ngModel)]="filters.limit">
+      <select name="limit" class="narrow-column" [(ngModel)]="filters.limit">
         <option [ngValue]="50">50</option>
         <option [ngValue]="100">100</option>
         <option [ngValue]="200">200</option>
@@ -163,7 +168,7 @@
           Next
         </button>
       </div>
-      <span class="page-size"><strong> {{ pageSize }} Per Page</strong></span>
+      <span class="page-size"><strong> {{ limit }} Per Page</strong></span>
     </div>
   }
 

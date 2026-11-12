@@ -62,7 +62,6 @@ import {
 } from './project-lifecycle.component';
 import { ProjectMetadataFields } from './project-metadata-fields.component';
 import { MASTER_MODULE_KEY, draftFromProject, payloadFromDraft } from './project-master-identity';
-import { ProjectAuditComponent } from '../../../../shared/audit/project-audit.component';
 
 interface FieldHit {
   moduleKey: string;
@@ -157,7 +156,7 @@ export class ProjectStagesComponent implements OnInit {
     new Set(GROUPS.map((group) => group.key)),
   );
   protected readonly fieldQuery = signal('');
-  auditApprovalExpanded = false;
+  protected isEngineer = false;
 
   protected readonly fieldHits = computed<FieldHit[]>(() => {
     const query = this.fieldQuery().trim().toLowerCase();
@@ -225,6 +224,8 @@ export class ProjectStagesComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.isEngineer = this.auth.isEngineer();
+
     const id = Number(this.route.snapshot.paramMap.get('projectId'));
     if (!id) {
       this.router.navigateByUrl(this.registerBase);

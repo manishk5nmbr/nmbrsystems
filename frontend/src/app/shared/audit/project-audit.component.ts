@@ -30,7 +30,6 @@ export class ProjectAuditComponent implements OnInit {
 
   page = 1;
   limit = 50;
-  pageSize = 50;
   sortBy = 'updated_on';
   sortOrder: 'asc' | 'desc' = 'desc';
 
@@ -63,8 +62,8 @@ export class ProjectAuditComponent implements OnInit {
     const requestFilters: ProjectAuditFilters = {
       columns:this.filters.columns,
       action: this.filters.action,
-      page: this.currentPage(),
-      limit: this.pageSize,
+      page: this.page,
+      limit: this.limit,
       sort_by: this.sortBy,
       sort_order: this.sortOrder,
     };
@@ -112,7 +111,7 @@ export class ProjectAuditComponent implements OnInit {
   }
 
   get totalPages(): number {
-    return Math.ceil(this.count() / this.pageSize);
+    return Math.ceil(this.count() / this.limit);
   }
 
   nextPage(): void {
@@ -138,7 +137,7 @@ export class ProjectAuditComponent implements OnInit {
       page: 1,
       limit: 50,
     };
-    this.pageSize = 50;
+    
     this.currentPage.set(1);
     this.load();
   }
@@ -152,13 +151,22 @@ export class ProjectAuditComponent implements OnInit {
       this.sortOrder = 'asc';
     }
 
-    this.currentPage.set(1);
+    this.filters.page = 1;
     this.load();
   }
 
+  onPageChange(): void {
+    const pageNumber = Number(this.filters.page);
+
+    if (!Number.isInteger(pageNumber) || pageNumber < 1) {
+        this.filters.page = 1;  
+    }
+    this.filters.page = Number(this.filters.page);
+  }
+
   applyFilters(): void {
-    this.pageSize = this.filters.limit ?? 50;
-    this.currentPage.set(1);
+    this.limit = this.filters.limit ?? 50;
+    this.page = this.filters.page ?? 1;
     this.load();
   }
 

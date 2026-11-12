@@ -13,6 +13,33 @@
         }
       </p>
     </div>
+
+    @if (!isEngineer) {
+    <div class="audit__section">
+      <a
+        class="activity_log__item"
+        routerLink="/reports/activity-log"
+        routerLinkActive="is-active"
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M12 7v5l3 2" />
+        </svg>
+        <span>Activity log</span>
+      </a>
+    </div>
+    }
   </header>
 
   @if (loading()) {
@@ -651,55 +678,7 @@
           }
         }
       </section>
-      <div class="audit__section">
-            <button
-              type="button"
-              class="audit_approval__group"
-              (click)="auditApprovalExpanded = !auditApprovalExpanded"
-              [attr.aria-expanded]="auditApprovalExpanded"
-            >
-              <span>Audit Approval</span>
-
-              <svg
-                class="audit_expand__chevron"
-                [class.is-expanded]="auditApprovalExpanded"
-                viewBox="0 0 12 12"
-                width="10"
-                height="10"
-                aria-hidden="true"
-              >
-                <path fill="currentColor" d="M3 2.2 9 6 3 9.8V2.2Z" />
-              </svg>
-            </button>
-
-              @if(auditApprovalExpanded) {
-              <div class="activity_log__children">
-                <a
-                  class="activity_log__item"
-                  routerLink="/reports/activity-log"
-                  routerLinkActive="is-active"
-                >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                    <path d="M3 3v5h5" />
-                    <path d="M12 7v5l3 2" />
-                  </svg>
-                  <span>Activity log</span>
-                </a>
-              </div>
-              }
-            </div>
-    </div>
+    </div>    
   }
 </div>
 
