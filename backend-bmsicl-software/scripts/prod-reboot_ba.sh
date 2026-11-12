@@ -1,6 +1,6 @@
 #!/bin/sh
-# Reboot the BMSICL API container (image tag `ba`).
-# This is the single definition of how `ba` runs in production; build-bmsicl.sh
+# Reboot the BMSICL HIOMS API container (image + container `hioms-ba`).
+# This is the single definition of how `hioms-ba` runs in production; build-bmsicl.sh
 # and deploy.sh both call it. BMSICL/.env is baked into the image; these -e flags
 # override it. Override any default by exporting it first.
 
@@ -35,8 +35,8 @@ echo "DEPLOYING BMSICL API (memory=${BA_MEMORY} cpus=${BA_CPUS} workers=${GUNICO
 
 sudo mkdir -p "${MEDIA_HOST_DIR}"
 
-sudo docker stop ba api || true
-sudo docker rm -f ba api || true
+sudo docker stop hioms-ba || true
+sudo docker rm -f hioms-ba || true
 
 sudo docker run -d --network=host \
   --restart=unless-stopped \
@@ -60,7 +60,7 @@ sudo docker run -d --network=host \
   -e GUNICORN_THREADS="${GUNICORN_THREADS}" \
   -e CELERY_CONCURRENCY="${CELERY_CONCURRENCY}" \
   --log-opt max-size=200m --log-opt max-file=3 \
-  --name ba ba
+  --name hioms-ba hioms-ba
 
-echo "API container started. Logs: sudo docker logs -f ba"
+echo "API container started. Logs: sudo docker logs -f hioms-ba"
 echo "Media persisted at host ${MEDIA_HOST_DIR} -> container ${MEDIA_CONTAINER_DIR}"

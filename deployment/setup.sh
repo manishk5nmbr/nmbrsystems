@@ -13,7 +13,7 @@ sudo apt-get -y install \
     curl \
     gnupg \
     lsb-release
-sudo apt -y install docker.io
+sudo apt -y install docker.io docker-buildx   # buildx = BuildKit, needed for cached builds
 sudo docker --version
 
 # install postgres (local, matches BMSICL/.env: db.name=bmsicl, db.user=postgres)

@@ -1,17 +1,17 @@
 #!/bin/sh
-# Reboot the BMSICL frontend container (image tag `fd`, nginx on :8080).
+# Reboot the BMSICL HIOMS frontend container (image + container `hioms-fd`, nginx on :8080).
 
 set -eu
 
 echo "DEPLOYING BMSICL Frontend"
 
-sudo docker stop fd || true
-sudo docker rm -f fd || true
+sudo docker stop hioms-fd || true
+sudo docker rm -f hioms-fd || true
 
 sudo docker run -d --network=host \
   --restart=unless-stopped \
   --memory=128m --memory-swap=128m \
   --log-opt max-size=50m --log-opt max-file=3 \
-  --name fd fd
+  --name hioms-fd hioms-fd
 
-echo "Frontend container started. Logs: sudo docker logs -f fd"
+echo "Frontend container started. Logs: sudo docker logs -f hioms-fd"

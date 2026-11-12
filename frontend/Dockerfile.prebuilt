@@ -6,7 +6,7 @@
 # context instead of `.`; a tar context bypasses .dockerignore on every builder:
 #
 #   tar -c Dockerfile.prebuilt nginx.conf dist/bmsicl-frontend/browser \
-#     | sudo docker build -f Dockerfile.prebuilt -t fd -
+#     | sudo docker build -f Dockerfile.prebuilt -t hioms-fd -
 #
 # The compiled bundle must exist at ./dist/bmsicl-frontend/browser before building.
 

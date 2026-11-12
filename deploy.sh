@@ -5,9 +5,9 @@
 #   1. Builds the Angular frontend locally (no Docker build of Angular on the server).
 #   2. Pushes backend source + scripts to the server via `git pull` on the server.
 #   3. Ships the compiled frontend dist to the server (rsync, scp fallback).
-#   4. On the server: builds + reboots the API container (ba), then builds the
+#   4. On the server: builds + reboots the API container (hioms-ba), then builds the
 #      slim frontend image from the pre-built dist (Dockerfile.prebuilt) and
-#      reboots the frontend container (fd).
+#      reboots the frontend container (hioms-fd).
 #   5. Smoke-tests the public URL.
 #
 # Everything runs in the FOREGROUND and streams its output to this terminal —
@@ -168,10 +168,10 @@ if [ "$SKIP_FRONTEND" -eq 0 ]; then
 fi
 
 # ----------------------------------------------------------------------------
-# 4a. Backend deploy on the server (build ba + reboot) — streamed over a TTY
+# 4a. Backend deploy on the server (build hioms-ba + reboot) — streamed over a TTY
 # ----------------------------------------------------------------------------
 if [ "$SKIP_BACKEND" -eq 0 ]; then
-  log "Backend deploy on server (build + reboot ba)"
+  log "Backend deploy on server (build + reboot hioms-ba)"
   run $SSH "set -e; cd '$REMOTE_REPO'; sh backend-bmsicl-software/build-backend.sh"
   ok "Backend deployed."
 else
@@ -179,14 +179,14 @@ else
 fi
 
 # ----------------------------------------------------------------------------
-# 4b. Frontend deploy on the server (build slim image + reboot fd) — streamed
+# 4b. Frontend deploy on the server (build slim image + reboot hioms-fd) — streamed
 # ----------------------------------------------------------------------------
 if [ "$SKIP_FRONTEND" -eq 0 ]; then
-  log "Frontend deploy on server (build fd from pre-built dist + reboot)"
+  log "Frontend deploy on server (build hioms-fd from pre-built dist + reboot)"
   run $SSH "set -e; cd '$REMOTE_REPO/frontend'; \
-        echo '>> docker build -f Dockerfile.prebuilt -t fd - (context: tar of nginx.conf + dist)'; \
-        tar -c Dockerfile.prebuilt nginx.conf '$DIST_SUBPATH' | sudo docker build -f Dockerfile.prebuilt -t fd -; \
-        echo '>> reboot fd'; \
+        echo '>> docker build -f Dockerfile.prebuilt -t hioms-fd - (context: tar of nginx.conf + dist)'; \
+        tar -c Dockerfile.prebuilt nginx.conf '$DIST_SUBPATH' | sudo docker build -f Dockerfile.prebuilt -t hioms-fd -; \
+        echo '>> reboot hioms-fd'; \
         sudo sh scripts/prod-reboot_fd.sh; \
         echo '>> remove dangling images'; \
         sudo docker image prune -f"
@@ -204,7 +204,7 @@ if command -v curl >/dev/null; then
   echo "GET $HEALTH_URL -> HTTP $code"
   case "$code" in
     2*|3*) ok "Site responding." ;;
-    *)     echo "WARNING: unexpected status $code — check 'sudo docker logs -f fd' / 'ba' on the server." ;;
+    *)     echo "WARNING: unexpected status $code — check 'sudo docker logs -f hioms-fd' / 'hioms-ba' on the server." ;;
   esac
 else
   echo "curl not found locally — skipping smoke test."

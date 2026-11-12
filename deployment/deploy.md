@@ -20,9 +20,9 @@ What it does:
    Use Node 24 locally (`frontend/.nvmrc`) to match the old Docker build.
 2. `git pull` on the server (updates backend source + the deploy scripts).
 3. Ships the compiled `dist` to the server with `rsync` (falls back to `scp`).
-4. Server builds + reboots the API container (`ba`) via `backend-bmsicl-software/build-backend.sh`.
+4. Server builds + reboots the API container (`hioms-ba`) via `backend-bmsicl-software/build-backend.sh`.
 5. Server builds the frontend image from `frontend/Dockerfile.prebuilt` (just copies the
-   uploaded `dist` into nginx — no node, no npm) and reboots the `fd` container.
+   uploaded `dist` into nginx — no node, no npm) and reboots the `hioms-fd` container.
 6. Smoke-tests `HEALTH_URL`.
 
 Config via env vars (defaults in the script): `SSH_HOST`, `SSH_KEY`, `SSH_BRANCH`,
@@ -36,29 +36,55 @@ SSH_BRANCH=main bash deploy.sh
 > `git pull` picks it up. `frontend/.dockerignore` excludes `dist`, and the server's
 > legacy Docker builder ignores per-Dockerfile ignore files, so the image is built from
 > a tar of exactly `Dockerfile.prebuilt`, `nginx.conf` and the dist:
-> `tar -c Dockerfile.prebuilt nginx.conf dist/bmsicl-frontend/browser | sudo docker build -f Dockerfile.prebuilt -t fd -`
+> `tar -c Dockerfile.prebuilt nginx.conf dist/bmsicl-frontend/browser | sudo docker build -f Dockerfile.prebuilt -t hioms-fd -`
 
-The nginx proxy, TLS, domain, and `ba`/`fd` containers are unchanged from the manual
+The nginx proxy, TLS, domain, and `hioms-ba`/`hioms-fd` containers are unchanged from the manual
 flow below — `deploy.sh` just automates it with the frontend built locally.
 
 ## Resource limits (2 vCPU / 4 GB server)
 
 `backend-bmsicl-software/scripts/prod-reboot_ba.sh` is the single definition of how
-`ba` runs (env, limits). `build-bmsicl.sh` and `deploy.sh` both go through it.
+`hioms-ba` runs (env, limits). `build-bmsicl.sh` and `deploy.sh` both go through it.
 
 | Setting | Default | Env override |
 |---|---|---|
-| `ba` memory cap (no swap) | 2g | `BA_MEMORY` |
-| `ba` CPU cap | 1.8 | `BA_CPUS` |
+| `hioms-ba` memory cap (no swap) | 2g | `BA_MEMORY` |
+| `hioms-ba` CPU cap | 1.8 | `BA_CPUS` |
 | gunicorn workers × threads | 2 × 4 | `GUNICORN_WORKERS`, `GUNICORN_THREADS` |
 | gunicorn worker recycle | every 500 (+0-100) requests | `GUNICORN_MAX_REQUESTS` |
 | celery child processes | 1 (recycled after 100 tasks or 300 MB) | `CELERY_CONCURRENCY` |
-| `fd` memory cap | 128m | — |
+| `hioms-fd` memory cap | 128m | — |
 
 Both containers use `--restart=unless-stopped`, so they come back after a server
 reboot or an OOM kill. The API image builds at low CPU/IO priority, and dangling
 images are pruned after each deploy. New Relic only wraps gunicorn when
 `NEW_RELIC_LICENSE_KEY` or `NEW_RELIC_CONFIG_FILE` is set.
+
+## Image builds are cached
+
+The Dockerfiles order layers so a normal deploy only copies the app source. OS packages
+and Python/npm dependencies are rebuilt only when the Dockerfile or `requirements.txt` /
+`package.json` change, and then reuse downloaded packages from a BuildKit cache mount.
+This needs BuildKit on the server (`sudo apt-get install -y docker-buildx`); the build
+scripts stop with that hint if it is missing. `docker system prune` / `docker builder prune`
+clear that cache, so the next build after them is a full one.
+
+## Shared server: bmsicl-ets
+
+`bmsicl-ets` (`https://ets.nmbrsystems.com`) runs on the same server with the same
+deployment method. Its containers are `ets-ba` (`:3002`) and `ets-fd` (`:8081`), its
+nginx vhost is `/etc/nginx/conf.d/prod-ets.conf`, and its database is `bmsicl_ets`.
+Full details: `bmsicl-ets/deployment/deploy.md`.
+
+When changing this repo's deployment, keep in mind:
+- Do not reuse ports 3002/8081 or container names `ets-ba`/`ets-fd`.
+- `prod-django.conf` keeps the `default_server` blocks. Run `sudo nginx -t` before
+  every reload; a broken config takes both sites down.
+- The 4 GB of RAM is shared: `hioms-ba` 2g + `ets-ba` 1g + both UIs 256m, plus Postgres,
+  Redis and nginx. Lower `BA_MEMORY` if the host runs short.
+- `local-cleaner.sh` runs `docker system prune`, which also removes stopped ETS containers.
+- Don't set `SESSION_COOKIE_DOMAIN` to `.nmbrsystems.com`; host-only cookies keep the
+  two logins separate.
 
 ## Manual flow (on the server)
 
@@ -71,8 +97,8 @@ images are pruned after each deploy. New Relic only wraps gunicorn when
 
 Host nginx (80/443) terminates TLS and proxies:
 
-- `/api/` and `/static/` → API container on `:3001` (`ba`)
-- `/` → frontend container on `:8080` (`fd`)
+- `/api/` and `/static/` → API container on `:3001` (`hioms-ba`)
+- `/` → frontend container on `:8080` (`hioms-fd`)
 
 Both containers use `--network=host`.
 
@@ -97,8 +123,8 @@ bash frontend/build-frontend.sh
 Rebuild only (no reboot):
 
 ```bash
-sudo docker build -t ba backend-bmsicl-software
-sudo docker build -t fd frontend
+sudo docker build -t hioms-ba backend-bmsicl-software
+sudo docker build -t hioms-fd frontend
 ```
 
 Reboot only (existing images):
