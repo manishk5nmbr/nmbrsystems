@@ -182,23 +182,6 @@ class TextRuleTests(SimpleTestCase):
         slide = _preview([project], _settings(_table_slide(columns=columns)))["slides"][0]
         self.assertEqual(slide["rows"][0], ["1", "2.35", "30.125"])
 
-    def test_other_designs_keep_their_text(self):
-        settings = _settings(_table_slide(), key="classic_navy")
-        slide = _preview([_project(0, agreement_amount="4.32273036")], settings)["slides"][0]
-        self.assertIn("Work Order", slide["headers"])
-        row = dict(zip(COLUMNS, slide["rows"][0]))
-        self.assertEqual(row["work_order_date"], "25/11/2023")
-        self.assertEqual(row["expected_completion"], "—")
-        self.assertEqual(row["physical_pct"], "87%")
-        self.assertEqual(row["agreement_amount"], "4.32273036")
-        self.assertNotIn("link_cells", slide)
-
-    def test_other_designs_keep_full_amounts_on_project_slides(self):
-        settings = _settings(_kpi_slide(), key="classic_navy")
-        slide = _preview([_project(0, aa_amount="1.1695")], settings)["slides"][0]
-        left = dict(slide["left"])
-        self.assertEqual(left["Administrative Approval (Cr) and date"], "1.1695 / 12/02/2022")
-
 
 class RowLimitTests(SimpleTestCase):
     def _limit(self, key, value=None, layout="full_table"):
@@ -215,13 +198,6 @@ class RowLimitTests(SimpleTestCase):
                 self.assertEqual(self._limit(REVIEW_KEY, 5, layout), 5)
                 self.assertEqual(self._limit(REVIEW_KEY, 12, layout), 12)
                 self.assertEqual(self._limit(REVIEW_KEY, 50, layout), 15)
-
-    def test_existing_designs_keep_seven_to_fifteen(self):
-        for key in ("classic_navy", "clean_slate", "forest_brief"):
-            with self.subTest(key=key):
-                self.assertEqual(self._limit(key), 7)
-                self.assertEqual(self._limit(key, 5), 7)
-                self.assertEqual(self._limit(key, 50), 15)
 
     def test_starter_and_added_slides_use_the_design_default(self):
         options = normalize_settings(
@@ -467,9 +443,6 @@ class FullTableTests(SimpleTestCase):
         widths = self._widths(project_name=REGISTER_NAME)
         self.assertGreater(widths["project_name"], widths["agency"])
 
-    def test_other_designs_still_give_spare_width_to_long_text(self):
-        self.assertGreater(self._widths(key="classic_navy")["agency"], 1.5)
-
     def test_a_table_split_over_slides_still_spans_the_slide(self):
         keys = [key for key, _label in presentations.GLANCE_COLUMNS[:34]]
         slides = _preview([_project(0)], _settings(_table_slide(columns=keys)))["slides"]
@@ -684,13 +657,6 @@ class DrawingTests(SimpleTestCase):
             slide = _deck(preview).slides[0]
         self.assertEqual(self._photo_area(slide, preview["slides"][0]["fit"]).shape_type, 13)
 
-    def test_other_designs_do_not_reach_the_new_drawing_code(self):
-        settings = _settings(_table_slide(), key="classic_navy")
-        preview = _preview([_project(0)], settings)
-        with mock.patch.object(presentations, "render_deck") as render:
-            presentation_pptx_bytes(preview)
-        render.assert_not_called()
-
 
 class PhotoTests(SimpleTestCase):
     def _jpeg(self, size, orientation=None):
@@ -745,11 +711,25 @@ class DefaultDeckTests(SimpleTestCase):
         self.assertEqual(rows, [str(n + 1) for n in range(8)])
 
     def test_step_3_choices_are_used(self):
-        settings = _settings(_table_slide(title="Report 1", columns=["sl_no", "block"]), key="forest_brief")
+        settings = _settings(_table_slide(title="Report 1", columns=["sl_no", "block"]))
         preview = _preview([_project(0)], {**settings, "title": "Deck"})
-        self.assertEqual(preview["settings"]["design_template"], "forest_brief")
+        self.assertEqual(preview["settings"]["design_template"], REVIEW_KEY)
         self.assertEqual(preview["slides"][0]["title"], "Report 1")
-        self.assertEqual(preview["slides"][0]["headers"], ["Sl. No.", "Block"])
+        self.assertEqual(preview["slides"][0]["headers"], ["Sl. NO", "Block"])
+
+    def test_a_deck_saved_with_a_removed_design_opens_in_the_review_design(self):
+        navy = {"title_color": "#1A365D", "table_header_color": "#1A365D", "title_font_size": 28}
+        for key in ("classic_navy", "clean_slate", "forest_brief"):
+            with self.subTest(key=key):
+                saved = {**_settings(_table_slide(), key=key), "theme": navy}
+                options = normalize_settings(saved, "custom_deck")
+                self.assertEqual(options["design_template"], REVIEW_KEY)
+                # The old design's colours and sizes go too: it looks like any review deck.
+                self.assertEqual(options["theme"], normalize_settings(_settings(), "custom_deck")["theme"])
+
+    def test_a_review_deck_keeps_its_own_colours(self):
+        saved = {**_settings(_table_slide()), "theme": {"table_header_color": "#123456"}}
+        self.assertEqual(normalize_settings(saved, "custom_deck")["theme"]["table_header_color"], "#123456")
 
     def test_a_typed_subtitle_replaces_the_date_on_the_cover(self):
         settings = {**_default_settings("custom_deck"), "title": "Deck", "subtitle": "Review meeting"}

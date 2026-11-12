@@ -212,7 +212,8 @@ class PrivatePresetVisibilityTests(TestCase):
     """Private Excel reports must not leak through the layout and PPT endpoints."""
 
     NOT_FOUND = [["Saved Interactive report not found."]]
-    OWN_HEADERS = ["Sl. No.", "District Name", "A. A Amount (Cr)"]
+    # The report's own columns, as the review design labels them.
+    OWN_HEADERS = ["Sl. NO", "District Name", "Amount of A.A (Rs. in Cr)"]
 
     def setUp(self):
         make = User.objects.create_user
@@ -253,7 +254,7 @@ class PrivatePresetVisibilityTests(TestCase):
             "template": "custom_deck",
             "title": "Deck",
             "settings": {
-                "design_template": "classic_navy",
+                "design_template": "bmsicl_review",
                 "slides": [
                     {
                         "layout": "full_table",
@@ -336,12 +337,11 @@ class PrivatePresetVisibilityTests(TestCase):
         self.assertIn("Saved Interactive report not found.", text)
         self.assertNotIn("A. A Amount", text)
 
-    def test_review_design_is_the_default_but_others_stay_available(self):
+    def test_review_design_is_the_default_and_inauguration_is_offered(self):
         self.client.force_login(self.owner)
         meta = self.client.get("/api/app/report-gen/presentations/").json()
         keys = [item["key"] for item in meta["design_templates"]]
-        self.assertEqual(keys[0], "bmsicl_review")
-        self.assertEqual(set(keys[1:]), {"classic_navy", "clean_slate", "forest_brief"})
+        self.assertEqual(keys, ["bmsicl_review", "inauguration_photos"])
         self.assertEqual(meta["defaults"]["settings"]["design_template"], "bmsicl_review")
 
     def test_global_report_stays_visible_to_other_users(self):

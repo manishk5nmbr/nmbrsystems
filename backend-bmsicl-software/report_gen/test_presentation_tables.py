@@ -15,6 +15,7 @@ from pptx.util import Emu
 
 from report_gen import pptx_table_layout as layout
 from report_gen import presentations, views
+from report_gen.pptx_design import REVIEW_KEY, REVIEW_TEMPLATE, TIMES_PROFILE
 from report_gen.presentations import (build_presentation_preview,
                                       presentation_pptx_bytes)
 
@@ -73,8 +74,8 @@ def _project(index, **extra):
 def _settings(columns, rows_limit=7, body=11, **slide):
     # The page always sends the full theme; export uses it as sent.
     return {
-        "design_template": "classic_navy",
-        "theme": {**presentations.DESIGN_TEMPLATES[0]["theme"], "body_font_size": body},
+        "design_template": REVIEW_KEY,
+        "theme": {**REVIEW_TEMPLATE["theme"], "body_font_size": body},
         "slides": [
             {
                 "id": "glance",
@@ -96,6 +97,18 @@ def _preview(projects, settings):
 def _originals(projects, columns):
     headers, body = presentations._glance_table(projects, columns)
     return headers, body
+
+
+def _shown(projects, columns):
+    """Headers and cell text as the review design shows them, before any splitting."""
+    headers, body = _originals(projects, columns)
+    table = presentations.review_table(
+        {"headers": headers, "keys": list(columns), "rows": body},
+        presentations.REVIEW_DATE_KEYS,
+        presentations.REVIEW_MONEY_KEYS,
+        presentations.REVIEW_PERCENT_KEYS,
+    )
+    return table["headers"], table["rows"]
 
 
 def _table_shape(slide):
@@ -385,7 +398,7 @@ class DeckTests(SimpleTestCase):
         deck = Presentation(BytesIO(presentation_pptx_bytes(preview)))
         shape = _table_shape(deck.slides[0])
         bottom = Emu(shape.top + sum(row.height for row in shape.table.rows)).inches
-        self.assertLessEqual(bottom, layout.TABLE_BOTTOM + 0.001)
+        self.assertLessEqual(bottom, TIMES_PROFILE.table_bottom + 0.001)
 
     def test_pptx_applies_the_measured_layout(self):
         preview = _preview([_project(i) for i in range(7)], _settings(GLANCE_12))
@@ -397,8 +410,8 @@ class DeckTests(SimpleTestCase):
         for row, height in zip(list(table.rows)[1:], slide_data["row_heights"]):
             self.assertAlmostEqual(Emu(row.height).inches, height, places=3)
         cell = table.cell(1, 1)
-        self.assertAlmostEqual(Emu(cell.margin_left).inches, layout.CELL_MARGIN_X, places=3)
-        self.assertAlmostEqual(Emu(cell.margin_top).inches, layout.CELL_MARGIN_Y, places=3)
+        self.assertAlmostEqual(Emu(cell.margin_left).inches, TIMES_PROFILE.cell_margin_x, places=3)
+        self.assertAlmostEqual(Emu(cell.margin_top).inches, TIMES_PROFILE.cell_margin_y, places=3)
         self.assertEqual(cell.text_frame.paragraphs[0].runs[0].font.size.pt, slide_data["font_size"])
 
     def test_column_parts_show_the_same_rows_in_the_same_order(self):
@@ -415,7 +428,7 @@ class DeckTests(SimpleTestCase):
             self.assertTrue(all(r == refs[0] for r in refs))
             self.assertEqual(group[0]["title"], "Project At a Glance")
             self.assertTrue(all(s["title"] == "Project At a Glance (contd.)" for s in group[1:]))
-            self.assertTrue(all(s["headers"][:2] == ["Sl. No.", "Name of Project"] for s in group))
+            self.assertTrue(all(s["headers"][:2] == ["Sl. NO", "Name of Project"] for s in group))
         order = [r["index"] for s in slides[::parts] for r in s["row_refs"]]
         self.assertEqual(order, list(range(20)))
 
@@ -424,7 +437,7 @@ class DeckTests(SimpleTestCase):
         projects = [_project(i) for i in range(5)]
         projects[2]["remarks"] = long_remark
         preview = _preview(projects, _settings(GLANCE_12))
-        headers, originals = _originals(projects, GLANCE_12)
+        headers, originals = _shown(projects, GLANCE_12)
         slides = preview["slides"]
         self.assertGreater(len(slides), 2)
 
@@ -454,7 +467,7 @@ class DeckTests(SimpleTestCase):
                 self.assertGreater(ref["piece"], 0)
                 header = slide["headers"][c_index]
                 text = tables[s_index].cell(r_index + 1, c_index).text
-                expected = f"{ref['index'] + 1} (contd.)" if header == "Sl. No." else NAMES[2]
+                expected = f"{ref['index'] + 1} (contd.)" if header == "Sl. NO" else NAMES[2]
                 self.assertEqual(text, expected)
                 run = tables[s_index].cell(r_index + 1, c_index).text_frame.paragraphs[0].runs[0]
                 self.assertTrue(run.font.italic)
@@ -465,7 +478,7 @@ class DeckTests(SimpleTestCase):
         remark = "Line one\r\nLine two\r\n" * 400
         projects = [_project(0, remarks=remark)]
         preview = _preview(projects, _settings(GLANCE_12))
-        _headers, originals = _originals(projects, GLANCE_12)
+        _headers, originals = _shown(projects, GLANCE_12)
         pieces = [s["rows"][0][GLANCE_12.index("remarks")] for s in preview["slides"]]
         self.assertGreater(len(pieces), 1)
         # The register value is trimmed before it reaches any slide (unchanged behaviour).
@@ -510,46 +523,3 @@ class EndpointConsistencyTests(SimpleTestCase):
             self.assertEqual(body_rows, data["rows"])
             titles = [s.text_frame.text for s in slide.shapes if s.has_text_frame]
             self.assertIn(data["title"], titles)
-
-
-class UnchangedLayoutsTests(SimpleTestCase):
-    def test_two_column_slides_keep_their_old_table(self):
-        settings = {
-            "design_template": "classic_navy",
-            "slides": [
-                {
-                    "layout": "two_column",
-                    "title": "Two reports",
-                    "sources": [
-                        {"type": "live_filters", "columns": ["sl_no", "project_name"]},
-                        {"type": "live_filters", "columns": ["sl_no", "district"]},
-                    ],
-                }
-            ]
-        }
-        preview = _preview([_project(i) for i in range(3)], settings)
-        deck = Presentation(BytesIO(presentation_pptx_bytes(preview)))
-        shapes = [s for s in deck.slides[0].shapes if s.has_table]
-        self.assertEqual(len(shapes), 2)
-        for shape in shapes:
-            self.assertAlmostEqual(Emu(shape.width).inches, 6.1, places=2)
-            self.assertAlmostEqual(Emu(shape.height).inches, 5.5, places=2)
-            widths = {column.width for column in shape.table.columns}
-            self.assertEqual(len(widths), 1)  # equal widths, as before
-            tc_pr = shape.table.cell(1, 0)._tc.tcPr
-            self.assertIsNone(tc_pr.get("marL") if tc_pr is not None else None)
-        self.assertNotIn("col_widths", preview["slides"][0])
-
-    def test_kpi_slides_keep_their_old_tables(self):
-        settings = {
-            "design_template": "classic_navy",
-            "slides": [{"layout": "kpi_stack", "title": "Project", "sources": [{"type": "live_filters"}]}],
-        }
-        preview = _preview([_project(0)], settings)
-        deck = Presentation(BytesIO(presentation_pptx_bytes(preview)))
-        shapes = [s for s in deck.slides[0].shapes if s.has_table]
-        self.assertEqual(len(shapes), 2)
-        for shape in shapes:
-            first, second = (Emu(c.width).inches for c in shape.table.columns)
-            self.assertAlmostEqual(first, 6.0 * 0.46, places=2)
-            self.assertAlmostEqual(second, 6.0 * 0.54, places=2)

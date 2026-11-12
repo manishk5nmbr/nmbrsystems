@@ -602,15 +602,17 @@
               [max]="maxFlagship()"
             />
           </label>
-          <label>
-            Max rows per page
-            <input
-              type="number"
-              [(ngModel)]="settings.rows_limit"
-              [min]="minRows()"
-              [max]="maxTableRows()"
-            />
-          </label>
+          @if (!isInauguration()) {
+            <label>
+              Max rows per page
+              <input
+                type="number"
+                [(ngModel)]="settings.rows_limit"
+                [min]="minRows()"
+                [max]="maxTableRows()"
+              />
+            </label>
+          }
           
           <label>
             Logo height (inches)
@@ -685,464 +687,589 @@
         </div>
       </section>
 
-      <section class="picker-group">
-        <header><h3>Cover page layout</h3></header>
-        <div class="choice-grid choice-grid--compact">
-          @for (cover of coverLayouts(); track cover.key) {
-            <label
-              class="choice-card choice-card--radio"
-              [class.is-selected]="settings.cover_layout === cover.key"
-            >
-              <input
-                type="radio"
-                name="coverLayout"
-                [(ngModel)]="settings.cover_layout"
-                [value]="cover.key"
-              />
-              <strong>{{ cover.name }}</strong>
-              <p>{{ cover.description }}</p>
-            </label>
-          }
-        </div>
-      </section>
-
-      <section class="picker-group">
-        <header><h3>Theme · fonts &amp; colors</h3></header>
-        <div class="settings-grid">
-          <label>
-            Title color
-            <input type="color" [(ngModel)]="deckTheme.title_color" />
-          </label>
-          <label>
-            Body text color
-            <input type="color" [(ngModel)]="deckTheme.text_color" />
-          </label>
-          <label>
-            Accent color
-            <input type="color" [(ngModel)]="deckTheme.accent_color" />
-          </label>
-          <label>
-            Table header
-            <input type="color" [(ngModel)]="deckTheme.table_header_color" />
-          </label>
-          <label>
-            Header text
-            <input type="color" [(ngModel)]="deckTheme.table_header_text_color" />
-          </label>
-          <label>
-            Title size (pt)
-            <input type="number" [(ngModel)]="deckTheme.title_font_size" min="14" max="48" />
-          </label>
-          <label>
-            Body size (pt)
-            <input type="number" [(ngModel)]="deckTheme.body_font_size" min="8" max="24" />
-          </label>
-          <label>
-            Cover title size (pt)
-            <input type="number" [(ngModel)]="deckTheme.cover_title_size" min="18" max="54" />
-          </label>
-          <label>
-            As-on date size (pt)
-            <input type="number" [(ngModel)]="deckTheme.as_on_font_size" min="10" max="28" />
-          </label>
-        </div>
-      </section>
-
-      <section class="picker-group">
-        <header>
-          <h3>Default table columns</h3>
-          <p class="slide-card__note">Used when a slide source does not override columns.</p>
-        </header>
-        @for (group of glanceGroups(); track group.id) {
-          <section
-            class="picker-group picker-group--collapsible"
-            [class.picker-group--collapsed]="!openColumnGroups[group.id]"
-          >
-            <header>
-              <h3>
-                <button
-                  type="button"
-                  class="picker-group__toggle"
-                  [attr.aria-expanded]="!!openColumnGroups[group.id]"
-                  (click)="toggleColumnGroup(group.id)"
-                >
-                  <span class="picker-group__chevron" aria-hidden="true"></span>
-                  {{ group.label }}
-                </button>
-              </h3>
-            </header>
-            <div class="picker-grid">
-              @for (col of group.columns; track col.key) {
-                <label class="check-card">
-                  <input
-                    type="checkbox"
-                    [checked]="isDefaultColumnSelected(col.key)"
-                    (change)="toggleDefaultColumn(col.key)"
-                  />
-                  <span>{{ col.label }}</span>
-                </label>
-              }
-            </div>
-          </section>
-        }
-      </section>
-
-      <section class="picker-group">
-        <header class="composer-head">
-          <div>
-            <h3>Slides</h3>
-            <p class="slide-card__note">
-              Matching projects: {{ setup()?.row_count ?? '…' }}. Max {{ maxSlides() }} slides.
-            </p>
-          </div>
-          <div class="composer-head__tools">
-            <label>
-              Number of slides
-              <input
-                type="number"
-                [ngModel]="settings.slide_count"
-                (ngModelChange)="onSlideCountChange($event)"
-                min="1"
-                [max]="maxSlides()"
-              />
-            </label>
-            <button
-              type="button"
-              class="ghost"
-              (click)="addSlide()"
-              [disabled]="(settings.slides || []).length >= maxSlides()"
-            >
-              Add slide
-            </button>
-          </div>
-        </header>
-
-        <div class="composer-list">
-          @for (slide of settings.slides || []; track slide.id; let i = $index) {
-            <article class="composer-slide" [class.is-disabled]="slide.enabled === false">
-              <header class="composer-slide__head">
-                <label class="composer-slide__enable">
-                  <input type="checkbox" [(ngModel)]="slide.enabled" />
-                  <span>Slide {{ i + 1 }}</span>
-                </label>
+      @if (isInauguration()) {
+        <p class="wizard__callout" role="note">
+          This design builds the whole deck from the Step 2 filters: the cover with the PPT title,
+          then one slide per project with two photos from its latest Physical Progress report side
+          by side and Name of Project, A.A. and Status below. Slide settings are not used.
+        </p>
+      } @else {
+        <section class="picker-group">
+          <header><h3>Cover page layout</h3></header>
+          <div class="choice-grid choice-grid--compact">
+            @for (cover of coverLayouts(); track cover.key) {
+              <label
+                class="choice-card choice-card--radio"
+                [class.is-selected]="settings.cover_layout === cover.key"
+              >
                 <input
-                  type="text"
-                  class="composer-slide__title"
-                  [(ngModel)]="slide.title"
-                  maxlength="160"
-                  placeholder="Slide title"
+                  type="radio"
+                  name="coverLayout"
+                  [(ngModel)]="settings.cover_layout"
+                  [value]="cover.key"
                 />
-                <select
-                  [ngModel]="slide.layout"
-                  (ngModelChange)="setSlideLayout(slide, $event)"
-                  aria-label="Slide layout"
-                >
-                  <option value="cover">Cover</option>
-                  @for (layout of slideLayouts(); track layout.key) {
-                    <option [value]="layout.key">{{ layout.name }}</option>
-                  }
-                  <option value="thank_you">Thank you</option>
-                </select>
-                <div class="composer-slide__actions">
+                <strong>{{ cover.name }}</strong>
+                <p>{{ cover.description }}</p>
+              </label>
+            }
+          </div>
+        </section>
+
+        <section class="picker-group">
+          <header><h3>Theme · fonts &amp; colors</h3></header>
+          <div class="settings-grid">
+            <label>
+              Title color
+              <input type="color" [(ngModel)]="deckTheme.title_color" />
+            </label>
+            <label>
+              Body text color
+              <input type="color" [(ngModel)]="deckTheme.text_color" />
+            </label>
+            <label>
+              Accent color
+              <input type="color" [(ngModel)]="deckTheme.accent_color" />
+            </label>
+            <label>
+              Table header
+              <input type="color" [(ngModel)]="deckTheme.table_header_color" />
+            </label>
+            <label>
+              Header text
+              <input type="color" [(ngModel)]="deckTheme.table_header_text_color" />
+            </label>
+            <label>
+              Title size (pt)
+              <input type="number" [(ngModel)]="deckTheme.title_font_size" min="14" max="48" />
+            </label>
+            <label>
+              Body size (pt)
+              <input type="number" [(ngModel)]="deckTheme.body_font_size" min="8" max="24" />
+            </label>
+            <label>
+              Cover title size (pt)
+              <input type="number" [(ngModel)]="deckTheme.cover_title_size" min="18" max="54" />
+            </label>
+            <label>
+              As-on date size (pt)
+              <input type="number" [(ngModel)]="deckTheme.as_on_font_size" min="10" max="28" />
+            </label>
+          </div>
+        </section>
+
+        <section class="picker-group">
+          <header>
+            <h3>Default table columns</h3>
+            <p class="slide-card__note">Used when a slide source does not override columns.</p>
+          </header>
+          @for (group of glanceGroups(); track group.id) {
+            <section
+              class="picker-group picker-group--collapsible"
+              [class.picker-group--collapsed]="!openColumnGroups[group.id]"
+            >
+              <header>
+                <h3>
                   <button
                     type="button"
-                    class="ghost"
-                    (click)="moveSlide(i, -1)"
-                    [disabled]="i === 0"
+                    class="picker-group__toggle"
+                    [attr.aria-expanded]="!!openColumnGroups[group.id]"
+                    (click)="toggleColumnGroup(group.id)"
                   >
-                    Up
+                    <span class="picker-group__chevron" aria-hidden="true"></span>
+                    {{ group.label }}
                   </button>
-                  <button
-                    type="button"
-                    class="ghost"
-                    (click)="moveSlide(i, 1)"
-                    [disabled]="i === (settings.slides || []).length - 1"
-                  >
-                    Down
-                  </button>
-                  <button type="button" class="ghost" (click)="toggleSlideExpanded(slide.id)">
-                    {{ expandedSlideId === slide.id ? 'Hide' : 'Edit' }}
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost ghost--danger"
-                    (click)="removeSlide(i)"
-                    [disabled]="(settings.slides || []).length <= 1"
-                  >
-                    Remove
-                  </button>
-                </div>
+                </h3>
               </header>
+              <div class="picker-grid">
+                @for (col of group.columns; track col.key) {
+                  <label class="check-card">
+                    <input
+                      type="checkbox"
+                      [checked]="isDefaultColumnSelected(col.key)"
+                      (change)="toggleDefaultColumn(col.key)"
+                    />
+                    <span>{{ col.label }}</span>
+                  </label>
+                }
+              </div>
+            </section>
+          }
+        </section>
 
-              @if (expandedSlideId === slide.id) {
-                <div class="composer-slide__body">
-                  <p class="slide-card__note">{{ layoutLabel(slide.layout) }}</p>
+        <section class="picker-group">
+          <header class="composer-head">
+            <div>
+              <h3>Slides</h3>
+              <p class="slide-card__note">
+                Matching projects: {{ setup()?.row_count ?? '…' }}. Max {{ maxSlides() }} slides.
+              </p>
+            </div>
+            <div class="composer-head__tools">
+              <label>
+                Number of slides
+                <input
+                  type="number"
+                  [ngModel]="settings.slide_count"
+                  (ngModelChange)="onSlideCountChange($event)"
+                  min="1"
+                  [max]="maxSlides()"
+                />
+              </label>
+              <button
+                type="button"
+                class="ghost"
+                (click)="addSlide()"
+                [disabled]="(settings.slides || []).length >= maxSlides()"
+              >
+                Add slide
+              </button>
+            </div>
+          </header>
 
-                  @if (slide.layout !== 'cover') {
-                    <fieldset class="source-card">
-                      <legend>Top-right link (optional)</legend>
-                      <div class="settings-grid settings-grid--compact">
-                        <label>
-                          Link text
-                          <input
-                            type="text"
-                            [(ngModel)]="slide.link_label"
-                            maxlength="80"
-                            placeholder="Back to top"
-                          />
-                        </label>
-                        <label>
-                          Opens slide
-                          <select [(ngModel)]="slide.link_slide_id">
-                            <option value="">None</option>
-                            @for (target of linkTargets(slide); track target.id) {
-                              <option [value]="target.id">
-                                Slide {{ target.number }} · {{ target.title }}
-                              </option>
-                            }
-                          </select>
-                        </label>
-                      </div>
-                      <p class="slide-card__note">
-                        Leave this blank if this slide should not link anywhere.
-                      </p>
-                    </fieldset>
-                  }
-
-                  @if (slide.layout === 'thank_you') {
-                    <fieldset class="source-card">
-                      <legend>Thank you logo</legend>
-                      <p class="slide-card__note">
-                        Shown on this slide. Leave it empty to use the cover page logo.
-                      </p>
-                      <label>
-                        Choose a different logo
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/gif,image/webp"
-                          (change)="onThankLogoSelected(slide, $event)"
-                        />
-                      </label>
-                      @if (slide.logo_data_url || settings.logo_data_url) {
-                        <img
-                          class="logo-preview"
-                          [src]="slide.logo_data_url || settings.logo_data_url"
-                          [alt]="slide.logo_name || settings.logo_name || 'Thank you logo'"
-                        />
-                      }
-                      @if (slide.logo_data_url) {
-                        <button type="button" class="ghost" (click)="clearThankLogo(slide)">
-                          Use cover logo
-                        </button>
-                      }
-                    </fieldset>
-                  }
-
-                  @if (slide.layout === 'full_table' || slide.layout === 'two_column') {
-                    <label class="inline-field">
-                      Max rows per page
-                      <input
-                        type="number"
-                        [(ngModel)]="slide.rows_limit"
-                        [min]="minRows()"
-                        [max]="maxTableRows()"
-                      />
-                    </label>
-                  }
-
-                  @if (layoutSlots(slide.layout) > 0) {
-                    <div
-                      class="source-grid"
-                      [class.source-grid--two]="layoutSlots(slide.layout) === 2"
+          <div class="composer-list">
+            @for (slide of settings.slides || []; track slide.id; let i = $index) {
+              <article class="composer-slide" [class.is-disabled]="slide.enabled === false">
+                <header class="composer-slide__head">
+                  <label class="composer-slide__enable">
+                    <input type="checkbox" [(ngModel)]="slide.enabled" />
+                    <span>Slide {{ i + 1 }}</span>
+                  </label>
+                  <input
+                    type="text"
+                    class="composer-slide__title"
+                    [(ngModel)]="slide.title"
+                    maxlength="160"
+                    placeholder="Slide title"
+                  />
+                  <select
+                    [ngModel]="slide.layout"
+                    (ngModelChange)="setSlideLayout(slide, $event)"
+                    aria-label="Slide layout"
+                  >
+                    <option value="cover">Cover</option>
+                    @for (layout of slideLayouts(); track layout.key) {
+                      <option [value]="layout.key">{{ layout.name }}</option>
+                    }
+                    <option value="thank_you">Thank you</option>
+                  </select>
+                  <div class="composer-slide__actions">
+                    <button
+                      type="button"
+                      class="ghost"
+                      (click)="moveSlide(i, -1)"
+                      [disabled]="i === 0"
                     >
-                      @for (source of slide.sources || []; track $index; let s = $index) {
-                        <fieldset class="source-card">
-                          <legend>
-                            {{
-                              layoutSlots(slide.layout) === 2
-                                ? s === 0
-                                  ? 'Left report'
-                                  : 'Right report'
-                                : 'Report content'
-                            }}
-                          </legend>
+                      Up
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost"
+                      (click)="moveSlide(i, 1)"
+                      [disabled]="i === (settings.slides || []).length - 1"
+                    >
+                      Down
+                    </button>
+                    <button type="button" class="ghost" (click)="toggleSlideExpanded(slide.id)">
+                      {{ expandedSlideId === slide.id ? 'Hide' : 'Edit' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost ghost--danger"
+                      (click)="removeSlide(i)"
+                      [disabled]="(settings.slides || []).length <= 1"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </header>
+
+                @if (expandedSlideId === slide.id) {
+                  <div class="composer-slide__body">
+                    <p class="slide-card__note">{{ layoutLabel(slide.layout) }}</p>
+
+                    @if (slide.layout !== 'cover') {
+                      <fieldset class="source-card">
+                        <legend>Top-right link (optional)</legend>
+                        <div class="settings-grid settings-grid--compact">
                           <label>
-                            Source
-                            <select
-                              [ngModel]="source.type"
-                              (ngModelChange)="setSourceType(source, $event)"
-                            >
-                              @for (opt of contentSources(); track opt.key) {
-                                <option [value]="opt.key">{{ opt.name }}</option>
+                            Link text
+                            <input
+                              type="text"
+                              [(ngModel)]="slide.link_label"
+                              maxlength="80"
+                              placeholder="Back to top"
+                            />
+                          </label>
+                          <label>
+                            Opens slide
+                            <select [(ngModel)]="slide.link_slide_id">
+                              <option value="">None</option>
+                              @for (target of linkTargets(slide); track target.id) {
+                                <option [value]="target.id">
+                                  Slide {{ target.number }} · {{ target.title }}
+                                </option>
                               }
                             </select>
                           </label>
-                          @if (source.type === 'interactive_preset') {
+                        </div>
+                        <p class="slide-card__note">
+                          Leave this blank if this slide should not link anywhere.
+                        </p>
+                      </fieldset>
+                    }
+
+                    @if (slide.layout === 'thank_you') {
+                      <fieldset class="source-card">
+                        <legend>Thank you logo</legend>
+                        <p class="slide-card__note">
+                          Shown on this slide. Leave it empty to use the cover page logo.
+                        </p>
+                        <label>
+                          Choose a different logo
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/gif,image/webp"
+                            (change)="onThankLogoSelected(slide, $event)"
+                          />
+                        </label>
+                        @if (slide.logo_data_url || settings.logo_data_url) {
+                          <img
+                            class="logo-preview"
+                            [src]="slide.logo_data_url || settings.logo_data_url"
+                            [alt]="slide.logo_name || settings.logo_name || 'Thank you logo'"
+                          />
+                        }
+                        @if (slide.logo_data_url) {
+                          <button type="button" class="ghost" (click)="clearThankLogo(slide)">
+                            Use cover logo
+                          </button>
+                        }
+                      </fieldset>
+                    }
+
+                    @if (slide.layout === 'full_table' || slide.layout === 'two_column') {
+                      <label class="inline-field">
+                        Max rows per page
+                        <input
+                          type="number"
+                          [(ngModel)]="slide.rows_limit"
+                          [min]="minRows()"
+                          [max]="maxTableRows()"
+                        />
+                      </label>
+                    }
+
+                    @if (layoutSlots(slide.layout) > 0) {
+                      <div
+                        class="source-grid"
+                        [class.source-grid--two]="layoutSlots(slide.layout) === 2"
+                      >
+                        @for (source of slide.sources || []; track $index; let s = $index) {
+                          <fieldset class="source-card">
+                            <legend>
+                              {{
+                                layoutSlots(slide.layout) === 2
+                                  ? s === 0
+                                    ? 'Left report'
+                                    : 'Right report'
+                                  : 'Report content'
+                              }}
+                            </legend>
                             <label>
-                              Saved Interactive report
+                              Source
                               <select
-                                [ngModel]="source.preset_id || ''"
-                                (ngModelChange)="setSourcePreset(source, $event)"
+                                [ngModel]="source.type"
+                                (ngModelChange)="setSourceType(source, $event)"
                               >
-                                <option value="">Select a report…</option>
-                                @for (preset of interactivePresets(); track preset.id) {
-                                  <option [value]="preset.id">
-                                    {{ preset.title }}
-                                    @if (preset.column_count) {
-                                      ({{ preset.column_count }} cols)
-                                    }
-                                  </option>
+                                @for (opt of contentSources(); track opt.key) {
+                                  <option [value]="opt.key">{{ opt.name }}</option>
                                 }
                               </select>
                             </label>
-                            @if (!interactivePresets().length) {
-                              <p class="slide-card__note">No Interactive reports saved yet.</p>
+                            @if (source.type === 'interactive_preset') {
+                              <label>
+                                Saved Interactive report
+                                <select
+                                  [ngModel]="source.preset_id || ''"
+                                  (ngModelChange)="setSourcePreset(source, $event)"
+                                >
+                                  <option value="">Select a report…</option>
+                                  @for (preset of interactivePresets(); track preset.id) {
+                                    <option [value]="preset.id">
+                                      {{ preset.title }}
+                                      @if (preset.column_count) {
+                                        ({{ preset.column_count }} cols)
+                                      }
+                                    </option>
+                                  }
+                                </select>
+                              </label>
+                              @if (!interactivePresets().length) {
+                                <p class="slide-card__note">No Interactive reports saved yet.</p>
+                              }
                             }
+                            <label>
+                              Label on slide
+                              <input
+                                type="text"
+                                [(ngModel)]="source.label"
+                                maxlength="120"
+                                placeholder="Optional heading"
+                              />
+                            </label>
+                            @if (slide.layout === 'full_table' || slide.layout === 'two_column') {
+                              <details class="source-cols">
+                                <summary>Columns for this report</summary>
+                                <div class="picker-grid">
+                                  @for (col of glanceColumns(); track col.key) {
+                                    <label class="check-card">
+                                      <input
+                                        type="checkbox"
+                                        [checked]="isSourceColumnSelected(source, col.key)"
+                                        (change)="toggleSourceColumn(source, col.key)"
+                                      />
+                                      <span>{{ col.label }}</span>
+                                    </label>
+                                  }
+                                </div>
+                              </details>
+                            }
+                          </fieldset>
+                        }
+                      </div>
+                    }
+
+                    @if (slide.layout === 'kpi_stack' || slide.layout === 'kpi_photo') {
+                      @if (slide.layout === 'kpi_photo') {
+                        <p class="slide-card__note">
+                          Choose one photo per project. It sits under the right-hand KPI fields. A
+                          project with no selection uses its latest progress photo.
+                        </p>
+                      }
+                      <div class="kpi-pickers">
+                        <div>
+                          <h4>Left fields</h4>
+                          @if (slide.layout === 'kpi_photo') {
+                            <p class="slide-card__note">
+                              Check indicators to include them. Selected indicators are numbered in PPT
+                              order; drag them or use the arrow buttons to rearrange them.
+                            </p>
                           }
-                          <label>
-                            Label on slide
-                            <input
-                              type="text"
-                              [(ngModel)]="source.label"
-                              maxlength="120"
-                              placeholder="Optional heading"
-                            />
-                          </label>
-                          @if (slide.layout === 'full_table' || slide.layout === 'two_column') {
-                            <details class="source-cols">
-                              <summary>Columns for this report</summary>
-                              <div class="picker-grid">
-                                @for (col of glanceColumns(); track col.key) {
-                                  <label class="check-card">
-                                    <input
-                                      type="checkbox"
-                                      [checked]="isSourceColumnSelected(source, col.key)"
-                                      (change)="toggleSourceColumn(source, col.key)"
-                                    />
-                                    <span>{{ col.label }}</span>
-                                  </label>
+                          <div class="picker-grid">
+                            @for (field of orderedKpiFields(slide, 'kpi_left'); track field.key) {
+                              <div
+                                class="check-card kpi-indicator"
+                                [class.kpi-indicator--selected]="isKpiSelected(slide, 'kpi_left', field.key)"
+                                [attr.draggable]="isKpiSelected(slide, 'kpi_left', field.key)"
+                                (dragstart)="onKpiDragStart(slide, 'kpi_left', field.key, $event)"
+                                (dragover)="onKpiDragOver(slide, 'kpi_left', field.key, $event)"
+                                (drop)="onKpiDrop(slide, 'kpi_left', field.key, $event)"
+                                (dragend)="onKpiDragEnd()"
+                              >
+                                <label>
+                                <input
+                                  type="checkbox"
+                                  [checked]="isKpiSelected(slide, 'kpi_left', field.key)"
+                                  (change)="toggleKpi(slide, 'kpi_left', field.key)"
+                                />
+                                <span>{{ field.label }}</span>
+                                </label>
+                                @if (kpiPosition(slide, 'kpi_left', field.key); as position) {
+                                  <span class="kpi-indicator__order" [attr.aria-label]="'PPT position ' + position">
+                                    {{ position }}
+                                  </span>
+                                  <span class="kpi-indicator__actions">
+                                    <button
+                                      type="button"
+                                      [disabled]="position === 1"
+                                      [attr.aria-label]="'Move ' + field.label + ' up'"
+                                      (click)="moveKpi(slide, 'kpi_left', field.key, -1)"
+                                    >
+                                      ↑
+                                    </button>
+                                    <button
+                                      type="button"
+                                      [disabled]="position === (slide.kpi_left || []).length"
+                                      [attr.aria-label]="'Move ' + field.label + ' down'"
+                                      (click)="moveKpi(slide, 'kpi_left', field.key, 1)"
+                                    >
+                                      ↓
+                                    </button>
+                                  </span>
                                 }
                               </div>
-                            </details>
+                            }
+                          </div>
+                        </div>
+                        <div>
+                          <h4>Right fields</h4>
+                          <div class="picker-grid">
+                            @for (field of orderedKpiFields(slide, 'kpi_right'); track field.key) {
+                              <div
+                                class="check-card kpi-indicator"
+                                [class.kpi-indicator--selected]="isKpiSelected(slide, 'kpi_right', field.key)"
+                                [attr.draggable]="isKpiSelected(slide, 'kpi_right', field.key)"
+                                (dragstart)="onKpiDragStart(slide, 'kpi_right', field.key, $event)"
+                                (dragover)="onKpiDragOver(slide, 'kpi_right', field.key, $event)"
+                                (drop)="onKpiDrop(slide, 'kpi_right', field.key, $event)"
+                                (dragend)="onKpiDragEnd()"
+                              >
+                                <label>
+                                <input
+                                  type="checkbox"
+                                  [checked]="isKpiSelected(slide, 'kpi_right', field.key)"
+                                  (change)="toggleKpi(slide, 'kpi_right', field.key)"
+                                />
+                                <span>{{ field.label }}</span>
+                                </label>
+                                @if (kpiPosition(slide, 'kpi_right', field.key); as position) {
+                                  <span class="kpi-indicator__order" [attr.aria-label]="'PPT position ' + position">
+                                    {{ position }}
+                                  </span>
+                                  <span class="kpi-indicator__actions">
+                                    <button
+                                      type="button"
+                                      [disabled]="position === 1"
+                                      [attr.aria-label]="'Move ' + field.label + ' up'"
+                                      (click)="moveKpi(slide, 'kpi_right', field.key, -1)"
+                                    >
+                                      ↑
+                                    </button>
+                                    <button
+                                      type="button"
+                                      [disabled]="position === (slide.kpi_right || []).length"
+                                      [attr.aria-label]="'Move ' + field.label + ' down'"
+                                      (click)="moveKpi(slide, 'kpi_right', field.key, 1)"
+                                    >
+                                      ↓
+                                    </button>
+                                  </span>
+                                }
+                              </div>
+                            }
+                          </div>
+                        </div>
+                      </div>
+                      @if (slide.layout === 'kpi_photo') {
+                        <div class="photo-composer">
+                          <div class="photo-filters">
+                            <label>
+                              Search project
+                              <input
+                                type="search"
+                                [(ngModel)]="photoSearch"
+                                (ngModelChange)="onPhotoFiltersChanged(slide)"
+                                placeholder="Project name…"
+                              />
+                            </label>
+                            <label>
+                              From date
+                              <input
+                                type="date"
+                                [(ngModel)]="photoDateFrom"
+                                (ngModelChange)="onPhotoFiltersChanged(slide)"
+                              />
+                            </label>
+                            <label>
+                              To date
+                              <input
+                                type="date"
+                                [(ngModel)]="photoDateTo"
+                                (ngModelChange)="onPhotoFiltersChanged(slide)"
+                              />
+                            </label>
+                            <button type="button" class="ghost" (click)="loadPhotoCatalog(slide)">
+                              Refresh photos
+                            </button>
+                          </div>
+                          <div class="photo-composer__tools">
+                            <p class="slide-card__note">
+                              {{ photoCatalogCount() }} photo{{
+                                photoCatalogCount() === 1 ? '' : 's'
+                              }}
+                              · {{ (slide.photo_ids || []).length }} selected
+                            </p>
+                            <button type="button" class="ghost" (click)="clearSelectedPhotos(slide)">
+                              Clear selection
+                            </button>
+                          </div>
+                          @if (photosLoading()) {
+                            <div class="wizard__wait">
+                              <app-spinner />
+                              Loading progress photos…
+                            </div>
+                          } @else if (!photoCatalog().length) {
+                            <p class="slide-card__note">
+                              No progress photos for the current project filters / image filters.
+                            </p>
+                          } @else {
+                            <div class="photo-picker">
+                              @for (photo of photoCatalog(); track photo.id) {
+                                <label
+                                  class="photo-pick"
+                                  [class.is-selected]="isPhotoSelected(slide, photo.id)"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    [checked]="isPhotoSelected(slide, photo.id)"
+                                    (change)="togglePhoto(slide, photo.id)"
+                                  />
+                                  <img
+                                    [src]="photo.url | protectedSrc | async"
+                                    [alt]="photo.caption || photo.project_name"
+                                  />
+                                  <span>
+                                    <strong>{{ photo.project_name }}</strong>
+                                    <em>
+                                      {{ photo.district || '—' }}
+                                      @if (photo.report_date) {
+                                        · {{ photo.report_date }}
+                                      }
+                                    </em>
+                                  </span>
+                                </label>
+                              }
+                            </div>
                           }
-                        </fieldset>
+                        </div>
                       }
-                    </div>
-                  }
-
-                  @if (slide.layout === 'kpi_stack' || slide.layout === 'kpi_photo') {
-                    @if (slide.layout === 'kpi_photo') {
-                      <p class="slide-card__note">
-                        Choose one photo per project. It sits under the right-hand KPI fields. A
-                        project with no selection uses its latest progress photo.
-                      </p>
                     }
-                    <div class="kpi-pickers">
-                      <div>
-                        <h4>Left fields</h4>
-                        @if (slide.layout === 'kpi_photo') {
-                          <p class="slide-card__note">
-                            Check indicators to include them. Selected indicators are numbered in PPT
-                            order; drag them or use the arrow buttons to rearrange them.
-                          </p>
-                        }
-                        <div class="picker-grid">
-                          @for (field of orderedKpiFields(slide, 'kpi_left'); track field.key) {
-                            <div
-                              class="check-card kpi-indicator"
-                              [class.kpi-indicator--selected]="isKpiSelected(slide, 'kpi_left', field.key)"
-                              [attr.draggable]="isKpiSelected(slide, 'kpi_left', field.key)"
-                              (dragstart)="onKpiDragStart(slide, 'kpi_left', field.key, $event)"
-                              (dragover)="onKpiDragOver(slide, 'kpi_left', field.key, $event)"
-                              (drop)="onKpiDrop(slide, 'kpi_left', field.key, $event)"
-                              (dragend)="onKpiDragEnd()"
-                            >
-                              <label>
-                              <input
-                                type="checkbox"
-                                [checked]="isKpiSelected(slide, 'kpi_left', field.key)"
-                                (change)="toggleKpi(slide, 'kpi_left', field.key)"
-                              />
-                              <span>{{ field.label }}</span>
-                              </label>
-                              @if (kpiPosition(slide, 'kpi_left', field.key); as position) {
-                                <span class="kpi-indicator__order" [attr.aria-label]="'PPT position ' + position">
-                                  {{ position }}
-                                </span>
-                                <span class="kpi-indicator__actions">
-                                  <button
-                                    type="button"
-                                    [disabled]="position === 1"
-                                    [attr.aria-label]="'Move ' + field.label + ' up'"
-                                    (click)="moveKpi(slide, 'kpi_left', field.key, -1)"
-                                  >
-                                    ↑
-                                  </button>
-                                  <button
-                                    type="button"
-                                    [disabled]="position === (slide.kpi_left || []).length"
-                                    [attr.aria-label]="'Move ' + field.label + ' down'"
-                                    (click)="moveKpi(slide, 'kpi_left', field.key, 1)"
-                                  >
-                                    ↓
-                                  </button>
-                                </span>
-                              }
-                            </div>
-                          }
-                        </div>
-                      </div>
-                      <div>
-                        <h4>Right fields</h4>
-                        <div class="picker-grid">
-                          @for (field of orderedKpiFields(slide, 'kpi_right'); track field.key) {
-                            <div
-                              class="check-card kpi-indicator"
-                              [class.kpi-indicator--selected]="isKpiSelected(slide, 'kpi_right', field.key)"
-                              [attr.draggable]="isKpiSelected(slide, 'kpi_right', field.key)"
-                              (dragstart)="onKpiDragStart(slide, 'kpi_right', field.key, $event)"
-                              (dragover)="onKpiDragOver(slide, 'kpi_right', field.key, $event)"
-                              (drop)="onKpiDrop(slide, 'kpi_right', field.key, $event)"
-                              (dragend)="onKpiDragEnd()"
-                            >
-                              <label>
-                              <input
-                                type="checkbox"
-                                [checked]="isKpiSelected(slide, 'kpi_right', field.key)"
-                                (change)="toggleKpi(slide, 'kpi_right', field.key)"
-                              />
-                              <span>{{ field.label }}</span>
-                              </label>
-                              @if (kpiPosition(slide, 'kpi_right', field.key); as position) {
-                                <span class="kpi-indicator__order" [attr.aria-label]="'PPT position ' + position">
-                                  {{ position }}
-                                </span>
-                                <span class="kpi-indicator__actions">
-                                  <button
-                                    type="button"
-                                    [disabled]="position === 1"
-                                    [attr.aria-label]="'Move ' + field.label + ' up'"
-                                    (click)="moveKpi(slide, 'kpi_right', field.key, -1)"
-                                  >
-                                    ↑
-                                  </button>
-                                  <button
-                                    type="button"
-                                    [disabled]="position === (slide.kpi_right || []).length"
-                                    [attr.aria-label]="'Move ' + field.label + ' down'"
-                                    (click)="moveKpi(slide, 'kpi_right', field.key, 1)"
-                                  >
-                                    ↓
-                                  </button>
-                                </span>
-                              }
-                            </div>
-                          }
-                        </div>
-                      </div>
-                    </div>
-                    @if (slide.layout === 'kpi_photo') {
+
+                    @if (slide.layout === 'progress_images') {
                       <div class="photo-composer">
+                        <div class="settings-grid settings-grid--compact">
+                          <label>
+                            Photo source
+                            <select
+                              [ngModel]="slide.photo_mode || 'selected'"
+                              (ngModelChange)="setPhotoMode(slide, $event)"
+                            >
+                              <option value="selected">Pick photos manually</option>
+                              <option value="from_filters">Latest from filtered projects</option>
+                            </select>
+                          </label>
+                          <label>
+                            Photos per slide
+                            <input
+                              type="number"
+                              [(ngModel)]="slide.photos_per_slide"
+                              min="1"
+                              [max]="maxPhotosPerSlide()"
+                            />
+                          </label>
+                          @if ((slide.photo_mode || 'selected') === 'from_filters') {
+                            <label>
+                              Max photos
+                              <input
+                                type="number"
+                                [(ngModel)]="slide.max_photos"
+                                min="1"
+                                [max]="maxSelectedPhotos()"
+                              />
+                            </label>
+                          }
+                        </div>
+
                         <div class="photo-filters">
                           <label>
                             Search project
@@ -1173,17 +1300,35 @@
                             Refresh photos
                           </button>
                         </div>
+
                         <div class="photo-composer__tools">
                           <p class="slide-card__note">
-                            {{ photoCatalogCount() }} photo{{
-                              photoCatalogCount() === 1 ? '' : 's'
-                            }}
-                            · {{ (slide.photo_ids || []).length }} selected
+                            {{ photoCatalogCount() }} photo{{ photoCatalogCount() === 1 ? '' : 's' }}
+                            from filtered projects
+                            @if ((slide.photo_mode || 'selected') === 'selected') {
+                              · {{ (slide.photo_ids || []).length }} selected
+                            }
                           </p>
-                          <button type="button" class="ghost" (click)="clearSelectedPhotos(slide)">
-                            Clear selection
-                          </button>
+                          @if ((slide.photo_mode || 'selected') === 'selected') {
+                            <div class="composer-slide__actions">
+                              <button
+                                type="button"
+                                class="ghost"
+                                (click)="selectVisiblePhotos(slide)"
+                              >
+                                Select visible
+                              </button>
+                              <button
+                                type="button"
+                                class="ghost"
+                                (click)="clearSelectedPhotos(slide)"
+                              >
+                                Clear selection
+                              </button>
+                            </div>
+                          }
                         </div>
+
                         @if (photosLoading()) {
                           <div class="wizard__wait">
                             <app-spinner />
@@ -1199,12 +1344,17 @@
                               <label
                                 class="photo-pick"
                                 [class.is-selected]="isPhotoSelected(slide, photo.id)"
+                                [class.is-locked]="
+                                  (slide.photo_mode || 'selected') === 'from_filters'
+                                "
                               >
-                                <input
-                                  type="checkbox"
-                                  [checked]="isPhotoSelected(slide, photo.id)"
-                                  (change)="togglePhoto(slide, photo.id)"
-                                />
+                                @if ((slide.photo_mode || 'selected') === 'selected') {
+                                  <input
+                                    type="checkbox"
+                                    [checked]="isPhotoSelected(slide, photo.id)"
+                                    (change)="togglePhoto(slide, photo.id)"
+                                  />
+                                }
                                 <img
                                   [src]="photo.url | protectedSrc | async"
                                   [alt]="photo.caption || photo.project_name"
@@ -1224,153 +1374,13 @@
                         }
                       </div>
                     }
-                  }
-
-                  @if (slide.layout === 'progress_images') {
-                    <div class="photo-composer">
-                      <div class="settings-grid settings-grid--compact">
-                        <label>
-                          Photo source
-                          <select
-                            [ngModel]="slide.photo_mode || 'selected'"
-                            (ngModelChange)="setPhotoMode(slide, $event)"
-                          >
-                            <option value="selected">Pick photos manually</option>
-                            <option value="from_filters">Latest from filtered projects</option>
-                          </select>
-                        </label>
-                        <label>
-                          Photos per slide
-                          <input
-                            type="number"
-                            [(ngModel)]="slide.photos_per_slide"
-                            min="1"
-                            [max]="maxPhotosPerSlide()"
-                          />
-                        </label>
-                        @if ((slide.photo_mode || 'selected') === 'from_filters') {
-                          <label>
-                            Max photos
-                            <input
-                              type="number"
-                              [(ngModel)]="slide.max_photos"
-                              min="1"
-                              [max]="maxSelectedPhotos()"
-                            />
-                          </label>
-                        }
-                      </div>
-
-                      <div class="photo-filters">
-                        <label>
-                          Search project
-                          <input
-                            type="search"
-                            [(ngModel)]="photoSearch"
-                            (ngModelChange)="onPhotoFiltersChanged(slide)"
-                            placeholder="Project name…"
-                          />
-                        </label>
-                        <label>
-                          From date
-                          <input
-                            type="date"
-                            [(ngModel)]="photoDateFrom"
-                            (ngModelChange)="onPhotoFiltersChanged(slide)"
-                          />
-                        </label>
-                        <label>
-                          To date
-                          <input
-                            type="date"
-                            [(ngModel)]="photoDateTo"
-                            (ngModelChange)="onPhotoFiltersChanged(slide)"
-                          />
-                        </label>
-                        <button type="button" class="ghost" (click)="loadPhotoCatalog(slide)">
-                          Refresh photos
-                        </button>
-                      </div>
-
-                      <div class="photo-composer__tools">
-                        <p class="slide-card__note">
-                          {{ photoCatalogCount() }} photo{{ photoCatalogCount() === 1 ? '' : 's' }}
-                          from filtered projects
-                          @if ((slide.photo_mode || 'selected') === 'selected') {
-                            · {{ (slide.photo_ids || []).length }} selected
-                          }
-                        </p>
-                        @if ((slide.photo_mode || 'selected') === 'selected') {
-                          <div class="composer-slide__actions">
-                            <button
-                              type="button"
-                              class="ghost"
-                              (click)="selectVisiblePhotos(slide)"
-                            >
-                              Select visible
-                            </button>
-                            <button
-                              type="button"
-                              class="ghost"
-                              (click)="clearSelectedPhotos(slide)"
-                            >
-                              Clear selection
-                            </button>
-                          </div>
-                        }
-                      </div>
-
-                      @if (photosLoading()) {
-                        <div class="wizard__wait">
-                          <app-spinner />
-                          Loading progress photos…
-                        </div>
-                      } @else if (!photoCatalog().length) {
-                        <p class="slide-card__note">
-                          No progress photos for the current project filters / image filters.
-                        </p>
-                      } @else {
-                        <div class="photo-picker">
-                          @for (photo of photoCatalog(); track photo.id) {
-                            <label
-                              class="photo-pick"
-                              [class.is-selected]="isPhotoSelected(slide, photo.id)"
-                              [class.is-locked]="
-                                (slide.photo_mode || 'selected') === 'from_filters'
-                              "
-                            >
-                              @if ((slide.photo_mode || 'selected') === 'selected') {
-                                <input
-                                  type="checkbox"
-                                  [checked]="isPhotoSelected(slide, photo.id)"
-                                  (change)="togglePhoto(slide, photo.id)"
-                                />
-                              }
-                              <img
-                                [src]="photo.url | protectedSrc | async"
-                                [alt]="photo.caption || photo.project_name"
-                              />
-                              <span>
-                                <strong>{{ photo.project_name }}</strong>
-                                <em>
-                                  {{ photo.district || '—' }}
-                                  @if (photo.report_date) {
-                                    · {{ photo.report_date }}
-                                  }
-                                </em>
-                              </span>
-                            </label>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-            </article>
-          }
-        </div>
-      </section>
+                  </div>
+                }
+              </article>
+            }
+          </div>
+        </section>
+      }
 
       <footer class="wizard__foot">
         @if (settingsBlockedReason(); as reason) {
@@ -1600,6 +1610,35 @@
                     }
                   </div>
                 </div>
+              } @else if (slide.type === 'project_photos') {
+                <div class="project-photos-preview">
+                  @for (index of [0, 1]; track index) {
+                    @if (slide.photos?.[index]; as photo) {
+                      <img
+                        [src]="photo.url | protectedSrc | async"
+                        [alt]="photo.caption || photo.project_name || 'Progress photo'"
+                      />
+                    } @else {
+                      <div class="project-photos-preview__empty">No photo</div>
+                    }
+                  }
+                </div>
+                <table class="project-photos-table">
+                  <thead>
+                    <tr>
+                      @for (header of slide.headers || []; track $index) {
+                        <th>{{ header }}</th>
+                      }
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      @for (cell of slide.row || []; track $index) {
+                        <td>{{ cell }}</td>
+                      }
+                    </tr>
+                  </tbody>
+                </table>
               }
             </article>
           }

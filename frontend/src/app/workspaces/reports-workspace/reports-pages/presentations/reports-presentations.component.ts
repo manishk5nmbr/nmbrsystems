@@ -109,6 +109,9 @@ const DEFAULT_THEME: PresentationTheme = {
   as_on_font_size: 16,
 };
 
+/** Keep in sync with report_gen/pptx_inauguration.py::INAUGURATION_KEY. */
+const INAUGURATION_DESIGN = 'inauguration_photos';
+
 const DEFAULT_SETTINGS: PresentationSettings = {
   title: '',
   subtitle: '',
@@ -332,6 +335,14 @@ export class ReportsPresentationsComponent {
     const limit = this.maxFlagship();
     // The server caps Max projects, so a higher typed value must not hide the block until preview.
     const max = Math.min(this.settings.max_projects || limit, limit);
+    if (this.isInauguration()) {
+      if (typeof count !== 'number' || count <= max) {
+        return '';
+      }
+      const advice =
+        max < limit ? 'Raise Max projects or narrow the filters.' : 'Narrow the filters.';
+      return `The inauguration deck would need a slide for each of ${count} projects but Max projects is ${max}. ${advice}`;
+    }
     const hasKpiStack = (this.settings.slides || []).some(
       (slide) =>
         slide.enabled !== false &&
@@ -350,6 +361,10 @@ export class ReportsPresentationsComponent {
   protected readonly settingsBlockedReason = (): string => {
     if (!(this.settings.title || '').trim()) {
       return 'Enter a cover title.';
+    }
+    if (this.isInauguration()) {
+      // This design builds its own slides, so the slide list's checks do not apply.
+      return this.filterBlockedReason();
     }
     const enabled = (this.settings.slides || []).filter((slide) => slide.enabled !== false);
     if (!enabled.length) {
@@ -474,10 +489,18 @@ export class ReportsPresentationsComponent {
   ): PresentationSettings {
     const defaults = this.starterSettings(template);
     const incoming: Partial<PresentationSettings> = raw || {};
+    // A deck saved with a design that is no longer offered opens in the default design and its
+    // colours, as the server does.
+    const removed =
+      !!incoming.design_template &&
+      this.designTemplates().length > 0 &&
+      !this.designByKey(incoming.design_template);
     const designKey =
-      incoming.design_template || defaults.design_template || DEFAULT_SETTINGS.design_template;
+      (removed ? '' : incoming.design_template) ||
+      defaults.design_template ||
+      DEFAULT_SETTINGS.design_template;
     const design = this.designTemplates().find((item) => item.key === designKey);
-    const theme = this.mergeTheme(design?.theme, defaults.theme, incoming.theme);
+    const theme = this.mergeTheme(design?.theme, defaults.theme, removed ? undefined : incoming.theme);
     let slides = (incoming.slides || []).map((slide) => this.normalizeSlide(slide));
     if (!slides.length) {
       slides = (defaults.slides || []).map((slide) => this.normalizeSlide(slide));
@@ -861,9 +884,16 @@ export class ReportsPresentationsComponent {
     this.applyDesignDefaults(previous, design);
   }
 
-  /** The review design always has a logo on its cover: the BMSICL one when none is chosen. */
+  /** Both designs always have a logo on the cover: the BMSICL one when none is chosen. */
   protected hasBuiltInLogo(): boolean {
-    return this.settings.design_template === DEFAULT_SETTINGS.design_template;
+    return (
+      this.settings.design_template === DEFAULT_SETTINGS.design_template || this.isInauguration()
+    );
+  }
+
+  /** The inauguration design builds its own deck: cover, then a photo slide per project. */
+  protected isInauguration(): boolean {
+    return this.settings.design_template === INAUGURATION_DESIGN;
   }
 
   /** Lowest Max rows per page the chosen design allows. */

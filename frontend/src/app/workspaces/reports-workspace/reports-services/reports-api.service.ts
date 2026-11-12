@@ -731,7 +731,7 @@ export interface PresentationSetup {
 }
 
 export interface PresentationSlide {
-  type: 'cover' | 'table' | 'kpi' | 'two_column' | 'section' | 'photos';
+  type: 'cover' | 'table' | 'kpi' | 'two_column' | 'section' | 'photos' | 'project_photos';
   layout?: string;
   variant?: string;
   title?: string;
@@ -749,6 +749,9 @@ export interface PresentationSlide {
   note?: string;
   images?: PresentationPhoto[];
   photo?: PresentationPhoto | null;
+  /** Inauguration photos design: a project's two photos, and its one table row under them. */
+  photos?: PresentationPhoto[];
+  row?: string[];
   left?: [string, string][] | { label?: string; headers?: string[]; rows?: string[][] };
   right?: [string, string][] | { label?: string; headers?: string[]; rows?: string[][] };
   has_logo?: boolean;

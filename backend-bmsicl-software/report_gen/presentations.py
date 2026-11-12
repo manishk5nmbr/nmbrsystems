@@ -31,8 +31,11 @@ from .pptx_design import (HALF_PROFILE, MONEY_KEYS, PERCENT_KEYS,
                           fit_kpi, is_review, kpi_overflow_message,
                           render_deck, review_date, review_kpi, review_table,
                           stretch_rows, table_links)
-from .pptx_table_layout import (CALIBRI_PROFILE, CELL_MARGIN_X, CELL_MARGIN_Y,
-                                TABLE_LEFT, TABLE_TOP, TABLE_WIDTH, plan_table)
+from .pptx_inauguration import INAUGURATION_KEY, INAUGURATION_TEMPLATE
+from .pptx_inauguration import build_preview as inauguration_preview
+from .pptx_inauguration import is_inauguration
+from .pptx_inauguration import render_deck as render_inauguration
+from .pptx_table_layout import CALIBRI_PROFILE, plan_table
 
 MAX_FLAGSHIP_PROJECTS = 80
 # ``source`` of a photo from PhysicalProgressImage; other photos are PhysicalProgressPhoto rows.
@@ -79,57 +82,8 @@ TEMPLATES = [
 TEMPLATE_KEYS = {item["key"] for item in TEMPLATES}
 GLANCE_TITLE = "Project – At a glance"
 
-DESIGN_TEMPLATES = [
-    {
-        "key": "classic_navy",
-        "name": "Classic navy",
-        "description": "Government briefing look — navy headers on white.",
-        "theme": {
-            "title_color": "#1A365D",
-            "text_color": "#1A202C",
-            "accent_color": "#2B6CB0",
-            "table_header_color": "#1A365D",
-            "table_header_text_color": "#FFFFFF",
-            "title_font_size": 28,
-            "body_font_size": 11,
-            "cover_title_size": 32,
-            "as_on_font_size": 16,
-        },
-    },
-    {
-        "key": "clean_slate",
-        "name": "Clean slate",
-        "description": "Light charcoal text with soft blue accents.",
-        "theme": {
-            "title_color": "#2D3748",
-            "text_color": "#4A5568",
-            "accent_color": "#3182CE",
-            "table_header_color": "#4A5568",
-            "table_header_text_color": "#FFFFFF",
-            "title_font_size": 26,
-            "body_font_size": 10,
-            "cover_title_size": 30,
-            "as_on_font_size": 15,
-        },
-    },
-    {
-        "key": "forest_brief",
-        "name": "Forest brief",
-        "description": "Deep green headers for departmental reviews.",
-        "theme": {
-            "title_color": "#22543D",
-            "text_color": "#1A202C",
-            "accent_color": "#38A169",
-            "table_header_color": "#276749",
-            "table_header_text_color": "#FFFFFF",
-            "title_font_size": 28,
-            "body_font_size": 11,
-            "cover_title_size": 32,
-            "as_on_font_size": 16,
-        },
-    },
-    REVIEW_TEMPLATE,
-]
+# A saved deck whose design is no longer listed opens in the first one.
+DESIGN_TEMPLATES = [REVIEW_TEMPLATE, INAUGURATION_TEMPLATE]
 
 COVER_LAYOUTS = [
     {
@@ -1010,8 +964,11 @@ def normalize_settings(raw, template_key):
     if len(subtitle) > 240:
         raise ValueError("Subtitle must be 240 characters or fewer.")
     design_key = str(data.get("design_template") or defaults["design_template"]).strip()
+    saved_theme = data.get("theme")
     if design_key not in {item["key"] for item in DESIGN_TEMPLATES}:
+        # A removed design's deck opens in the default design, with that design's colours.
         design_key = defaults["design_template"]
+        saved_theme = None
     cover_layout = str(data.get("cover_layout") or "centered").strip()
     if cover_layout not in {item["key"] for item in COVER_LAYOUTS}:
         cover_layout = "centered"
@@ -1026,9 +983,11 @@ def normalize_settings(raw, template_key):
         for slide in slides:
             slide["rows_limit"] = row_limits["rows_limit"]
     enabled = [item for item in slides if item.get("enabled")]
-    if not enabled:
+    # The inauguration design builds its own slides and hides the slide list, so it needs none
+    # enabled there; the slides are kept as they are for when the user switches back.
+    if not enabled and design_key != INAUGURATION_KEY:
         raise ValueError("Enable at least one slide.")
-    theme = _theme_for(design_key, data.get("theme"))
+    theme = _theme_for(design_key, saved_theme)
     return {
         "title": title,
         "subtitle": subtitle,
@@ -1513,6 +1472,37 @@ def build_presentation_preview(
     message = ""
     unfit_projects = []
     matched_rows, _filters = _filtered_rows(as_on_date, live_filters, request)
+    if is_inauguration(options):
+        # This design builds its own deck from the filtered projects; the slide list is not used.
+        slides, too_many, message = inauguration_preview(
+            matched_rows,
+            options,
+            request,
+            title=deck_title,
+            max_projects=MAX_FLAGSHIP_PROJECTS,
+        )
+        count = len(matched_rows)
+        return {
+            "template": template_key,
+            "template_name": next(
+                (item["name"] for item in TEMPLATES if item["key"] == template_key), template_key
+            ),
+            "title": deck_title,
+            "as_on_date": as_on,
+            "row_count": count,
+            "slides": slides,
+            "too_many": too_many,
+            "message": message,
+            "setup_filters": live_filters,
+            "settings": {
+                **options,
+                "logo_data_url": "[set]" if options.get("logo_data_url") else "",
+            },
+            "how": (
+                f"{count} project{'s' if count != 1 else ''} match the live filters. "
+                f"Inauguration photos: a cover and one slide per project ({len(slides)} slides)."
+            ),
+        }
 
     for spec in options["slides"]:
         if not spec.get("enabled"):
@@ -1815,624 +1805,11 @@ def _pptx_safe_image(payload):
     return converted
 
 
-def _add_picture_centered(slide, stream, top_in, height_in, slide_width_in=13.333):
-    """Place a picture at a fixed height, then shift left so it stays horizontally centered."""
-    if stream is None:
-        return None
-    stream.seek(0)
-    picture = slide.shapes.add_picture(
-        stream, Inches(0), Inches(top_in), height=Inches(height_in)
-    )
-    picture.left = int((Inches(slide_width_in) - picture.width) / 2)
-    return picture
-
-
-def _add_picture_right(slide, stream, top_in, height_in, right_margin_in=0.45, slide_width_in=13.333):
-    if stream is None:
-        return None
-    stream.seek(0)
-    picture = slide.shapes.add_picture(
-        stream, Inches(0), Inches(top_in), height=Inches(height_in)
-    )
-    picture.left = int(Inches(slide_width_in) - picture.width - Inches(right_margin_in))
-    return picture
-
-
-def _fill_category_band(table, band, body_size):
-    """Row 0: one merged, coloured cell per category run (see ``_category_band``)."""
-    color = RGBColor(0x1F, 0x4E, 0x79)
-    col = 0
-    for item in band:
-        span = max(int(item.get("span") or 1), 1)
-        cell = table.cell(0, col)
-        if span > 1:
-            cell.merge(table.cell(0, col + span - 1))
-        cell.text = str(item.get("label") or "").upper()
-        cell.fill.solid()
-        cell.fill.fore_color.rgb = _hex_to_rgb(f"#{item.get('color') or 'FFFFFF'}", "#FFFFFF")
-        for paragraph in cell.text_frame.paragraphs:
-            paragraph.alignment = PP_ALIGN.CENTER
-            for run in paragraph.runs:
-                run.font.bold = True
-                run.font.size = Pt(max(body_size - 1, 8))
-                run.font.color.rgb = color
-        col += span
-
-
-def _pad_cell(cell, margins):
-    """Explicit padding, top-anchored, matching what the table layout measured.
-
-    Same tcPr attributes as ``cell.margin_*`` / ``vertical_anchor``, set in one pass because
-    big decks have thousands of cells. Table cells always wrap their text.
-    """
-    if not margins:
-        return
-    x, y = (str(int(Inches(value))) for value in margins)
-    tc_pr = cell._tc.get_or_add_tcPr()
-    for name, value in (("marL", x), ("marR", x), ("marT", y), ("marB", y), ("anchor", "t")):
-        tc_pr.set(name, value)
-
-
-def _fill_table(table, headers, rows, theme, body_size, band=None, margins=None):
-    header_bg = _hex_to_rgb(theme["table_header_color"], "#1A365D")
-    header_fg = _hex_to_rgb(theme["table_header_text_color"], "#FFFFFF")
-    text = _hex_to_rgb(theme["text_color"], "#1A202C")
-    offset = 0
-    if band:
-        _fill_category_band(table, band, body_size)
-        offset = 1
-    for col, header in enumerate(headers):
-        cell = table.cell(offset, col)
-        cell.text = header
-        for paragraph in cell.text_frame.paragraphs:
-            for run in paragraph.runs:
-                run.font.bold = True
-                run.font.size = Pt(max(body_size - 1, 8))
-                run.font.color.rgb = header_fg
-        _pad_cell(cell, margins)
-        cell.fill.solid()
-        cell.fill.fore_color.rgb = header_bg
-    for r_index, row in enumerate(rows, 1 + offset):
-        for c_index, value in enumerate(row):
-            cell = table.cell(r_index, c_index)
-            cell.text = str(value)
-            for paragraph in cell.text_frame.paragraphs:
-                for run in paragraph.runs:
-                    run.font.size = Pt(body_size)
-                    run.font.color.rgb = text
-            _pad_cell(cell, margins)
-
-
-def _add_title(slide, text, theme, top=0.28, width=12.4):
-    title = str(text or "")
-    max_size = int(theme.get("title_font_size") or 28)
-    height = 0.95 if len(title) > 42 else 0.6
-    _write_fitted_textbox(
-        slide,
-        0.45,
-        top,
-        width,
-        height,
-        title,
-        max_size=max_size,
-        min_size=12,
-        bold=True,
-        color=_hex_to_rgb(theme["title_color"], "#1A365D"),
-        align=PP_ALIGN.LEFT,
-    )
-
-
-def _style_kpi_cell(cell, text, *, size, color, bold=False, align=PP_ALIGN.LEFT, fill=None):
-    cell.text = str(text or "")
-    if fill is not None:
-        cell.fill.solid()
-        cell.fill.fore_color.rgb = fill
-    for paragraph in cell.text_frame.paragraphs:
-        paragraph.alignment = align
-        for run in paragraph.runs:
-            run.font.size = Pt(size)
-            run.font.bold = bold
-            run.font.color.rgb = color
-
-
-def _add_kpi_table(slide, pairs, left, top, width, height, theme):
-    body = pairs or [["", BLANK]]
-    table = slide.shapes.add_table(
-        len(body) + 1, 2, Inches(left), Inches(top), Inches(width), Inches(height)
-    ).table
-    table.columns[0].width = Inches(width * 0.46)
-    table.columns[1].width = Inches(width * 0.54)
-    header_fill = RGBColor(0xD6, 0xE6, 0xF5)
-    value_fill = RGBColor(0xEE, 0xF4, 0xFB)
-    header_color = _hex_to_rgb(theme["title_color"], "#1A365D")
-    text = _hex_to_rgb(theme["text_color"], "#1A202C")
-    size = int(theme.get("body_font_size") or 11) + 1
-    _style_kpi_cell(
-        table.cell(0, 0),
-        "Indicator",
-        size=size,
-        color=header_color,
-        bold=True,
-        align=PP_ALIGN.CENTER,
-        fill=header_fill,
-    )
-    _style_kpi_cell(
-        table.cell(0, 1),
-        "Status / Remarks",
-        size=size,
-        color=header_color,
-        bold=True,
-        align=PP_ALIGN.CENTER,
-        fill=header_fill,
-    )
-    for index, (label, value) in enumerate(body, start=1):
-        _style_kpi_cell(
-            table.cell(index, 0),
-            label,
-            size=size,
-            color=header_color,
-            bold=True,
-        )
-        _style_kpi_cell(
-            table.cell(index, 1),
-            value,
-            size=size,
-            color=text,
-            align=PP_ALIGN.RIGHT,
-            fill=value_fill,
-        )
-
-
-def _render_cover(slide, slide_data, theme, options):
-    layout = slide_data.get("layout") or options.get("cover_layout") or "centered"
-    logo = _logo_stream(slide_data.get("logo_data_url") or options.get("logo_data_url"))
-    logo_h = _clamp_float(
-        options.get("logo_height_in"),
-        DEFAULT_LOGO_HEIGHT_IN,
-        MIN_LOGO_HEIGHT_IN,
-        MAX_LOGO_HEIGHT_IN,
-    )
-    title_text = slide_data.get("title") or ""
-    subtitle_text = slide_data.get("subtitle") or ""
-    title_color = _hex_to_rgb(theme["title_color"], "#1A365D")
-    text_color = _hex_to_rgb(theme["text_color"], "#4A5568")
-    accent = _hex_to_rgb(theme["accent_color"], "#2B6CB0")
-    cover_size = int(theme.get("cover_title_size") or 32)
-    as_on_size = int(theme.get("as_on_font_size") or 16)
-
-    if layout == "banner":
-        bar = slide.shapes.add_shape(
-            1, Inches(0), Inches(0), Inches(13.333), Inches(1.85)
-        )
-        bar.fill.solid()
-        bar.fill.fore_color.rgb = accent
-        bar.line.fill.background()
-        _write_fitted_textbox(
-            slide,
-            0.7,
-            0.35,
-            11.9,
-            1.25,
-            title_text,
-            max_size=cover_size,
-            min_size=14,
-            bold=True,
-            color=RGBColor(0xFF, 0xFF, 0xFF),
-            align=PP_ALIGN.LEFT,
-        )
-        if subtitle_text:
-            _write_fitted_textbox(
-                slide,
-                0.7,
-                2.2,
-                11.9,
-                0.85,
-                subtitle_text,
-                max_size=as_on_size,
-                min_size=10,
-                color=text_color,
-                align=PP_ALIGN.LEFT,
-            )
-        if logo is not None:
-            placed_h = min(logo_h, 3.2)
-            _add_picture_right(
-                slide,
-                logo,
-                max(2.4, 7.5 - placed_h - 0.25),
-                placed_h,
-            )
-        return
-
-    if layout == "logo_left":
-        title_left = 0.7
-        title_width = 11.9
-        title_top = 2.35
-        if logo is not None:
-            placed_h = min(logo_h, 3.5)
-            if placed_h <= 2.4:
-                picture = slide.shapes.add_picture(
-                    logo,
-                    Inches(0.55),
-                    Inches(max(0.7, 3.75 - placed_h / 2)),
-                    height=Inches(placed_h),
-                )
-                # Push title clear of the actual rendered logo width.
-                logo_right_in = (picture.left + picture.width) / 914400.0
-                title_left = min(logo_right_in + 0.35, 6.5)
-                title_width = 12.6 - title_left
-                title_top = 2.2
-            else:
-                slide.shapes.add_picture(
-                    logo, Inches(0.7), Inches(0.45), height=Inches(placed_h)
-                )
-                title_top = 0.45 + placed_h + 0.25
-                title_left = 0.7
-                title_width = 11.9
-        title_height = min(2.2, max(0.9, 6.6 - title_top))
-        _write_fitted_textbox(
-            slide,
-            title_left,
-            title_top,
-            title_width,
-            title_height,
-            title_text,
-            max_size=cover_size,
-            min_size=14,
-            bold=True,
-            color=title_color,
-            align=PP_ALIGN.LEFT,
-        )
-        if subtitle_text:
-            sub_top = title_top + min(title_height, 1.35) + 0.1
-            if sub_top < 6.8:
-                _write_fitted_textbox(
-                    slide,
-                    title_left,
-                    sub_top,
-                    title_width,
-                    min(0.9, 7.2 - sub_top),
-                    subtitle_text,
-                    max_size=as_on_size,
-                    min_size=10,
-                    color=text_color,
-                    align=PP_ALIGN.LEFT,
-                )
-        return
-
-    title_top = 2.45
-    if logo is not None:
-        placed_h = min(logo_h, 3.5)
-        logo_top = 0.35
-        _add_picture_centered(slide, logo, logo_top, placed_h)
-        title_top = logo_top + placed_h + 0.3
-        if title_top > 4.6:
-            title_top = 4.6
-    title_height = min(2.0, max(0.9, 6.5 - title_top))
-    _write_fitted_textbox(
-        slide,
-        0.8,
-        title_top,
-        11.7,
-        title_height,
-        title_text,
-        max_size=cover_size,
-        min_size=14,
-        bold=True,
-        color=title_color,
-        align=PP_ALIGN.CENTER,
-    )
-    if subtitle_text:
-        sub_top = title_top + min(title_height, 1.4) + 0.1
-        if sub_top < 6.9:
-            _write_fitted_textbox(
-                slide,
-                0.8,
-                sub_top,
-                11.7,
-                min(0.95, 7.25 - sub_top),
-                subtitle_text,
-                max_size=as_on_size,
-                min_size=10,
-                color=text_color,
-                align=PP_ALIGN.CENTER,
-            )
-
-
-def _render_photo_slide(slide, slide_data, theme):
-    _add_title(
-        slide,
-        slide_data.get("title") or "Progress photos",
-        theme,
-        width=_title_width(slide_data),
-    )
-    images = slide_data.get("images") or []
-    if slide_data.get("note") and not images:
-        note = slide.shapes.add_textbox(
-            Inches(0.7), Inches(3.2), Inches(11.9), Inches(0.5)
-        )
-        p = note.text_frame.paragraphs[0]
-        p.alignment = PP_ALIGN.CENTER
-        _set_run(
-            p,
-            slide_data.get("note") or "",
-            size=14,
-            color=_hex_to_rgb(theme["text_color"], "#4A5568"),
-        )
-        return
-    cells = _photo_grid(len(images))
-    text_color = _hex_to_rgb(theme["text_color"], "#4A5568")
-    for index, image in enumerate(images[: len(cells)]):
-        left, top, width, height = cells[index]
-        caption_h = 0.45
-        pic_h = max(height - caption_h, 1.2)
-        stream = _photo_stream(image.get("id"))
-        if stream is not None:
-            try:
-                slide.shapes.add_picture(
-                    stream, Inches(left), Inches(top), width=Inches(width), height=Inches(pic_h)
-                )
-            except Exception:
-                pass
-        caption_parts = [
-            part
-            for part in (
-                image.get("project_name"),
-                image.get("district"),
-                image.get("report_date"),
-                image.get("caption"),
-            )
-            if part
-        ]
-        if caption_parts:
-            box = slide.shapes.add_textbox(
-                Inches(left), Inches(top + pic_h + 0.05), Inches(width), Inches(caption_h)
-            )
-            _set_run(
-                box.text_frame.paragraphs[0],
-                " · ".join(caption_parts)[:160],
-                size=9,
-                color=text_color,
-            )
-
-
-def _link_run_to_slide(run, source_slide, target_slide):
-    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
-    from pptx.oxml.ns import qn
-
-    rel_id = source_slide.part.relate_to(target_slide.part, RT.SLIDE)
-    r_pr = run._r.get_or_add_rPr()
-    hlink = r_pr.makeelement(
-        qn("a:hlinkClick"),
-        {qn("r:id"): rel_id, "action": "ppaction://hlinksldjump"},
-    )
-    r_pr.append(hlink)
-
-
-def _add_slide_link(slide, target_slide, label, theme):
-    box = slide.shapes.add_textbox(Inches(9.7), Inches(0.22), Inches(3.2), Inches(0.4))
-    paragraph = box.text_frame.paragraphs[0]
-    paragraph.alignment = PP_ALIGN.RIGHT
-    run = _set_run(
-        paragraph,
-        label,
-        size=14,
-        color=_hex_to_rgb(theme.get("accent_color"), "#2B6CB0"),
-    )
-    run.font.underline = True
-    _link_run_to_slide(run, slide, target_slide)
-
-
-def _title_width(slide_data):
-    return 9.0 if slide_data.get("link_label") else 12.4
-
-
-def _render_table_slide(slide, slide_data, theme, body_size):
-    """Draw a measured table slide (see ``_full_table_slides``). Widths, heights and font size
-    are applied as stored, never recalculated, so the file matches the preview."""
-    headers = slide_data.get("headers") or []
-    rows = slide_data.get("rows") or []
-    size = int(slide_data.get("font_size") or body_size)
-    muted = _hex_to_rgb(IDENTIFIER_COLOR, IDENTIFIER_COLOR)
-    top = TABLE_TOP
-    caption = slide_data.get("caption") or ""
-    if caption:
-        height = float(slide_data.get("caption_height") or 0.3)
-        box = slide.shapes.add_textbox(
-            Inches(TABLE_LEFT), Inches(top), Inches(TABLE_WIDTH), Inches(height)
-        )
-        frame = box.text_frame
-        frame.word_wrap = True
-        frame.margin_left = frame.margin_right = Inches(CELL_MARGIN_X)
-        frame.margin_top = frame.margin_bottom = Inches(CELL_MARGIN_Y)
-        _set_run(frame.paragraphs[0], caption, size=size, color=muted).font.italic = True
-        top += height
-    bottom = top
-    if headers:
-        band = slide_data.get("categories") or []
-        body = rows or [[BLANK] * len(headers)]
-        widths = slide_data.get("col_widths") or [TABLE_WIDTH / len(headers)] * len(headers)
-        heights = [float(slide_data.get("header_height") or 0.4)]
-        heights += [float(height) for height in slide_data.get("row_heights") or []]
-        heights += [0.35] * (len(body) + 1 - len(heights))
-        if band:
-            heights.insert(0, float(slide_data.get("band_height") or 0.3))
-        table = slide.shapes.add_table(
-            len(heights),
-            len(headers),
-            Inches(TABLE_LEFT),
-            Inches(top),
-            Inches(sum(widths)),
-            Inches(sum(heights)),
-        ).table
-        for col, width in enumerate(widths):
-            table.columns[col].width = Inches(width)
-        for index, height in enumerate(heights):
-            table.rows[index].height = Inches(height)
-        _fill_table(
-            table,
-            headers,
-            body,
-            theme,
-            size,
-            band=band,
-            margins=(CELL_MARGIN_X, CELL_MARGIN_Y),
-        )
-        offset = 2 if band else 1
-        for r_index, c_index in slide_data.get("identifier_cells") or []:
-            for paragraph in table.cell(r_index + offset, c_index).text_frame.paragraphs:
-                for run in paragraph.runs:
-                    run.font.italic = True
-                    run.font.color.rgb = muted
-        bottom = top + sum(heights)
-    if slide_data.get("note") and not rows:
-        note = slide.shapes.add_textbox(
-            Inches(0.55), Inches(bottom + 0.15), Inches(12), Inches(0.4)
-        )
-        _set_run(
-            note.text_frame.paragraphs[0],
-            slide_data.get("note") or "",
-            size=body_size,
-            color=_hex_to_rgb(theme["text_color"], "#4A5568"),
-        )
-
-
 def presentation_pptx_bytes(preview, settings=None):
     options = settings if isinstance(settings, dict) else preview.get("settings") or {}
-    if is_review(preview.get("settings")):
-        return render_deck(preview, options)
-    theme = options.get("theme") or DESIGN_TEMPLATES[0]["theme"]
-    prs = Presentation()
-    prs.slide_width = Inches(13.333)
-    prs.slide_height = Inches(7.5)
-    blank = prs.slide_layouts[6]
-    body_size = int(theme.get("body_font_size") or 11)
-
-    built = []
-    for slide_data in preview.get("slides") or []:
-        slide = prs.slides.add_slide(blank)
-        built.append((slide, slide_data))
-        kind = slide_data.get("type")
-        title_width = _title_width(slide_data)
-        if kind in {"cover"}:
-            _render_cover(slide, slide_data, theme, options)
-            continue
-        if kind == "section":
-            _write_fitted_textbox(
-                slide,
-                0.8,
-                2.6,
-                11.7,
-                2.2,
-                slide_data.get("title") or "",
-                max_size=theme.get("cover_title_size") or 32,
-                min_size=16,
-                bold=True,
-                color=_hex_to_rgb(theme["title_color"], "#1A365D"),
-                align=PP_ALIGN.CENTER,
-            )
-            continue
-        if kind == "table":
-            _add_title(
-                slide, slide_data.get("title") or "Table", theme, width=title_width
-            )
-            _render_table_slide(slide, slide_data, theme, body_size)
-            continue
-        if kind == "two_column":
-            _add_title(
-                slide, slide_data.get("title") or "Reports", theme, width=title_width
-            )
-            for side, left in (("left", 0.35), ("right", 6.85)):
-                block = slide_data.get(side) or {}
-                label = slide.shapes.add_textbox(
-                    Inches(left), Inches(1.05), Inches(6.0), Inches(0.35)
-                )
-                _set_run(
-                    label.text_frame.paragraphs[0],
-                    block.get("label") or side.title(),
-                    size=body_size + 1,
-                    bold=True,
-                    color=_hex_to_rgb(theme["accent_color"], "#2B6CB0"),
-                )
-                headers = block.get("headers") or []
-                rows = block.get("rows") or []
-                if headers:
-                    table = slide.shapes.add_table(
-                        max(len(rows), 1) + 1,
-                        len(headers),
-                        Inches(left),
-                        Inches(1.4),
-                        Inches(6.1),
-                        Inches(5.5),
-                    ).table
-                    _fill_table(
-                        table,
-                        headers,
-                        rows or [[BLANK] * len(headers)],
-                        theme,
-                        max(body_size - 1, 8),
-                    )
-            continue
-        if kind == "kpi":
-            _add_title(
-                slide, slide_data.get("title") or "Project", theme, width=title_width
-            )
-            if slide_data.get("variant") == "photo":
-                _add_kpi_table(
-                    slide, slide_data.get("left") or [], 0.4, 1.15, 6.15, 5.9, theme
-                )
-                right_pairs = slide_data.get("right") or []
-                right_height = min(
-                    3.35, max(0.95, 0.36 * (max(len(right_pairs), 1) + 1))
-                )
-                _add_kpi_table(
-                    slide,
-                    right_pairs,
-                    6.75,
-                    1.15,
-                    6.15,
-                    right_height,
-                    theme,
-                )
-                photo = slide_data.get("photo") or {}
-                stream = _photo_stream(photo.get("id"), photo.get("source")) if photo else None
-                picture_top = 1.15 + right_height + 0.12
-                picture_height = max(7.15 - picture_top, 1.1)
-                if stream is not None:
-                    try:
-                        slide.shapes.add_picture(
-                            stream,
-                            Inches(6.75),
-                            Inches(picture_top),
-                            width=Inches(6.15),
-                            height=Inches(picture_height),
-                        )
-                    except Exception:
-                        pass
-            else:
-                _add_kpi_table(
-                    slide, slide_data.get("left") or [], 0.45, 1.15, 6.0, 5.6, theme
-                )
-                _add_kpi_table(
-                    slide, slide_data.get("right") or [], 6.7, 1.15, 6.0, 5.6, theme
-                )
-            continue
-        if kind == "photos":
-            _render_photo_slide(slide, slide_data, theme)
-
-    first_slide = {}
-    for slide, slide_data in built:
-        source_id = slide_data.get("source_id")
-        if source_id and source_id not in first_slide:
-            first_slide[source_id] = slide
-    for slide, slide_data in built:
-        label = slide_data.get("link_label") or ""
-        target = first_slide.get(slide_data.get("link_target_id") or "")
-        if label and target is not None and target is not slide:
-            _add_slide_link(slide, target, label, theme)
-
-    payload = BytesIO()
-    prs.save(payload)
-    return payload.getvalue()
+    if is_inauguration(preview.get("settings")):
+        return render_inauguration(preview, options)
+    return render_deck(preview, options)
 
 
 # Work scopes shown on every block slide, in template order (missing ones show 0%).
