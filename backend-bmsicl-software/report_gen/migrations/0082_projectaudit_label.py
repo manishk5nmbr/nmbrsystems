@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("report_gen", "0080_preset_sheet_columns"),
+        ("report_gen", "0081_blank_imported_zero_amounts"),
     ]
 
     operations = [
