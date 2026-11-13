@@ -2157,21 +2157,61 @@ export function compareMixedText(left: string, right: string): number {
   return left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
 }
 
-/** Default grid order: ongoing → land issues → tender → completed → others. */
+/** Default grid order. Keep in sync with report_gen/abstract.py::STATUS_DISPLAY_RANK. */
 const STATUS_DISPLAY_RANK: Record<string, number> = {
   IN_PROGRESS: 0,
   'In-Progress': 0,
-  LAND_ISSUE: 1,
-  'Land Issue': 1,
-  IN_TENDER: 2,
-  'In-Tender': 2,
-  COMPLETED: 3,
-  Completed: 3,
+  NOT_STARTED: 1,
+  'Work Not Started': 1,
+  LAND_ISSUE: 2,
+  'Land Issue': 2,
+  DROPPED: 3,
+  Dropped: 3,
+  OTHERS: 4,
+  Others: 4,
+  LOA_ISSUED: 5,
+  'LoA/Agreement': 5,
+  COMPLETED: 6,
+  Completed: 6,
+  IN_TENDER: 7,
+  'In-Tender': 7,
 };
+
+export const STATUS_PRIORITY_LABEL =
+  'Status priority (In Progress by A.A. Amount → … → Completed → In-tender)';
 
 export const STATUS_PRIORITY_SORT_KEY = 'status_priority';
 
 export function statusDisplayRank(status: string | null | undefined): number {
   const key = String(status || '').trim();
   return STATUS_DISPLAY_RANK[key] ?? 4;
+}
+
+/** Same order as report_gen/abstract.py::status_priority_row_key. */
+export function compareStatusPriority(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+): number {
+  const text = (row: Record<string, unknown>, key: string) => String(row[key] ?? '').trim();
+  const rank = statusDisplayRank(text(a, 'status')) - statusDisplayRank(text(b, 'status'));
+  if (rank) {
+    return rank;
+  }
+  const amount = (row: Record<string, unknown>) =>
+    statusDisplayRank(text(row, 'status')) === 0 ? parseMixedNumber(text(row, 'aa_amount')) : null;
+  const x = amount(a);
+  const y = amount(b);
+  if (x !== y) {
+    if (x === null) {
+      return 1; // blank amount last
+    }
+    if (y === null) {
+      return -1;
+    }
+    return y - x; // highest first
+  }
+  return (
+    compareMixedText(text(a, 'district'), text(b, 'district')) ||
+    compareMixedText(text(a, 'project_name'), text(b, 'project_name'))
+  );
 }

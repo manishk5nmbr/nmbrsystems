@@ -32,7 +32,8 @@ import {
   excelFilename,
   localIsoDate,
   compareMixedText,
-  statusDisplayRank,
+  compareStatusPriority,
+  STATUS_PRIORITY_LABEL,
   STATUS_PRIORITY_SORT_KEY,
 } from '../../reports-services/reports-api.service';
 import { DistrictScopeService } from '../../reports-services/district-scope.service';
@@ -177,7 +178,7 @@ export class ReportsInteractiveComponent {
   protected readonly orderByOptions = signal<ReportColumn[]>([
     {
       key: STATUS_PRIORITY_SORT_KEY,
-      label: 'Status priority (ongoing → issues → tender → completed → others)',
+      label: STATUS_PRIORITY_LABEL,
     },
   ]);
   protected readonly columnFilters = signal<Record<string, string>>({});
@@ -293,19 +294,7 @@ export class ReportsInteractiveComponent {
       return true;
     });
     if (!sortKey || sortKey === STATUS_PRIORITY_SORT_KEY || sortKey === 'sl_no') {
-      list = [...list].sort((a, b) => {
-        const rank =
-          statusDisplayRank(String(a['status'] || '')) -
-          statusDisplayRank(String(b['status'] || ''));
-        if (rank) {
-          return rank;
-        }
-        const byDistrict = compareMixedText(this.cell(a, 'district'), this.cell(b, 'district'));
-        if (byDistrict) {
-          return byDistrict;
-        }
-        return compareMixedText(this.cell(a, 'project_name'), this.cell(b, 'project_name'));
-      });
+      list = [...list].sort(compareStatusPriority);
     } else {
       list = [...list].sort((a, b) => {
         const cmp = compareMixedText(this.cell(a, sortKey), this.cell(b, sortKey));
@@ -464,7 +453,7 @@ export class ReportsInteractiveComponent {
       : [
           {
             key: STATUS_PRIORITY_SORT_KEY,
-            label: 'Status priority (ongoing → issues → tender → completed → others)',
+            label: STATUS_PRIORITY_LABEL,
           },
           ...meta.columns,
         ];

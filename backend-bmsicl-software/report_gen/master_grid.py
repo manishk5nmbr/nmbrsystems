@@ -721,7 +721,7 @@ def master_report_qs(
     stage_columns=False,
 ):
     """``stage_columns`` adds the project-form stage columns (register / interactive only)."""
-    from .abstract import status_rank_annotation
+    from .abstract import order_by_status_priority
 
     qs = master_base_qs()
     if request is not None:
@@ -730,12 +730,10 @@ def master_report_qs(
         qs = qs.filter(count_in_rollups=True)
     if extra_filter is not None:
         qs = qs.filter(extra_filter)
-    return (
+    return order_by_status_priority(
         _annotate_latest_subset(
             qs, as_on_date=as_on_date, stage_columns=stage_columns
         )
-        .annotate(_status_display_rank=status_rank_annotation("status"))
-        .order_by("_status_display_rank", "district__name_en", "pk")
     )
 
 
@@ -747,15 +745,16 @@ def serialize_master_row(project_id, request=None):
 
 
 def _sort_master(qs, request):
-    from .abstract import STATUS_PRIORITY_SORT_KEY, status_rank_annotation
+    from .abstract import STATUS_PRIORITY_SORT_KEY, order_by_status_priority
 
     field = SORT_FIELDS.get(request.GET.get("sort") or "")
     direction = (request.GET.get("dir") or "asc").lower()
     sort_key = (request.GET.get("sort") or "").strip()
     if not field or sort_key == STATUS_PRIORITY_SORT_KEY:
-        return qs.annotate(_status_display_rank=status_rank_annotation("status")).order_by(
-            "_status_display_rank", "district__name_en", "pk"
-        )
+        # Callers may annotate only the columns they show; the order needs A.A.
+        if "aa_amount" not in qs.query.annotations:
+            qs = _annotate_latest_subset(qs, only={"aa_amount"})
+        return order_by_status_priority(qs)
     prefix = "-" if direction == "desc" else ""
     return qs.order_by(f"{prefix}{field}", "pk")
 

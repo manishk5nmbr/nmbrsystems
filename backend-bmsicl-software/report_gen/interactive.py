@@ -217,7 +217,7 @@ def interactive_meta():
         "order_by": [
             {
                 "key": STATUS_PRIORITY_SORT_KEY,
-                "label": "Status priority (ongoing → issues → tender → completed → others)",
+                "label": "Status priority (In Progress by A.A. Amount → … → Completed → In-tender)",
             },
             *[{"key": col["key"], "label": col["label"]} for col in columns],
         ],
@@ -660,7 +660,7 @@ def should_split_by_district(sheet_by, filters):
 
 
 def _group_rows(rows, sheet_by, qualify_child=False):
-    from .abstract import status_display_rank
+    from .abstract import status_priority_row_key
 
     grouped = []
     by_code = {}
@@ -688,14 +688,7 @@ def _group_rows(rows, sheet_by, qualify_child=False):
         else:
             bucket["progress"] += 1
     for bucket in grouped:
-        bucket["rows"].sort(
-            key=lambda row: (
-                status_display_rank(row.get("status") or ""),
-                str(row.get("district") or "").lower(),
-                str(row.get("project_name") or "").lower(),
-                row.get("id") or 0,
-            )
-        )
+        bucket["rows"].sort(key=status_priority_row_key)
     return grouped
 
 
@@ -888,7 +881,17 @@ def build_interactive_preview(
     # Keep the requested column sequence (preset / column-order editor). Do not re-rank.
     preview_columns = [{"key": "sl_no", "label": "Sl. No."}, *selected]
 
-    keep = {"id", "sheet_code", "sheet_name", "sl_no", "status", "district"}
+    # aa_amount / project_name: the status-priority order needs them even when unticked.
+    keep = {
+        "id",
+        "sheet_code",
+        "sheet_name",
+        "sl_no",
+        "status",
+        "district",
+        "aa_amount",
+        "project_name",
+    }
     keep.update(col["key"] for col in preview_columns)
     # The per-district ZIP regroups these rows, so the value stays even when the column is unticked.
     if sheet_by:

@@ -2556,7 +2556,7 @@ def _preview_sort_key(row, key):
 
 
 def _filter_preview_rows(rows, sheet, filters, sort_key, direction):
-    from .abstract import STATUS_PRIORITY_SORT_KEY, status_display_rank
+    from .abstract import STATUS_PRIORITY_SORT_KEY, status_priority_row_key
 
     if sheet:
         rows = [row for row in rows if row.get("sheet_code") == sheet]
@@ -2573,15 +2573,7 @@ def _filter_preview_rows(rows, sheet, filters, sort_key, direction):
         rows = filtered
     sort_key = (sort_key or "").strip()
     if not sort_key or sort_key == STATUS_PRIORITY_SORT_KEY or sort_key == "sl_no":
-        rows = sorted(
-            rows,
-            key=lambda row: (
-                status_display_rank(row.get("status") or ""),
-                str(row.get("district") or "").lower(),
-                str(row.get("project_name") or "").lower(),
-                row.get("id") or 0,
-            ),
-        )
+        rows = sorted(rows, key=status_priority_row_key)
     else:
         rows = sorted(
             rows,

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
 from django.http import HttpResponse
@@ -89,14 +89,19 @@ BUCKET_CODES = (
 
 BUCKET_KEYS = tuple(key for key, _codes in BUCKET_CODES) + ("other",)
 
-# Grid / report row order: ongoing → land issues → tender → completed → others.
+# Grid / report row order (client sequence). In Progress is further sorted by
+# A.A. Amount, highest first; see status_priority_row_key.
 STATUS_DISPLAY_RANK = {
     "IN_PROGRESS": 0,
-    "LAND_ISSUE": 1,
-    "IN_TENDER": 2,
-    "COMPLETED": 3,
+    "NOT_STARTED": 1,
+    "LAND_ISSUE": 2,
+    "DROPPED": 3,
+    "OTHERS": 4,
+    "LOA_ISSUED": 5,
+    "COMPLETED": 6,
+    "IN_TENDER": 7,
 }
-STATUS_DISPLAY_OTHER_RANK = 4
+STATUS_DISPLAY_OTHER_RANK = 4  # blank / unknown status sits with "Others"
 STATUS_PRIORITY_SORT_KEY = "status_priority"
 
 STATUS_LABELS = dict(ProjectStatus.choices)
@@ -263,6 +268,32 @@ def status_display_rank(status: str) -> int:
     return STATUS_DISPLAY_RANK.get((status or "").strip(), STATUS_DISPLAY_OTHER_RANK)
 
 
+def _row_aa_amount(row: dict) -> Decimal | None:
+    raw = str(row.get("aa_amount") or "").strip().replace(",", "")
+    if not raw:
+        return None
+    try:
+        return Decimal(raw)
+    except InvalidOperation:
+        return None
+
+
+def status_priority_row_key(row: dict) -> tuple:
+    """Sort key for the default "Status priority" order of project rows.
+    In Progress: highest A.A. Amount first, blank amounts last. Ties and
+    every other status: district, then project name."""
+    status = (row.get("status") or "").strip()
+    amount = _row_aa_amount(row) if status == "IN_PROGRESS" else None
+    return (
+        status_display_rank(status),
+        amount is None,
+        -(amount or 0),
+        str(row.get("district") or "").lower(),
+        str(row.get("project_name") or "").lower(),
+        row.get("id") or 0,
+    )
+
+
 def status_rank_annotation(field_name: str = "status"):
     """Django Case/When for ordering querysets by status_display_rank."""
     from django.db.models import Case, IntegerField, Value, When
@@ -275,6 +306,24 @@ def status_rank_annotation(field_name: str = "status"):
         *whens,
         default=Value(STATUS_DISPLAY_OTHER_RANK),
         output_field=IntegerField(),
+    )
+
+
+def order_by_status_priority(qs):
+    """Queryset form of status_priority_row_key. Needs the aa_amount
+    annotation from master_grid._annotate_latest_subset."""
+    from django.db.models import Case, F, When
+    from django.db.models.functions import Lower
+
+    return qs.annotate(
+        _status_display_rank=status_rank_annotation("status"),
+        _in_progress_aa=Case(When(status="IN_PROGRESS", then=F("aa_amount"))),
+    ).order_by(
+        "_status_display_rank",
+        F("_in_progress_aa").desc(nulls_last=True),
+        "district__name_en",
+        Lower("project_name"),
+        "pk",
     )
 
 
