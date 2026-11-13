@@ -1762,6 +1762,29 @@ def _parse_pct_at(
     return parse_pct(raw[index], rescale_fraction=rescale_fraction)
 
 
+def _column_holds_fractions(rows, index: int | None, name_index: int | None) -> bool:
+    """Decide a sheet's percent column scale from all its project rows.
+
+    A column is in fraction form (0.45 = 45%) only when it has a true fraction
+    (0 < v < 1) and no value above 1. Any value above 1 (2, 10, ...) means the
+    column holds whole percents, so 1 there is 1%, not 100%.
+    """
+    if index is None:
+        return False
+    has_fraction = False
+    for raw in rows:
+        if index >= len(raw) or not col_text(raw, name_index):
+            continue
+        value, _ = parse_number(raw[index])
+        if value is None or value < 0:
+            continue
+        if value > 1:
+            return False
+        if 0 < value < 1:
+            has_fraction = True
+    return has_fraction
+
+
 def _clean_date_at(raw, index: int | None) -> str:
     if index is None or index >= len(raw):
         return ""
@@ -1795,7 +1818,14 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                 continue
             indices.setdefault("project_name", i_proj)
             excel_row = hr + 1
-            for raw in sheet_rows[hr + 1 :]:
+            data_rows = sheet_rows[hr + 1 :]
+            physical_fractions = _column_holds_fractions(
+                data_rows, indices.get("physical_pct"), indices.get("project_name")
+            )
+            financial_fractions = _column_holds_fractions(
+                data_rows, indices.get("financial_pct"), indices.get("project_name")
+            )
+            for raw in data_rows:
                 excel_row += 1
                 project_name = col_text(raw, indices.get("project_name"))
                 if not project_name:
@@ -1819,10 +1849,14 @@ def parse_district_wise(path, column_map: dict | None = None) -> list[ParsedRow]
                     raw, indices.get("agreement_amount")
                 )
                 phys, phys_scale = _parse_pct_at(
-                    raw, indices.get("physical_pct"), rescale_fraction=legacy_row
+                    raw,
+                    indices.get("physical_pct"),
+                    rescale_fraction=legacy_row and physical_fractions,
                 )
                 fin, _ = _parse_pct_at(
-                    raw, indices.get("financial_pct"), rescale_fraction=legacy_row
+                    raw,
+                    indices.get("financial_pct"),
+                    rescale_fraction=legacy_row and financial_fractions,
                 )
                 bill_hq_value, bill_hq_raw, bill_extra = _parse_amount_at(
                     raw, indices.get("bill_amount_hq")
