@@ -4478,13 +4478,11 @@ def projects_audit_lists(request):
     from .project_audit import ProjectAudit, serialize_project_audit
     
     terms = []
-
     if not is_state_level(request.user):
         return JsonResponse(
             {"error": "Admin access required"},
             status=403
         )
-
     qs = ProjectAudit.objects.select_related("updated_by")
 
     # Columns filter
@@ -4495,45 +4493,41 @@ def projects_audit_lists(request):
     query = Q()
     for term in terms:
         query |= Q(columns__icontains=term)
-
     qs = qs.filter(query)
 
     # Filters
     action = (request.GET.get("action") or "").strip()
     if action:
         qs = qs.filter(action=action)
- 
-    # -------------------------
+
     # Sorting
-    # -------------------------
     allowed_sort_fields = {
+        "id": "id",
         "action": "action",
+        "columns": "columns",
+        "updated_by": "updated_by__username",
         "updated_on": "updated_on",
     }
 
     sort_by = request.GET.get("sort_by", "updated_on").strip()
     sort_order = request.GET.get("sort_order", "desc").strip().lower()
     sort_field = allowed_sort_fields.get(sort_by, "updated_on")
-    if sort_order == "asc":
-        qs = qs.order_by(sort_field, "id")
-    else:
-        qs = qs.order_by(f"-{sort_field}", "-id")
+    sort_prefix = "" if sort_order == "asc" else "-"
+    ordering = [f"{sort_prefix}{sort_field}"]
+    if sort_field != "id":
+        ordering.append(f"{sort_prefix}id")
+    qs = qs.order_by(*ordering)
 
-    # -------------------------
     # Pagination
-    # ------------------------- 
     try:
         page = max(int(request.GET.get("page", 1)), 1)
-        page = int(page)
-        if page < 1:
+    except (ValueError, TypeError):
             page = 1
-    except ValueError:
-        page = 1
 
     try:
-        limit = parse_int(request.GET.get("limit")) or 50
-        limit = min(max(limit, 1), 200)        
-    except ValueError:
+        limit = int(request.GET.get("limit", 50))
+        limit = min(max(limit, 1), 200)
+    except (ValueError, TypeError):
         limit = 50
 
     paginator = Paginator(qs, limit)
@@ -4916,7 +4910,6 @@ def project_lifecycle_item(request, project_id, kind, row_id):
         apply_lifecycle_payload(
             row, kind, body, request.FILES, reuse_scope=reuse_queryset(kind, request)
         )
-        
         with transaction.atomic():
             row.save()
             project_child_audits_store(
@@ -4926,7 +4919,7 @@ def project_lifecycle_item(request, project_id, kind, row_id):
                 kind=kind,
                 action="update",
                 old_data=old_data,
-            )    
+            )
     except DuplicateConsultantAssignment as exc:
         return JsonResponse({"error": str(exc)}, status=409)
     except ValueError as exc:
@@ -4994,7 +4987,6 @@ def project_lifecycle_delete(request, project_id, kind, row_id):
         return JsonResponse({"error": denied}, status=403)
     delete_lifecycle_files(row, kind)
     old_data = lifecycle_audit_snapshot(row)
-    
     with transaction.atomic():
         project_child_audits_store(
             request=request,

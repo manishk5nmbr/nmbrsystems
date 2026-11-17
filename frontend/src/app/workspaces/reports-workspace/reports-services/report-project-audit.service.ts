@@ -8,6 +8,7 @@ import { API_ORIGIN } from '../../../shared/api-origin';
 export interface ProjectAuditResponse {
   items: ProjectAudit[];
   count: number;
+  page?: number;
 }
 
 export interface ProjectAuditFilters {

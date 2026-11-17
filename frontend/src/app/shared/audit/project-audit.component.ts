@@ -39,7 +39,7 @@ export class ProjectAuditComponent implements OnInit {
     limit: 50,
     page:1,
     sort_by: 'updated_on',
-    sort_order:'asc',
+    sort_order:'desc',
   };
 
   items = signal<ProjectAudit[]>([]);
@@ -76,6 +76,10 @@ export class ProjectAuditComponent implements OnInit {
           
           this.items.set(items);
           this.count.set(response.count ?? 0);
+          // The server clamps an out-of-range page, so show the page it really returned.
+          if (response.page) {
+            this.setPage(response.page);
+          }
           this.columns.set(items.length ? Object.keys(items[0]) : []);
           this.loading.set(false);
         },
@@ -114,16 +118,24 @@ export class ProjectAuditComponent implements OnInit {
     return Math.ceil(this.count() / this.limit);
   }
 
+  // `page` is what load() sends; `filters.page` (the input box) and `currentPage`
+  // (the footer label) are mirrors of it. Always change all three together.
+  private setPage(page: number): void {
+    this.page = page;
+    this.filters.page = page;
+    this.currentPage.set(page);
+  }
+
   nextPage(): void {
     if (this.currentPage() < this.totalPages) {
-      this.currentPage.update((page) => page + 1);
+      this.setPage(this.currentPage() + 1);
       this.load();
     }
   }
 
   previousPage(): void {
     if (this.currentPage() > 1) {
-      this.currentPage.update((page) => page - 1);
+      this.setPage(this.currentPage() - 1);
       this.load();
     }
   }
@@ -133,12 +145,14 @@ export class ProjectAuditComponent implements OnInit {
       columns:'',
       action: '',
       sort_by: 'updated_on',
-      sort_order: 'asc',
+      sort_order: 'desc',
       page: 1,
       limit: 50,
     };
-    
-    this.currentPage.set(1);
+    this.sortBy = 'updated_on';
+    this.sortOrder = 'desc';
+    this.limit = 50;
+    this.setPage(1);
     this.load();
   }
 
@@ -151,7 +165,10 @@ export class ProjectAuditComponent implements OnInit {
       this.sortOrder = 'asc';
     }
 
-    this.filters.page = 1;
+    // Keep the dropdowns in step with the header click.
+    this.filters.sort_by = this.sortBy;
+    this.filters.sort_order = this.sortOrder;
+    this.setPage(1);
     this.load();
   }
 
@@ -166,7 +183,14 @@ export class ProjectAuditComponent implements OnInit {
 
   applyFilters(): void {
     this.limit = this.filters.limit ?? 50;
-    this.page = this.filters.page ?? 1;
+    const newSortBy = this.filters.sort_by || 'updated_on';
+    const newSortOrder = this.filters.sort_order === 'asc' ? 'asc' : 'desc';
+    const sortChanged = newSortBy !== this.sortBy || newSortOrder !== this.sortOrder;
+
+    this.sortBy = newSortBy;
+    this.sortOrder = newSortOrder;
+    // A different sort makes the old page number meaningless, so go back to page 1.
+    this.setPage(sortChanged ? 1 : (this.filters.page ?? 1));
     this.load();
   }
 

@@ -8,7 +8,7 @@ is a single path. Field-level activity events stay in rg_activity_events.
 from __future__ import annotations
 from contextvars import ContextVar
 from django.db import models
-from datetime import datetime
+from django.utils import timezone
 
 _current_user: ContextVar = ContextVar("rg_audit_user", default=None)
 
@@ -63,7 +63,7 @@ def serialize_project_audit(project_audit: ProjectAudit) -> dict:
     updated_on = project_audit.updated_on
 
     formatted_date = (
-        updated_on.strftime("%d-%m-%YT%H:%M:%S")
+        timezone.localtime(updated_on).strftime("%d-%m-%Y %H:%M:%S")
         if updated_on
         else None
     )
