@@ -198,15 +198,16 @@ class DrawingTests(SimpleTestCase):
 
     def _at(self, slide, box):
         left, top, width, height = box
+        # A photo is fitted inside its box and centred, so match on the box's centre.
         found = [
             shape for shape in slide.shapes
             if not shape.has_table
-            and abs(Emu(shape.left).inches - left) < 0.01
-            and abs(Emu(shape.top).inches - top) < 0.01
+            and abs(Emu(shape.left + shape.width / 2).inches - (left + width / 2)) < 0.01
+            and abs(Emu(shape.top + shape.height / 2).inches - (top + height / 2)) < 0.01
         ]
         self.assertEqual(len(found), 1)
-        self.assertAlmostEqual(Emu(found[0].width).inches, width, places=2)
-        self.assertAlmostEqual(Emu(found[0].height).inches, height, places=2)
+        self.assertLessEqual(Emu(found[0].width).inches, width + 0.01)
+        self.assertLessEqual(Emu(found[0].height).inches, height + 0.01)
         return found[0]
 
     def test_the_cover_shows_the_logo_art_and_title_only(self):
@@ -265,18 +266,28 @@ class DrawingTests(SimpleTestCase):
             slide = Presentation(BytesIO(presentations.presentation_pptx_bytes(preview))).slides[1]
         self.assertEqual(self._at(slide, photo_boxes(preview["slides"][1]["fit"])[0]).shape_type, SHAPE)
 
-    def test_a_tall_photo_is_cropped_from_the_top_so_the_gps_stamp_stays(self):
-        data, slide = self._drawn(count=1, size=(300, 400))
-        picture = self._at(slide, photo_boxes(data["fit"])[0])
-        self.assertGreater(picture.crop_top, 0.2)
-        self.assertEqual(picture.crop_bottom, 0)
+    def _assert_whole_and_undistorted(self, picture, size):
+        self.assertEqual(
+            (picture.crop_left, picture.crop_right, picture.crop_top, picture.crop_bottom),
+            (0, 0, 0, 0),
+        )
+        self.assertAlmostEqual(picture.width / picture.height, size[0] / size[1], places=2)
 
-    def test_a_wide_photo_is_cropped_equally_at_the_sides(self):
+    def test_a_tall_photo_is_shown_whole_and_centred_in_its_box(self):
+        data, slide = self._drawn(count=1, size=(300, 400))
+        box = photo_boxes(data["fit"])[0]
+        picture = self._at(slide, box)
+        self._assert_whole_and_undistorted(picture, (300, 400))
+        self.assertAlmostEqual(Emu(picture.height).inches, box[3], places=2)  # height-limited
+        self.assertLess(Emu(picture.width).inches, box[2])
+
+    def test_a_wide_photo_is_shown_whole_and_centred_in_its_box(self):
         data, slide = self._drawn(count=1, size=(1600, 600))
-        picture = self._at(slide, photo_boxes(data["fit"])[0])
-        self.assertGreater(picture.crop_left, 0)
-        self.assertAlmostEqual(picture.crop_left, picture.crop_right)
-        self.assertEqual(picture.crop_top, 0)
+        box = photo_boxes(data["fit"])[0]
+        picture = self._at(slide, box)
+        self._assert_whole_and_undistorted(picture, (1600, 600))
+        self.assertAlmostEqual(Emu(picture.width).inches, box[2], places=2)  # width-limited
+        self.assertLess(Emu(picture.height).inches, box[3])
 
 
 class EndpointTests(SimpleTestCase):

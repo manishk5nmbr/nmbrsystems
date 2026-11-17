@@ -110,65 +110,6 @@ export async function readSiteFix(): Promise<SiteFix | null> {
   };
 }
 
-export async function stampPhoto(file: File, fix: SiteFix | null): Promise<File> {
-  const capturedAt = fix?.capturedAt || formatCaptureStamp();
-  const lines = [
-    capturedAt,
-    fix ? `Lat ${fix.latitude}   Lng ${fix.longitude}` : '',
-    fix?.address || '',
-  ].filter(Boolean);
-  if (!lines.length) {
-    return file;
-  }
-  try {
-    let bitmap: ImageBitmap;
-    try {
-      bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
-    } catch {
-      bitmap = await createImageBitmap(file);
-    }
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      bitmap.close();
-      return file;
-    }
-    ctx.drawImage(bitmap, 0, 0);
-    bitmap.close();
-
-    const fontSize = Math.max(18, Math.round(canvas.width * 0.022));
-    const pad = Math.max(14, Math.round(canvas.width * 0.018));
-    const lineGap = Math.round(fontSize * 1.35);
-    ctx.font = `600 ${fontSize}px Arial, sans-serif`;
-    const maxText = canvas.width - pad * 2;
-    const wrapped: string[] = [];
-    for (const line of lines) {
-      wrapped.push(...wrapText(ctx, line, maxText));
-    }
-    const barHeight = pad * 2 + wrapped.length * lineGap;
-    ctx.fillStyle = 'rgba(8, 15, 28, 0.62)';
-    ctx.fillRect(0, canvas.height - barHeight, canvas.width, barHeight);
-    ctx.fillStyle = '#fff';
-    ctx.textBaseline = 'top';
-    wrapped.forEach((line, index) => {
-      ctx.fillText(line, pad, canvas.height - barHeight + pad + index * lineGap, maxText);
-    });
-
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', 0.92),
-    );
-    if (!blob) {
-      return file;
-    }
-    const base = file.name.replace(/\.[^.]+$/, '') || 'progress-photo';
-    return new File([blob], `${base}.jpg`, { type: 'image/jpeg', lastModified: Date.now() });
-  } catch {
-    return file;
-  }
-}
-
 export function openGoogleMapDialog(lat: string, lng: string, address = ''): void {
   const mapsUrl = googleMapsUrl(lat, lng);
   const embedUrl = googleMapsEmbedUrl(lat, lng);
@@ -234,24 +175,4 @@ async function reverseGeocode(lat: number, lng: number): Promise<string> {
   } catch {
     return '';
   }
-}
-
-function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
-  if (!words.length) {
-    return [];
-  }
-  const lines: string[] = [];
-  let current = words[0];
-  for (const word of words.slice(1)) {
-    const next = `${current} ${word}`;
-    if (ctx.measureText(next).width <= maxWidth) {
-      current = next;
-    } else {
-      lines.push(current);
-      current = word;
-    }
-  }
-  lines.push(current);
-  return lines.slice(0, 3);
 }

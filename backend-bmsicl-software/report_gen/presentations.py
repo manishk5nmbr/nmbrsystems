@@ -287,13 +287,15 @@ KPI_FIELDS = [
     ("design_consultant", "Design Consultant", "text"),
     ("supervision_consultant", "Supervision Consultant", "text"),
     ("fund_requirement", "Fund Requirement (Cr)", "text"),
+    ("number_of_beds", "Number of Beds", "text"),
 ]
 KPI_CONSULTANTS = {
     "design_consultant": "Design Consultant",
     "supervision_consultant": "Supervision Consultant",
 }
 # KPI fields joined from other fields or tables, built only for slides that show them.
-KPI_DERIVED = {"aa_with_date", "estimate_nit", "eot_granted", *KPI_CONSULTANTS}
+KPI_BEDS_FACT = "Number of Beds"
+KPI_DERIVED = {"aa_with_date", "estimate_nit", "eot_granted", "number_of_beds", *KPI_CONSULTANTS}
 GLANCE_DATE_KEYS = {
     "work_order_date",
     "completion_date",
@@ -1402,6 +1404,20 @@ def _project_consultants(project_ids):
     return names
 
 
+def _bed_counts(project_ids):
+    """{project id: "120 Beds"} from each project's Number of Beds key fact, in one query."""
+    from .models import ProjectKeyFact
+
+    rows = ProjectKeyFact.objects.filter(
+        project_id__in=project_ids, fact_type__name=KPI_BEDS_FACT, value__isnull=False
+    ).values_list("project_id", "value", "unit__name")
+    counts = {}
+    for project_id, value, unit in rows:
+        number = format(value.normalize(), "f")
+        counts[project_id] = f"{number} {unit}" if unit else number
+    return counts
+
+
 def _with_kpi_extras(projects, keys, review=False):
     """Project rows plus any joined KPI fields ``keys`` asks for; unchanged when it asks for none."""
     wanted = KPI_DERIVED.intersection(keys)
@@ -1410,6 +1426,9 @@ def _with_kpi_extras(projects, keys, review=False):
     consultants = {}
     if wanted.intersection(KPI_CONSULTANTS):
         consultants = _project_consultants([row.get("id") for row in projects if row.get("id")])
+    beds = {}
+    if "number_of_beds" in wanted:
+        beds = _bed_counts([row.get("id") for row in projects if row.get("id")])
     date_text = review_date if review else _display_date
     amount_text = amount_display if review else str
 
@@ -1425,6 +1444,7 @@ def _with_kpi_extras(projects, keys, review=False):
         # The date the extension runs to; a project without one keeps its Yes/No answer.
         eot_date = row.get("supp_extension_till") or row.get("eot_expected_completion")
         item["eot_granted"] = date_text(eot_date) or _cell(row, "eot_granted")
+        item["number_of_beds"] = beds.get(row.get("id"), "")
         for key, type_name in KPI_CONSULTANTS.items():
             item[key] = ", ".join(consultants.get((row.get("id"), type_name), []))
         rows.append(item)
@@ -1969,23 +1989,28 @@ def _pick_block_photos(photos):
     return [first[0]] + ([second[0]] if second else [])
 
 
-def _add_picture_cover(slide, stream, left, top, width, height):
-    """Fill the box with the picture, cropping equally from the sides that overflow (no stretch)."""
+def fit_inside(image_width, image_height, box_width, box_height):
+    """Largest (width, height) with the image's proportions that fits inside the box."""
+    if min(image_width, image_height, box_width, box_height) <= 0:
+        return box_width, box_height
+    scale = min(box_width / image_width, box_height / image_height)
+    return image_width * scale, image_height * scale
+
+
+def _add_picture_fit(slide, stream, left, top, width, height):
+    """Show the whole picture inside the box, centred, without cropping or stretching it."""
     stream.seek(0)
     with Image.open(stream) as image:
-        ratio = image.width / max(image.height, 1)
+        image_width, image_height = image.size
     stream.seek(0)
-    picture = slide.shapes.add_picture(
-        stream, Inches(left), Inches(top), Inches(width), Inches(height)
+    fitted_width, fitted_height = fit_inside(image_width, image_height, width, height)
+    return slide.shapes.add_picture(
+        stream,
+        Inches(left + (width - fitted_width) / 2),
+        Inches(top + (height - fitted_height) / 2),
+        Inches(fitted_width),
+        Inches(fitted_height),
     )
-    box_ratio = width / height
-    if ratio > box_ratio:
-        crop = (1 - box_ratio / ratio) / 2
-        picture.crop_left = picture.crop_right = crop
-    elif ratio < box_ratio:
-        crop = (1 - ratio / box_ratio) / 2
-        picture.crop_top = picture.crop_bottom = crop
-    return picture
 
 
 def _set_cell_border(cell, color_hex, width_pt=0.75):
@@ -2110,17 +2135,17 @@ def _add_block_table(slide, rows):
 def _add_block_photos(slide, streams):
     top, bottom = BLOCK_PHOTO_TOP, BLOCK_PHOTO_BOTTOM
     if len(streams) == 1:
-        _add_picture_cover(
+        _add_picture_fit(
             slide, streams[0], BLOCK_PHOTO_LEFT, top, BLOCK_PHOTO_WIDTH, bottom - top
         )
     elif len(streams) == 2:
         # Reference split: the lower (site / GPS) photo is slightly taller than the upper one.
         usable = bottom - top - BLOCK_PHOTO_GAP
         upper = usable * 0.46
-        _add_picture_cover(
+        _add_picture_fit(
             slide, streams[0], BLOCK_PHOTO_LEFT, top, BLOCK_PHOTO_WIDTH, upper
         )
-        _add_picture_cover(
+        _add_picture_fit(
             slide,
             streams[1],
             BLOCK_PHOTO_LEFT,

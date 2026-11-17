@@ -802,7 +802,7 @@ def _draw_kpi_photo(slide, photo, box, base):
     picture = None
     if stream is not None:
         try:
-            picture = base._add_picture_cover(slide, stream, *box)
+            picture = base._add_picture_fit(slide, stream, *box)
         except Exception:
             picture = None
     if picture is None:
@@ -866,7 +866,7 @@ def _draw_photos(slide, data, theme, base):
         if stream is not None:
             try:
                 _photo_border(
-                    base._add_picture_cover(slide, stream, left, top, width, picture_height)
+                    base._add_picture_fit(slide, stream, left, top, width, picture_height)
                 )
             except Exception:
                 pass

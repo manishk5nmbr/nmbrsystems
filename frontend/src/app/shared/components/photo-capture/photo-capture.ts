@@ -9,7 +9,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { readSiteFix, stampPhoto, type SiteFix } from './photo-location';
+import { readSiteFix, type SiteFix } from './photo-location';
 
 export interface PhotoCaptureResult {
   file: File;
@@ -447,16 +447,8 @@ export class PhotoCapture implements OnDestroy {
     try {
       const fix = await (this.pendingFix || readSiteFix());
       this.pendingFix = showBusy ? null : this.pendingFix;
-      if (showBusy) {
-        this.status.set('Stamping photo…');
-      }
-      const stamped = await stampPhoto(file, fix);
-      if (limit && stamped.size > limit) {
-        this.status.set(this.sizeError(limit));
-        return;
-      }
       this.selected.emit({
-        file: stamped,
+        file,
         fromCamera,
         latitude: fix?.latitude,
         longitude: fix?.longitude,

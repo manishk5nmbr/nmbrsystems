@@ -13,7 +13,6 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from io import BytesIO
 
 from django.db.models import F
-from PIL import Image
 from pptx import Presentation
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches
@@ -264,31 +263,13 @@ def build_preview(rows, options, request=None, *, title, max_projects):
 # ---- Drawing --------------------------------------------------------------------------------
 
 
-def _place_photo(slide, stream, left, top, width, height):
-    """Fill the box without stretching. A wide photo loses equal strips at its sides; a tall one
-    loses only its top, so a GPS camera's stamp along the bottom stays whole."""
-    stream.seek(0)
-    with Image.open(stream) as image:
-        ratio = image.width / max(image.height, 1)
-    stream.seek(0)
-    picture = slide.shapes.add_picture(
-        stream, Inches(left), Inches(top), Inches(width), Inches(height)
-    )
-    box_ratio = width / height
-    if ratio > box_ratio:
-        picture.crop_left = picture.crop_right = (1 - box_ratio / ratio) / 2
-    elif ratio < box_ratio:
-        picture.crop_top = 1 - ratio / box_ratio
-    return picture
-
-
 def _draw_photo(slide, photo, box, base):
     """The photo, or the same area left empty and framed when there is none or it can't be read."""
     stream = base._photo_stream(photo.get("id"), photo.get("source")) if photo else None
     picture = None
     if stream is not None:
         try:
-            picture = _place_photo(slide, stream, *box)
+            picture = base._add_picture_fit(slide, stream, *box)
         except Exception:
             picture = None
     if picture is None:

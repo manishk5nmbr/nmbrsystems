@@ -252,16 +252,20 @@ class BlockSlideLayoutTests(TestCase):
         self.assertEqual(ipd_table.cell(1, 3).text, "24%")
         self.assertEqual(ipd_table.cell(9, 3).text, "0%")
 
-    def test_photos_are_cropped_not_stretched(self):
+    def test_photos_are_shown_whole_not_cropped_or_stretched(self):
         self._build()
         deck = self._deck()
         hospital = next(s for s in deck.slides if _title_of(s) == "Hospital Block")
-        for picture in (s for s in hospital.shapes if s.shape_type == PICTURE):
+        pictures = [s for s in hospital.shapes if s.shape_type == PICTURE]
+        self.assertEqual(len(pictures), 2)
+        for picture in pictures:
+            self.assertEqual(
+                (picture.crop_left, picture.crop_right, picture.crop_top, picture.crop_bottom),
+                (0, 0, 0, 0),
+            )
             source_w, source_h = picture.image.size
-            visible_w = source_w * (1 - picture.crop_left - picture.crop_right)
-            visible_h = source_h * (1 - picture.crop_top - picture.crop_bottom)
             self.assertAlmostEqual(
-                visible_w / visible_h, picture.width / picture.height, places=2
+                source_w / source_h, picture.width / picture.height, places=2
             )
 
     def test_gps_tagged_photo_is_preferred_as_second(self):
@@ -276,7 +280,7 @@ class BlockSlideLayoutTests(TestCase):
         second = Image.open(BytesIO(pictures[1].image.blob)).convert("RGB")
         self.assertGreater(second.getpixel((10, 10))[1], second.getpixel((10, 10))[2])
 
-    def test_single_photo_fills_left_column(self):
+    def test_single_photo_is_whole_and_centred_in_left_column(self):
         self._record(
             "Solo Block", "Structure", "10", "x",
             photos=[_photo_upload("only.jpg", (1200, 800), "#445566")],
@@ -284,7 +288,15 @@ class BlockSlideLayoutTests(TestCase):
         deck = self._deck()
         pictures = [s for s in deck.slides[0].shapes if s.shape_type == PICTURE]
         self.assertEqual(len(pictures), 1)
-        self.assertGreater(pictures[0].height, Emu(914400 * 5))
+        picture = pictures[0]
+        self.assertEqual((picture.crop_left, picture.crop_right), (0, 0))
+        self.assertEqual((picture.crop_top, picture.crop_bottom), (0, 0))
+        # A 3:2 photo fills the column's width (5.04 in) and is centred in its height.
+        self.assertAlmostEqual(Emu(picture.width).inches, 5.04, places=2)
+        self.assertAlmostEqual(picture.width / picture.height, 1200 / 800, places=2)
+        self.assertAlmostEqual(
+            Emu(picture.top + picture.height / 2).inches, (0.80 + 6.45) / 2, places=2
+        )
 
     def test_long_remarks_stay_inside_slide(self):
         long_text = "Work in progress at the site, " * 40

@@ -314,9 +314,10 @@ class KpiFitTests(SimpleTestCase):
         keys = [key for key, _label, _kind in presentations.KPI_FIELDS]
         self.assertEqual(keys[5], "ward_no")  # the page's left default is the first 6 fields
         self.assertEqual(keys[13], "nit_publish_date")  # and its right default the next 8
-        self.assertEqual(keys[-6:], [
+        self.assertEqual(keys[-7:], [
             "aa_with_date", "estimate_nit", "eot_granted",
             "design_consultant", "supervision_consultant", "fund_requirement",
+            "number_of_beds",
         ])
 
     def test_labels_are_safe_for_the_browser_preview(self):
@@ -624,12 +625,13 @@ class DrawingTests(SimpleTestCase):
         )
         found = [
             s for s in slide.shapes
-            if abs(Emu(s.left).inches - box[0]) < 0.01 and abs(Emu(s.top).inches - box[1]) < 0.01
+            if abs(Emu(s.left + s.width / 2).inches - (box[0] + box[2] / 2)) < 0.01
+            and abs(Emu(s.top + s.height / 2).inches - (box[1] + box[3] / 2)) < 0.01
             and not s.has_table
         ]
         self.assertEqual(len(found), 1)
-        self.assertAlmostEqual(Emu(found[0].width).inches, box[2], places=2)
-        self.assertAlmostEqual(Emu(found[0].height).inches, box[3], places=2)
+        self.assertLessEqual(Emu(found[0].width).inches, box[2] + 0.01)
+        self.assertLessEqual(Emu(found[0].height).inches, box[3] + 0.01)
         return found[0]
 
     def test_a_missing_photo_leaves_an_empty_framed_area(self):
@@ -647,7 +649,7 @@ class DrawingTests(SimpleTestCase):
             slide = _deck(preview).slides[0]
         self.assertEqual(self._photo_area(slide, preview["slides"][0]["fit"]).shape_type, 1)
 
-    def test_a_photo_fills_the_area(self):
+    def test_a_photo_sits_whole_inside_the_area(self):
         stream = BytesIO()
         Image.new("RGB", (400, 300), "blue").save(stream, format="JPEG")
         stream.seek(0)
