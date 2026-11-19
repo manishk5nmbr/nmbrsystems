@@ -1,3 +1,4 @@
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import base64
 import re
@@ -10,6 +11,12 @@ from .models import Agency, AgencyStatus, SoftwareSetting
 
 TENDER_AGENCY_STATUSES_KEY = "tender_agency_statuses"
 DEFAULT_TENDER_AGENCY_STATUSES = [AgencyStatus.ACTIVE]
+
+#: Amount Bracket Dashboard edges in crore. Each bracket includes its lower edge.
+AMOUNT_BRACKET_EDGES_KEY = "amount_bracket_edges"
+DEFAULT_AMOUNT_BRACKET_EDGES = ["0.5", "1", "5", "10", "50", "500"]
+MAX_AMOUNT_BRACKET_EDGES = 10
+MAX_AMOUNT_BRACKET_EDGE_CR = Decimal("100000")
 
 FILE_LIMITS_KEY = "file_upload_limits"
 PRESENTATION_LOGO_KEY = "presentation_default_logo"
@@ -157,10 +164,67 @@ def serialize_file_upload_limits() -> dict:
     }
 
 
+def _parse_amount_bracket_edges(raw) -> list[Decimal]:
+    """Edges in crore, sorted and de-duplicated. Raises ValueError on bad input."""
+    if isinstance(raw, str):
+        raw = [part for part in raw.replace(";", ",").split(",") if part.strip()]
+    if not isinstance(raw, (list, tuple)) or not raw:
+        raise ValueError("Enter at least one bracket edge in crore.")
+    edges = set()
+    for item in raw:
+        try:
+            value = Decimal(str(item).strip())
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(f"'{item}' is not a number.") from exc
+        if not value.is_finite() or value <= 0:
+            raise ValueError("Bracket edges must be more than 0 crore.")
+        if value > MAX_AMOUNT_BRACKET_EDGE_CR:
+            raise ValueError(
+                f"Bracket edges must be at most {MAX_AMOUNT_BRACKET_EDGE_CR} crore."
+            )
+        edges.add(value.normalize())
+    if len(edges) > MAX_AMOUNT_BRACKET_EDGES:
+        raise ValueError(f"Use at most {MAX_AMOUNT_BRACKET_EDGES} bracket edges.")
+    return sorted(edges)
+
+
+def _edge_text(value: Decimal) -> str:
+    return format(value.normalize(), "f")
+
+
+def amount_bracket_edges() -> list[Decimal]:
+    """Saved edges, or the defaults when nothing valid is saved."""
+    row = SoftwareSetting.objects.filter(key=AMOUNT_BRACKET_EDGES_KEY).first()
+    if row:
+        try:
+            return _parse_amount_bracket_edges(row.value)
+        except ValueError:
+            pass
+    return _parse_amount_bracket_edges(DEFAULT_AMOUNT_BRACKET_EDGES)
+
+
+def save_amount_bracket_edges(raw, user=None) -> list[Decimal]:
+    edges = _parse_amount_bracket_edges(raw)
+    SoftwareSetting.objects.update_or_create(
+        key=AMOUNT_BRACKET_EDGES_KEY,
+        defaults={"value": [_edge_text(edge) for edge in edges], "updated_by": user},
+    )
+    return edges
+
+
+def serialize_amount_bracket_edges() -> dict:
+    return {
+        "amount_bracket_edges": [_edge_text(edge) for edge in amount_bracket_edges()],
+        "default_amount_bracket_edges": DEFAULT_AMOUNT_BRACKET_EDGES,
+        "max_amount_bracket_edges": MAX_AMOUNT_BRACKET_EDGES,
+    }
+
+
 def serialize_software_settings(*, can_edit=False):
     payload = serialize_tender_agency_settings(can_edit=can_edit)
     payload.update(serialize_file_upload_limits())
     payload.update(serialize_presentation_default_logo())
+    payload.update(serialize_amount_bracket_edges())
     return payload
 
 

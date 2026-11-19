@@ -3593,7 +3593,8 @@ def _agency_type_qs():
 @login_required
 @csrf_exempt
 def software_settings(request):
-    from .software_settings import (save_file_upload_limits,
+    from .software_settings import (save_amount_bracket_edges,
+                                    save_file_upload_limits,
                                     save_presentation_default_logo,
                                     save_tender_agency_statuses,
                                     serialize_software_settings)
@@ -3627,6 +3628,11 @@ def software_settings(request):
     ):
         try:
             save_presentation_default_logo(body, user=request.user)
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+    if "amount_bracket_edges" in body:
+        try:
+            save_amount_bracket_edges(body.get("amount_bracket_edges"), user=request.user)
         except ValueError as exc:
             return JsonResponse({"error": str(exc)}, status=400)
     return JsonResponse(serialize_software_settings(can_edit=True))

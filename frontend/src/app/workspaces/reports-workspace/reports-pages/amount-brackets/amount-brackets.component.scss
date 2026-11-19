@@ -1,0 +1,481 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gpms-space-md);
+}
+
+// One colour per status, in families: green done, blues on the way, grey not
+// started, oranges stuck, red dropped. Every mark reads it through --tone.
+.ab-tone--completed { --tone: #15803d; }
+.ab-tone--in_progress { --tone: #1d4ed8; }
+.ab-tone--loa { --tone: #60a5fa; }
+.ab-tone--tender { --tone: #a9c9f2; }
+.ab-tone--not_started { --tone: #9ca3af; }
+.ab-tone--land_issue { --tone: #ea580c; }
+.ab-tone--others { --tone: #fdba74; }
+.ab-tone--dropped { --tone: #dc2626; }
+
+.ab-link {
+  color: inherit;
+  text-decoration: none;
+
+  &[href]:hover {
+    color: var(--gpms-primary-dark);
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--gpms-primary-dark);
+    outline-offset: 2px;
+  }
+}
+
+.ab-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--gpms-space-md);
+  padding: 1.1rem 1.25rem;
+  border-radius: 12px;
+  background: var(--gpms-primary-darker);
+  color: var(--gpms-text-inverse);
+
+  &__title {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+  }
+
+  &__sub {
+    margin: 0.25rem 0 0;
+    opacity: 0.8;
+  }
+}
+
+.ab-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+
+  &__field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    opacity: 0.95;
+
+    select {
+      min-width: 10rem;
+      padding: 0.45rem 0.5rem;
+      border: 1px solid var(--gpms-border);
+      border-radius: 6px;
+      background: var(--gpms-surface);
+      color: var(--gpms-text);
+      font: inherit;
+      font-size: 0.875rem;
+      font-weight: 400;
+    }
+  }
+
+  &__clear {
+    padding: 0.45rem 0.8rem;
+    border: 1px solid var(--gpms-border);
+    border-radius: 6px;
+    background: var(--gpms-surface);
+    color: var(--gpms-text);
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+  }
+}
+
+.ab-toggle {
+  display: inline-flex;
+  border: 1px solid var(--gpms-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--gpms-surface);
+
+  button {
+    padding: 0.45rem 0.75rem;
+    border: 0;
+    background: transparent;
+    color: var(--gpms-text);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 400;
+    cursor: pointer;
+
+    & + button {
+      border-left: 1px solid var(--gpms-border);
+    }
+
+    &.on {
+      background: var(--gpms-primary-muted);
+      color: var(--gpms-primary-dark);
+      font-weight: 600;
+    }
+  }
+}
+
+.ab-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+
+  p {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border-radius: 8px;
+    background: #fff6e0;
+    color: #7a5300;
+    font-size: 0.8125rem;
+  }
+}
+
+.ab-loading {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+
+.ab-row {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  gap: var(--gpms-space-md);
+}
+
+.ab-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gpms-space-md);
+  min-width: 0;
+}
+
+.ab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 0.9rem 1rem;
+
+  &__head {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  &__sub {
+    margin: 0.2rem 0 0;
+    color: var(--gpms-text-muted);
+    font-size: 0.78rem;
+  }
+}
+
+.ab-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.ab-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.5rem;
+
+  &__item {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid var(--gpms-border);
+    border-radius: 999px;
+    background: var(--gpms-surface);
+    color: var(--gpms-text);
+    font: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+
+    &.off {
+      opacity: 0.45;
+      text-decoration: line-through;
+
+      .ab-dot {
+        background: transparent;
+        box-shadow: inset 0 0 0 1.5px var(--tone);
+      }
+    }
+  }
+}
+
+.ab-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.3rem;
+
+  &__row {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: 0.6rem;
+
+    &--missing {
+      margin-top: 0.4rem;
+      padding-top: 0.7rem;
+      border-top: 1px dashed var(--gpms-border);
+    }
+  }
+
+  &__label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__track {
+    display: flex;
+    align-items: center;
+    min-height: 1.6rem;
+  }
+
+  // Longest bar fills the track minus room for its label; the rest scale from it.
+  &__stack {
+    display: flex;
+    flex-shrink: 0;
+    width: calc((100% - 10rem) * var(--fill, 0));
+    min-width: 4px;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  &__value {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    padding-left: 0.5rem;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+
+    b {
+      font-size: 0.875rem;
+    }
+
+    small {
+      color: var(--gpms-text-muted);
+      font-size: 0.75rem;
+    }
+  }
+
+  &__na {
+    color: var(--gpms-text-muted);
+    font-size: 0.78rem;
+    font-style: italic;
+  }
+}
+
+.ab-seg {
+  display: block;
+  flex-shrink: 0;
+  height: 1.4rem;
+  // A segment always shows, even when it is tiny next to the biggest bar.
+  min-width: 3px;
+  background: var(--tone);
+
+  & + & {
+    box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.7);
+  }
+
+  &--link {
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      filter: brightness(0.88);
+      outline: none;
+    }
+  }
+}
+
+.ab-bars__row--missing .ab-seg {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.35) 0 4px,
+    transparent 4px 8px
+  );
+}
+
+.ab-summary {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+
+  div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.45rem 0;
+    border-bottom: 1px solid var(--gpms-border);
+  }
+
+  dt {
+    color: var(--gpms-text-muted);
+    font-size: 0.85rem;
+  }
+
+  dd {
+    margin: 0;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__hot {
+    color: #c2410c;
+  }
+}
+
+.ab-donut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+
+  svg {
+    width: 9.5rem;
+    flex-shrink: 0;
+  }
+
+  &__track {
+    fill: none;
+    stroke: var(--gpms-border);
+    stroke-width: 28;
+  }
+
+  &__seg {
+    fill: none;
+    stroke-width: 28;
+  }
+
+  &__total {
+    font-size: 15px;
+    font-weight: 700;
+    fill: var(--gpms-text);
+  }
+
+  &__caption {
+    font-size: 11px;
+    fill: var(--gpms-text-muted);
+  }
+
+  &__legend {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.78rem;
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 0.2rem;
+    }
+
+    b {
+      margin-left: auto;
+      padding-left: 0.6rem;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+
+.ab-table-wrap {
+  overflow-x: auto;
+}
+
+.ab-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    padding: 0.45rem 0.6rem;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  thead th {
+    background: var(--gpms-surface-muted, #f1f4f9);
+    color: var(--gpms-text-muted);
+    font-size: 0.78rem;
+  }
+
+  th[scope='row'],
+  thead th:first-child {
+    text-align: left;
+  }
+
+  tbody tr + tr {
+    border-top: 1px solid var(--gpms-border);
+  }
+
+  td {
+    // --heat 0..1 shades the cell; 0 leaves it plain.
+    background: rgba(37, 99, 235, calc(var(--heat, 0) * 0.55));
+  }
+
+  &__total {
+    font-weight: 700;
+  }
+
+  &__empty {
+    text-align: center !important;
+    color: var(--gpms-text-muted);
+  }
+}
+
+.ab-more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gpms-primary-dark);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+@media (max-width: 1200px) {
+  .ab-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .ab-bars__row {
+    grid-template-columns: 5rem minmax(0, 1fr);
+  }
+
+  .ab-bars__value small {
+    display: none;
+  }
+}

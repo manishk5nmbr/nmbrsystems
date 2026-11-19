@@ -72,6 +72,59 @@ export interface SchemeDashboard {
   trend: { month: string; counts: Record<SchemeStatusKey, number> }[];
 }
 
+export type AmountBasisKey = 'aa' | 'agreement';
+
+export interface AmountCell {
+  count: number;
+  value_cr: number;
+}
+
+export interface AmountBracket {
+  key: string;
+  label: string;
+  /** Crore, as text; null on the open end and on the "Amount not entered" bar. */
+  min_cr: string | null;
+  max_cr: string | null;
+  missing: boolean;
+  count: number;
+  value_cr: number;
+  count_pct: number;
+  value_pct: number;
+  status: Record<SchemeStatusKey, AmountCell>;
+}
+
+export interface AmountBracketDashboard {
+  schemes: SchemeDashboardScheme[];
+  districts: { id: number; name: string }[];
+  scheme: SchemeDashboardScheme | null;
+  district: number | null;
+  basis: AmountBasisKey;
+  bases: { key: AmountBasisKey; label: string }[];
+  include_dropped: boolean;
+  dropped_count: number;
+  edges_cr: string[];
+  statuses: { key: SchemeStatusKey; label: string }[];
+  brackets: AmountBracket[];
+  scheme_matrix: {
+    id: number | null;
+    label: string;
+    total: number;
+    value_cr: number;
+    cells: Record<string, AmountCell>;
+  }[];
+  summary: {
+    total: number;
+    value_cr: number;
+    with_amount: number;
+    coverage_pct: number;
+    large_threshold_cr: string;
+    large_count: number;
+    large_count_pct: number;
+    large_value_cr: number;
+    large_value_pct: number;
+  };
+}
+
 export interface ReportProject {
   id: number;
   sl_no: number;
@@ -380,6 +433,8 @@ export interface ProjectListParams {
   status_key?: string;
   physical_band?: string;
   reported?: string;
+  amount_band?: string;
+  exclude_dropped?: string;
   facility_type?: string;
   block?: string;
   major?: string;
@@ -1051,6 +1106,18 @@ export class ReportsApiService {
     });
   }
 
+  amountBrackets(query: {
+    basis?: AmountBasisKey;
+    scheme?: number | null;
+    district?: number | null;
+    include_dropped?: boolean;
+  }) {
+    return this.http.get<AmountBracketDashboard>(`${this.apiUrl}/amount-brackets/`, {
+      params: this.params({ ...query, include_dropped: query.include_dropped ? 1 : null }),
+      withCredentials: true,
+    });
+  }
+
   seed() {
     return this.http.post<{ message: string; districts: number; schemes: number }>(
       `${this.apiUrl}/seed/`,
@@ -1538,6 +1605,7 @@ export class ReportsApiService {
     presentation_logo_data_url?: string;
     presentation_logo_name?: string;
     clear_presentation_logo?: boolean;
+    amount_bracket_edges?: string[];
   }) {
     return this.http.post<SoftwareSettings>(`${this.apiUrl}/software-settings/`, payload, {
       withCredentials: true,
@@ -2096,6 +2164,9 @@ export interface SoftwareSettings {
   presentation_logo_name?: string;
   presentation_logo_set?: boolean;
   presentation_logo_max_bytes?: number;
+  amount_bracket_edges?: string[];
+  default_amount_bracket_edges?: string[];
+  max_amount_bracket_edges?: number;
   can_edit: boolean;
 }
 

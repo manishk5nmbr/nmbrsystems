@@ -2,6 +2,7 @@ from django.urls import path
 
 from . import (
     allocation_api,
+    amount_brackets,
     master_crud,
     master_grid,
     register_export,
@@ -20,6 +21,11 @@ urlpatterns = [
         "scheme-dashboard/",
         scheme_dashboard.scheme_dashboard,
         name="scheme_dashboard",
+    ),
+    path(
+        "amount-brackets/",
+        amount_brackets.amount_bracket_dashboard,
+        name="amount_bracket_dashboard",
     ),
     path("seed/", views.seed, name="seed"),
     path("names/official-geo/", views.official_geo, name="official_geo"),

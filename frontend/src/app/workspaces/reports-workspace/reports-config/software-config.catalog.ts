@@ -75,6 +75,19 @@ export const SOFTWARE_CONFIG_SECTIONS: SoftwareConfigSection[] = [
     ],
   },
   {
+    key: 'dashboards',
+    title: 'Dashboards',
+    lead: 'Settings used by the dashboards.',
+    items: [
+      {
+        key: 'amount-brackets',
+        title: 'Amount ranges',
+        summary: 'Crore amounts that split projects into amount ranges on the Amount Wise Dashboard.',
+        route: '/reports/configuration/software/amount-brackets',
+      },
+    ],
+  },
+  {
     key: 'progress',
     title: 'Progress',
     lead: 'Settings used when recording physical progress of work.',

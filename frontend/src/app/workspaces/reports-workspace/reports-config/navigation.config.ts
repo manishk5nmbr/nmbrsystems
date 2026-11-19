@@ -21,6 +21,12 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
         icon: 'chart',
         module: 'dashboard',
       },
+      {
+        label: 'Amount Wise Dashboard',
+        route: '/reports/amount-brackets',
+        icon: 'chart',
+        module: 'dashboard',
+      },
     ],
   },
   {

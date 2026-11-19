@@ -19,6 +19,15 @@ export const REPORTS_ROUTES: Routes = [
     canActivate: [reportsModuleGuard],
     data: { module: 'dashboard' },
   },
+  {
+    path: 'amount-brackets',
+    loadComponent: () =>
+      import('./reports-pages/amount-brackets/amount-brackets.component').then(
+        (m) => m.AmountBracketsComponent,
+      ),
+    canActivate: [reportsModuleGuard],
+    data: { module: 'dashboard' },
+  },
   { path: 'ingest', redirectTo: '/reports/ingest/import', pathMatch: 'full' },
   { path: 'ingest/fields', redirectTo: '/reports/ingest/fields/districts', pathMatch: 'full' },
   {
@@ -177,6 +186,14 @@ export const REPORTS_ROUTES: Routes = [
     loadComponent: () =>
       import('./reports-pages/configuration/reports-file-limits.component').then(
         (m) => m.ReportsFileLimitsComponent,
+      ),
+    canActivate: [suGuard],
+  },
+  {
+    path: 'configuration/software/amount-brackets',
+    loadComponent: () =>
+      import('./reports-pages/configuration/reports-amount-brackets.component').then(
+        (m) => m.ReportsAmountBracketsComponent,
       ),
     canActivate: [suGuard],
   },

@@ -265,7 +265,11 @@ def apply_dashboard_filters(projects, request):
                 FinancialProgress, "financial_pct", "-report_date", "-id"
             )
         ).filter(dash_financial__isnull=False)
-    return projects
+
+    # Amount Bracket Dashboard clicks (imported here: that module imports this one).
+    from .amount_brackets import apply_amount_filters
+
+    return apply_amount_filters(projects, request)
 
 
 def dashboard_filter_labels(request) -> list[dict]:
@@ -283,7 +287,10 @@ def dashboard_filter_labels(request) -> list[dict]:
     reported = _REPORTED_LABELS.get(request.GET.get("reported"))
     if reported:
         labels.append({"param": "reported", "label": reported})
-    return labels
+
+    from .amount_brackets import amount_filter_labels
+
+    return [*labels, *amount_filter_labels(request)]
 
 
 @csrf_exempt

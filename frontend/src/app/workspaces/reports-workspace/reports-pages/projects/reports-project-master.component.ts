@@ -24,8 +24,17 @@ import { openGoogleMapDialog, resolveMapCoords } from '../../../../shared/compon
 const PAGE_SIZE = 50;
 const MULTI_SEP = '||';
 const BLANK = '__blank__';
-/** Filters a Scheme Wise Dashboard link adds; the API names them for the chips. */
-const DASHBOARD_PARAMS = ['scheme_id', 'status_key', 'physical_band', 'reported'];
+/** Filters a dashboard link adds; the API names them for the chips. */
+const DASHBOARD_PARAMS = [
+  'scheme_id',
+  'status_key',
+  'physical_band',
+  'reported',
+  'amount_band',
+  'exclude_dropped',
+];
+/** Dashboards the register may link back to. */
+const DASHBOARD_ROUTES = ['/reports/scheme-dashboard', '/reports/amount-brackets'];
 /** Columns of a list opened from the dashboard, until the user asks for all of them. */
 const COMPACT_COLUMNS = new Set([
   'sl_no',
@@ -218,7 +227,9 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
         ),
       );
       const dashboardUrl = params.get('dashboardUrl') ?? '';
-      this.dashboardUrl = dashboardUrl.startsWith('/reports/scheme-dashboard') ? dashboardUrl : '';
+      this.dashboardUrl = DASHBOARD_ROUTES.some((route) => dashboardUrl.startsWith(route))
+        ? dashboardUrl
+        : '';
       // Coming back from a record: highlight that row and bring it into view.
       const sel = Number(params.get('sel'));
       this.scrollToRow = sel > 0 ? sel : null;
