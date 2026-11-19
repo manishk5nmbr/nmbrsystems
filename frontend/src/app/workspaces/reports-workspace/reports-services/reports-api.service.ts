@@ -590,6 +590,10 @@ export interface InteractiveQuery {
   sort?: string;
   dir?: string;
   include_district_summary?: boolean;
+  /** Download only: heading on every sheet / PDF page. */
+  title?: string;
+  /** Download only: PDF, grouped Excel (default) or every row on one Excel sheet. */
+  file?: 'xlsx' | 'xlsx_single' | 'pdf';
 }
 
 export interface InteractivePresetPayload {

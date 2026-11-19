@@ -204,6 +204,7 @@ export class ReportsInteractiveComponent {
   protected readonly setup = signal<InteractiveSetup | null>(null);
   protected readonly splitByDistrict = signal(false);
   protected readonly includeDistrictSummary = signal(false);
+  protected readonly downloadMenuOpen = signal(false);
   protected readonly exportDistricts = signal<string[]>([]);
   protected readonly filterOps = signal<[string, string][]>([]);
   protected readonly textOps = signal<[string, string][]>(DEFAULT_TEXT_OPS);
@@ -468,6 +469,7 @@ export class ReportsInteractiveComponent {
   protected closeMenus(): void {
     this.openFilter = null;
     this.openTextKey = null;
+    this.downloadMenuOpen.set(false);
   }
 
   @HostListener('document:keydown.escape')
@@ -477,6 +479,22 @@ export class ReportsInteractiveComponent {
       return;
     }
     this.openFilter = null;
+    this.downloadMenuOpen.set(false);
+  }
+
+  protected toggleDownloadMenu(event: Event): void {
+    event.stopPropagation();
+    this.downloadMenuOpen.update((open) => !open);
+  }
+
+  /** Menu label of the grouped Excel download (one sheet per group, or a ZIP). */
+  protected excelMenuLabel(): string {
+    const summary = this.includeDistrictSummary() ? ' (with summary)' : '';
+    if (this.splitByDistrict()) {
+      return `Excel ZIP District Wise${summary}`;
+    }
+    const group = this.sheetBy() ? this.sheetByLabel() : '';
+    return `${group ? `Excel ${group} Wise` : 'Excel'}${summary}`;
   }
 
   protected columnGroup(key: string): string {
@@ -1385,23 +1403,33 @@ export class ReportsInteractiveComponent {
     this.dir.set('asc');
   }
 
-  protected download(currentSheetOnly = false): void {
+  protected download(
+    currentSheetOnly = false,
+    file: 'xlsx' | 'xlsx_single' | 'pdf' = 'xlsx',
+  ): void {
+    this.downloadMenuOpen.set(false);
     if (this.busy()) {
       return;
     }
     this.busy.set(true);
     this.error.set('');
     const sheet = currentSheetOnly ? this.sheet() : '';
-    this.api.interactiveExport(this.queryPayload(sheet)).subscribe({
+    const title =
+      this.activePreset()?.title || this.registerLabel() || 'Interactive Excel Report';
+    this.api.interactiveExport({ ...this.queryPayload(sheet), title, file }).subscribe({
       next: (blob) => {
-        const suffix = this.sheetByLabel() || 'Interactive';
+        const suffix =
+          file === 'xlsx_single' ? 'Single-Sheet' : this.sheetByLabel() || 'Interactive';
         const zip = blob.type.includes('zip');
+        const pdf = file === 'pdf';
         const district =
-          !zip && this.exportDistricts().length === 1 ? this.exportDistricts()[0] : '';
+          !zip && !pdf && this.exportDistricts().length === 1 ? this.exportDistricts()[0] : '';
         const base = district ? `Interactive-${suffix}-${district}` : `Interactive-${suffix}`;
         const name = zip
           ? excelFilename(`${base}-by-district`, this.asOnDate).replace(/\.xlsx$/i, '.zip')
-          : excelFilename(base, this.asOnDate);
+          : pdf
+            ? excelFilename(base, this.asOnDate).replace(/\.xlsx$/i, '.pdf')
+            : excelFilename(base, this.asOnDate);
         this.api.saveBlob(blob, name);
         this.busy.set(false);
       },

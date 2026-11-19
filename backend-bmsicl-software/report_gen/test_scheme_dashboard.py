@@ -8,7 +8,7 @@ from io import BytesIO
 
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 from report_gen.models import (
     District,
@@ -21,6 +21,12 @@ from report_gen.schema_models import (
     AdministrativeApproval,
     FinancialProgress,
     PhysicalProgress,
+)
+from report_gen.register_export import (
+    _cell_text,
+    scheme_columns,
+    scheme_pdf_bytes,
+    write_scheme_sheet,
 )
 from report_gen.scheme_dashboard import (
     PHYSICAL_BAND_LOOKUPS,
@@ -496,6 +502,84 @@ class RegisterDrilldownTests(TestCase):
         self.assertIn("DD E", values)
         self.assertNotIn("DD C", values)
 
+    def test_interactive_excel_uses_the_scheme_report_format(self):
+        sheet, _values = self._sheet_values(title="My Report")
+        self.assertEqual(sheet["A1"].value, "My Report - 5 projects")
+        header, data = sheet["B2"], sheet["B3"]
+        self.assertEqual(header.value, "Name of Project")
+        self.assertEqual(
+            (header.font.name, header.font.sz, header.font.b),
+            ("Times New Roman", 14, True),
+        )
+        self.assertEqual((data.font.name, data.font.sz), ("Times New Roman", 12))
+        self.assertEqual(header.border.left.style, "thin")
+        self.assertEqual(sheet.page_setup.orientation, "landscape")
+
+    def test_interactive_district_sheets_name_the_district(self):
+        book = load_workbook(
+            BytesIO(self._interactive("export/", sheet_by="district").content)
+        )
+        self.assertEqual(
+            book["DD Patna"]["A1"].value, "Interactive Excel Report - DD Patna - 1 project"
+        )
+
+    def test_interactive_single_sheet_keeps_every_group_together(self):
+        response = self._interactive("export/", sheet_by="district", file="xlsx_single")
+        book = load_workbook(BytesIO(response.content))
+        self.assertEqual(book.sheetnames, ["All projects"])
+        sheet = book.active
+        self.assertEqual(sheet["A1"].value, "Interactive Excel Report - 5 projects")
+        self.assertEqual(sheet.max_row, 7)
+        self.assertEqual([sheet.cell(row, 1).value for row in (3, 7)], [1, 5])
+
+    def test_interactive_single_sheet_with_summary(self):
+        response = self._interactive(
+            "export/",
+            sheet_by="district",
+            file="xlsx_single",
+            include_district_summary=True,
+        )
+        book = load_workbook(BytesIO(response.content))
+        self.assertEqual(book.sheetnames, ["Summary", "All projects"])
+        # Titles may end with "as on <date>", so match the start only.
+        titles = [
+            cell
+            for row in book["Summary"].values
+            for cell in row
+            if isinstance(cell, str) and cell.startswith("Summary of ")
+        ]
+        self.assertEqual(len(titles), 2)
+        self.assertTrue(titles[0].startswith("Summary of DD Gaya"))
+        self.assertTrue(titles[1].startswith("Summary of DD Patna"))
+
+    def test_interactive_pdf_download(self):
+        cases = (
+            {"sheet_by": ""},
+            {"sheet_by": "district"},
+            {"register_view": {"status_key": "tender"}},
+        )
+        for payload in cases:
+            with self.subTest(**payload):
+                response = self._interactive("export/", file="pdf", **payload)
+                self.assertEqual(response["Content-Type"], "application/pdf")
+                self.assertTrue(response.content.startswith(b"%PDF"))
+
+    def test_interactive_pdf_with_summary_is_refused(self):
+        response = self.client.post(
+            f"{INTERACTIVE_URL}export/",
+            data=json.dumps(
+                {
+                    "sheet_by": "district",
+                    "columns": ["project_name"],
+                    "file": "pdf",
+                    "include_district_summary": True,
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("summary", response.json()["error"])
+
     def test_customize_report_counts_only_the_opened_list(self):
         response = self._interactive(
             "setup/", register_view={"scheme_id": self.nhm.id, "district": "DD Gaya"}
@@ -556,3 +640,42 @@ class CaptureSnapshotTests(TestCase):
         self.assertEqual(
             SchemeStatusSnapshot.objects.filter(month=date(2026, 8, 1)).count(), 2
         )
+
+
+class SchemeExportCellTests(SimpleTestCase):
+    """The shared Excel / PDF writer behind the Projects and Interactive downloads."""
+
+    def test_zero_is_written_not_blank(self):
+        row = {"aa_amount": 0, "physical_pct": 0, "beds": 0, "remarks": None}
+        self.assertEqual(_cell_text(row, "aa_amount", 1), "0")
+        self.assertEqual(_cell_text(row, "physical_pct", 1), "0")
+        self.assertEqual(_cell_text(row, "beds", 1), "0")
+        self.assertEqual(_cell_text(row, "remarks", 1), "")
+
+        columns = scheme_columns(
+            [
+                ("aa_amount", "A. A Amount (Cr)"),
+                ("beds", "Number of Beds"),
+                ("remarks", "Remarks"),
+            ]
+        )
+        workbook = Workbook()
+        write_scheme_sheet(workbook, set(), "Zero", "Zero", [row], columns)
+        sheet = workbook["Zero"]
+        self.assertEqual(sheet["A3"].value, 0)
+        self.assertEqual(sheet["B3"].value, "0")
+        self.assertIn(sheet["C3"].value, (None, ""))
+
+    def test_pdf_wraps_long_text_in_an_extra_column(self):
+        columns = scheme_columns([("project_name", "Name"), ("issue_note", "Issue Note")])
+        rows = [{"project_name": "PHC Gaya", "issue_note": "Pending land dispute " * 60}]
+        pdf = scheme_pdf_bytes([("All", "Long text", rows)], columns, "Report")
+        self.assertTrue(pdf.startswith(b"%PDF"))
+
+    def test_pdf_builds_with_very_many_columns(self):
+        headers = [(f"extra_{n}", f"Extra column {n}") for n in range(40)]
+        columns = scheme_columns(headers)
+        self.assertAlmostEqual(sum(column[3] for column in columns), 27.7)
+        rows = [{key: f"value {key} " * 3 for key, _label in headers}] * 5
+        pdf = scheme_pdf_bytes([("All", "Wide", rows)], columns, "Report")
+        self.assertTrue(pdf.startswith(b"%PDF"))

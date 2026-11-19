@@ -30,6 +30,7 @@ from .generators import (SCHEME_EXTRACTS, _data_style, _header_style,
                          build_report_preview, excel_filename, generate_report)
 from .interactive import (build_interactive_preview, build_interactive_setup,
                           interactive_export_response, interactive_meta,
+                          interactive_pdf_response,
                           preset_config_from_payload, serialize_preset)
 from .master_grid import STAGE_COLUMNS
 from .presentations import (blocks_pptx_response,
@@ -2764,12 +2765,36 @@ def interactive_export(request):
         payload.get("sort") or "",
         payload.get("dir") or "asc",
     )
+    # Heading of every sheet / PDF page: the saved report's name, else the page's.
+    preview["report_title"] = str(payload.get("title") or "").strip()[:200]
+    if payload.get("file") == "xlsx_single":
+        # Every row on one sheet ("All projects"), in one file: no groups, no ZIP.
+        preview = {
+            **preview,
+            "sheet_by": "",
+            "sheets": [],
+            "split_by_district": False,
+            # With summary: one "Summary" sheet, then the "All projects" sheet.
+            "single_sheet": True,
+        }
+        rows = [{**row, "sheet_code": "all"} for row in rows]
+        sheet = ""
     include_summary = payload.get("include_district_summary")
     if include_summary is None:
         include_summary = False
     else:
         include_summary = parse_bool(include_summary, False)
+    if payload.get("file") == "pdf" and include_summary:
+        return JsonResponse(
+            {
+                "error": "PDF download does not include the district summary. "
+                "Turn off 'With summary' or download Excel."
+            },
+            status=400,
+        )
     try:
+        if payload.get("file") == "pdf":
+            return interactive_pdf_response(preview, rows, as_on, current_sheet=sheet)
         return interactive_export_response(
             preview,
             rows,
@@ -2782,7 +2807,7 @@ def interactive_export(request):
         return JsonResponse({"error": str(exc)}, status=400)
     except Exception:
         return JsonResponse(
-            {"error": "Could not build the Interactive Excel download."},
+            {"error": "Could not build the Interactive Report download."},
             status=500,
         )
 

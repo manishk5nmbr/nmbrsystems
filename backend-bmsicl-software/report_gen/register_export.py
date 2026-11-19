@@ -65,10 +65,23 @@ _PDF_WRAP_KEYS = {
     "remarks",
 }
 
+_KNOWN_KEYS = {key for key, *_rest in EXPORT_COLUMNS}
+#: Excel / PDF width of a column this report does not list (Interactive columns).
+_OTHER_WIDTH = (18, 1.6)
+_PDF_USABLE_CM = 27.7  # A4 landscape less the 1 cm margins.
+
 _EXCEL_FONT = "Times New Roman"
 _EXCEL_BORDER = Border(*[Side(style="thin")] * 4)
 _EXCEL_CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
 _INCH_PER_CM = 1 / 2.54
+
+
+def scheme_columns(headers) -> list[tuple]:
+    """Any (key, label) list as this report's columns; PDF widths scaled to fill A4."""
+    widths = {key: (xl, pdf) for key, _label, xl, pdf in EXPORT_COLUMNS}
+    columns = [(key, label, *widths.get(key, _OTHER_WIDTH)) for key, label in headers]
+    scale = _PDF_USABLE_CM / (sum(pdf for *_rest, pdf in columns) or 1)
+    return [(key, label, xl, pdf * scale) for key, label, xl, pdf in columns]
 
 
 def _export_rows(request) -> list[dict]:
@@ -108,7 +121,9 @@ def _sections(request, rows, by_district) -> list[tuple[str, str, list[dict]]]:
 def _cell_text(row, key, sl_no) -> str:
     if key == "sl_no":
         return str(sl_no)
-    value = str(row.get(key) or "").strip()
+    raw = row.get(key)
+    # Only a missing value is blank: 0 is a real amount / count.
+    value = "" if raw is None else str(raw).strip()
     if value and key in _DATE_KEYS:
         try:
             return date.fromisoformat(value[:10]).strftime("%d-%m-%Y")
@@ -126,9 +141,11 @@ def _excel_value(text, key):
     return text
 
 
-def _write_sheet(workbook, used_titles, name, heading, rows) -> None:
+def write_scheme_sheet(
+    workbook, used_titles, name, heading, rows, columns=EXPORT_COLUMNS
+) -> None:
     sheet = workbook.create_sheet(_safe_sheet_title(name, used_titles))
-    last_column = get_column_letter(len(EXPORT_COLUMNS))
+    last_column = get_column_letter(len(columns))
     header_font = Font(name=_EXCEL_FONT, size=14, bold=True)
     data_font = Font(name=_EXCEL_FONT, size=12)
 
@@ -139,7 +156,7 @@ def _write_sheet(workbook, used_titles, name, heading, rows) -> None:
     title.alignment = _EXCEL_CENTER
     sheet.row_dimensions[1].height = 30
 
-    for index, (_key, label, width, _pdf_width) in enumerate(EXPORT_COLUMNS, 1):
+    for index, (_key, label, width, _pdf_width) in enumerate(columns, 1):
         cell = sheet.cell(2, index, label)
         cell.font = header_font
         cell.alignment = _EXCEL_CENTER
@@ -148,7 +165,7 @@ def _write_sheet(workbook, used_titles, name, heading, rows) -> None:
     sheet.row_dimensions[2].height = 60
 
     for sl_no, row in enumerate(rows, 1):
-        for index, (key, *_rest) in enumerate(EXPORT_COLUMNS, 1):
+        for index, (key, *_rest) in enumerate(columns, 1):
             value = _excel_value(_cell_text(row, key, sl_no), key)
             cell = sheet.cell(sl_no + 2, index, value)
             cell.font = data_font
@@ -177,13 +194,15 @@ def _excel_bytes(sections) -> bytes:
     workbook.remove(workbook.active)
     used_titles = set()
     for name, heading, rows in sections:
-        _write_sheet(workbook, used_titles, name, heading, rows)
+        write_scheme_sheet(workbook, used_titles, name, heading, rows)
     buffer = BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
 
 
-def _pdf_bytes(sections) -> bytes:
+def scheme_pdf_bytes(
+    sections, columns=EXPORT_COLUMNS, title="Scheme Wise Project Report"
+) -> bytes:
     # Imported here so a server without reportlab loses only the PDF download.
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER
@@ -223,7 +242,7 @@ def _pdf_bytes(sections) -> bytes:
             ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
         ]
     )
-    widths = [pdf_width * cm for *_rest, pdf_width in EXPORT_COLUMNS]
+    widths = [pdf_width * cm for *_rest, pdf_width in columns]
 
     def template(index, heading):
         def draw_page(canvas, doc):
@@ -249,7 +268,9 @@ def _pdf_bytes(sections) -> bytes:
 
     def cell(row, key, sl_no):
         text = _cell_text(row, key, sl_no)
-        return Paragraph(escape(text), body) if text and key in _PDF_WRAP_KEYS else text
+        # Columns this report does not list may hold long text, so they wrap too.
+        wrap = key in _PDF_WRAP_KEYS or key not in _KNOWN_KEYS
+        return Paragraph(escape(text), body) if text and wrap else text
 
     def build(split_in_row):
         story = []
@@ -259,11 +280,11 @@ def _pdf_bytes(sections) -> bytes:
             data = [
                 [
                     Paragraph(escape(label), header)
-                    for _key, label, *_rest in EXPORT_COLUMNS
+                    for _key, label, *_rest in columns
                 ]
             ]
             data += [
-                [cell(row, key, sl_no) for key, *_rest in EXPORT_COLUMNS]
+                [cell(row, key, sl_no) for key, *_rest in columns]
                 for sl_no, row in enumerate(rows, 1)
             ]
             story.append(
@@ -283,7 +304,7 @@ def _pdf_bytes(sections) -> bytes:
                 template(index, heading)
                 for index, (_name, heading, _rows) in enumerate(sections)
             ],
-            title="Scheme Wise Project Report",
+            title=title,
         ).build(story)
         return buffer.getvalue()
 
@@ -304,7 +325,7 @@ def project_master_export(request):
     if file == "pdf":
         by_district = not (request.GET.get("district") or "").strip()
         response = HttpResponse(
-            _pdf_bytes(_sections(request, rows, by_district)),
+            scheme_pdf_bytes(_sections(request, rows, by_district)),
             content_type="application/pdf",
         )
         filename = filename.replace(".xlsx", ".pdf")

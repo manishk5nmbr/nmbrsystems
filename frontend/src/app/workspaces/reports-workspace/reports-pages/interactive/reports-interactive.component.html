@@ -63,19 +63,25 @@
             Without summary
           </button>
         </div>
-        <app-btn (click)="download(false)" [loading]="busy()">
-          {{
-            busy()
-              ? 'Preparing file…'
-              : splitByDistrict()
-                ? includeDistrictSummary()
-                  ? 'Download ZIP (with summary)'
-                  : 'Download ZIP'
-                : includeDistrictSummary()
-                  ? 'Download Excel (with summary)'
-                  : 'Download Excel'
-          }}
-        </app-btn>
+        <div class="download-menu">
+          <app-btn [loading]="busy()" (click)="toggleDownloadMenu($event)">
+            {{ busy() ? 'Preparing file…' : 'Download ▾' }}
+          </app-btn>
+          @if (downloadMenuOpen()) {
+            <div class="download-menu__list" role="menu">
+              <!-- The PDF has no district summary, so it is offered only without summary. -->
+              @if (!includeDistrictSummary()) {
+                <button type="button" role="menuitem" (click)="download(false, 'pdf')">PDF</button>
+              }
+              <button type="button" role="menuitem" (click)="download(false, 'xlsx')">
+                {{ excelMenuLabel() }}
+              </button>
+              <button type="button" role="menuitem" (click)="download(false, 'xlsx_single')">
+                Excel Single Sheet{{ includeDistrictSummary() ? ' (with summary)' : '' }}
+              </button>
+            </div>
+          }
+        </div>
       }
       <app-btn variant="secondary" (click)="openSave()" [disabled]="!selectedCount()">
         {{ activePreset() ? 'Update saved report' : 'Save this setup' }}
