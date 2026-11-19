@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import re
 import uuid
 from collections import defaultdict
@@ -26,6 +27,7 @@ from .interactive import (FILTER_OPS, TEXT_MATCH_OPS, _apply_setup_filters,
                           build_interactive_preview, build_interactive_setup)
 from .master_grid import FUND_REQUIREMENT_MONTHS, STAGE_COLUMNS
 from .parser import parse_date, parse_number
+from .photo_stamp import remove_timestamp_stamp
 from .pptx_design import (HALF_PROFILE, MONEY_KEYS, PERCENT_KEYS,
                           REVIEW_TEMPLATE, TIMES_PROFILE, amount_display,
                           fit_kpi, is_review, kpi_overflow_message,
@@ -36,6 +38,8 @@ from .pptx_inauguration import build_preview as inauguration_preview
 from .pptx_inauguration import is_inauguration
 from .pptx_inauguration import render_deck as render_inauguration
 from .pptx_table_layout import CALIBRI_PROFILE, plan_table
+
+logger = logging.getLogger(__name__)
 
 MAX_FLAGSHIP_PROJECTS = 80
 # ``source`` of a photo from PhysicalProgressImage; other photos are PhysicalProgressPhoto rows.
@@ -1960,6 +1964,15 @@ def _upright_photo(payload):
             image = ImageOps.exif_transpose(image)
             image.thumbnail((BLOCK_PHOTO_MAX_PX, BLOCK_PHOTO_MAX_PX))
             keep_alpha = image.mode in ("RGBA", "LA", "P")
+            if not keep_alpha:
+                # Drop the burned-in camera date-time stamp (None when not confidently found).
+                # Skipped for transparent/palette images: camera photos are never those, and the
+                # cleaner works in RGB, which would flatten the alpha channel.
+                try:
+                    image = remove_timestamp_stamp(image) or image
+                except Exception:
+                    # A cleaner failure must never drop the photo: keep it as uploaded.
+                    logger.exception("Timestamp cleanup failed; using the original photo")
             out = BytesIO()
             if keep_alpha:
                 image.convert("RGBA").save(out, format="PNG")
