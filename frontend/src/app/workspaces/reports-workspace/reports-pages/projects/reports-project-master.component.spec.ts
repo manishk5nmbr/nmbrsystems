@@ -232,6 +232,205 @@ describe('ReportsProjectMasterComponent - Save My View', () => {
     expect(component.viewDirty).toBe(false);
   });
 
+  // --- column width and text wrapping ---------------------------------------------------------
+  const LAYOUT: ProjectViewPrefs = {
+    ...SAVED,
+    widths: { project_name: 420 },
+    wrap_cols: ['project_name'],
+  };
+
+  it('restores saved column widths and wrapping when the page opens', () => {
+    const component = setup(LAYOUT);
+    expect(component.colWidths()).toEqual({ project_name: 420 });
+    expect(component.isWrapped('project_name')).toBe(true);
+    expect(component.isWrapped('block')).toBe(false);
+    expect(component.colStyle('project_name')).toEqual({
+      width: '420px',
+      'min-width': '420px',
+      'max-width': '420px',
+    });
+    expect(component.colStyle('block')).toBeNull();
+    expect(component.viewDirty).toBe(false);
+  });
+
+  it('a view saved before widths existed opens with no widths and no wrapping', () => {
+    const component = setup(SAVED);
+    expect(component.colWidths()).toEqual({});
+    expect(component.wrapAll()).toBe(false);
+    expect(component.wrapCols()).toEqual([]);
+  });
+
+  it('resizing or wrapping marks the view unsaved, and nothing is sent until Save My View', () => {
+    const component = setup(SAVED);
+    component.setColWidth('block', 200);
+    expect(component.viewDirty).toBe(true);
+    expect(api['saveProjectView']).not.toHaveBeenCalled();
+    component.saveMyView();
+    expect(api['saveProjectView'].mock.calls[0][0].widths).toEqual({ block: 200 });
+    expect(component.viewDirty).toBe(false);
+    component.toggleWrapAll();
+    expect(component.viewDirty).toBe(true);
+    component.saveMyView();
+    const sent = api['saveProjectView'].mock.calls[1][0];
+    expect(sent.wrap_all).toBe(true);
+    expect(sent.wrap_cols).toBeUndefined();
+  });
+
+  it('a view without widths or wrapping is sent in its original shape', () => {
+    const component = setup(SAVED);
+    component.columnFilters.set({ block: 'Sadar' });
+    component.saveMyView();
+    expect(Object.keys(api['saveProjectView'].mock.calls[0][0]).sort()).toEqual([
+      'dir',
+      'district',
+      'filters',
+      'sort',
+    ]);
+  });
+
+  it('keeps a resized width inside the allowed range', () => {
+    const component = setup(null);
+    component.setColWidth('block', 3);
+    expect(component.colWidths()['block']).toBe(56);
+    component.setColWidth('block', 99999);
+    expect(component.colWidths()['block']).toBe(1200);
+  });
+
+  it('wraps one column, the whole table, or the whole table except one column', () => {
+    const component = setup(null);
+    const event = { stopPropagation: vi.fn() } as unknown as Event;
+    component.toggleWrapCol('block', event);
+    expect(component.isWrapped('block')).toBe(true);
+    expect(component.isWrapped('location')).toBe(false);
+    component.toggleWrapCol('block', event);
+    expect(component.isWrapped('block')).toBe(false);
+
+    component.toggleWrapAll();
+    expect(component.isWrapped('location')).toBe(true);
+    component.toggleWrapCol('block', event); // switch it off for one column only
+    expect(component.wrapAll()).toBe(false);
+    expect(component.isWrapped('block')).toBe(false);
+    expect(component.isWrapped('location')).toBe(true);
+  });
+
+  it('Reset my view also clears widths and wrapping', () => {
+    const component = setup(LAYOUT);
+    component.resetMyView();
+    expect(component.colWidths()).toEqual({});
+    expect(component.wrapCols()).toEqual([]);
+    expect(component.wrapAll()).toBe(false);
+  });
+
+  it('Clear all keeps the column widths and wrapping (they are not filters)', () => {
+    const component = setup(LAYOUT);
+    component.clearAll();
+    expect(component.colWidths()).toEqual({ project_name: 420 });
+    expect(component.isWrapped('project_name')).toBe(true);
+  });
+
+  it('dragging a header edge resizes the column; releasing the mouse stops it', () => {
+    const component = setup(null);
+    const table = document.createElement('table');
+    table.innerHTML = '<thead><tr><th>A</th></tr></thead>';
+    const th = table.querySelector('th') as HTMLElement;
+    vi.spyOn(th, 'getBoundingClientRect').mockReturnValue({ width: 150 } as DOMRect);
+    const handle = document.createElement('span');
+    th.appendChild(handle);
+    const down = new MouseEvent('mousedown', { clientX: 100, button: 0 });
+    Object.defineProperty(down, 'currentTarget', { value: handle });
+    component.startResize('block', down);
+    expect(component.resizing()).toBe(true);
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 160 }));
+    expect(component.colWidths()['block']).toBe(210);
+    document.dispatchEvent(new MouseEvent('mouseup'));
+    expect(component.resizing()).toBe(false);
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 400 }));
+    expect(component.colWidths()['block']).toBe(210); // no longer following the mouse
+  });
+
+  it('the first resize pins the other columns at their current width so only one moves', () => {
+    const component = setup(null);
+    const keys = component.columns().map((col: { key: string }) => col.key);
+    const table = document.createElement('table');
+    table.innerHTML = `<thead><tr>${keys.map(() => '<th></th>').join('')}</tr></thead>`;
+    const ths = Array.from(table.querySelectorAll('th'));
+    ths.forEach((th, i) =>
+      vi.spyOn(th, 'getBoundingClientRect').mockReturnValue({ width: 100 + i } as DOMRect),
+    );
+    const handle = document.createElement('span');
+    ths[2].appendChild(handle);
+    const down = new MouseEvent('mousedown', { clientX: 0, button: 0 });
+    Object.defineProperty(down, 'currentTarget', { value: handle });
+    component.startResize(keys[2], down);
+    document.dispatchEvent(new MouseEvent('mouseup'));
+    const widths = component.colWidths();
+    expect(widths['sl_no']).toBeUndefined(); // the serial column keeps its fixed width
+    expect(widths[keys[1]]).toBe(101);
+    expect(widths[keys[3]]).toBe(103);
+    expect(Object.keys(widths).length).toBe(keys.length - 1);
+  });
+
+  it('double-clicking a header edge fits the column to its widest cell and un-wraps it', () => {
+    const component = setup(null);
+    component.toggleWrapCol('block', { stopPropagation: vi.fn() } as unknown as Event);
+    const table = document.createElement('table');
+    table.innerHTML =
+      '<thead><tr><th>H</th><th>Block</th></tr></thead><tbody><tr><td>1</td><td>Sadar</td></tr><tr><td>2</td><td>Mohanpur and Kathalbari</td></tr></tbody>';
+    const widths = [60, 80, 230];
+    const cells = Array.from(table.querySelectorAll('tr')).map((tr) => tr.children[1] as HTMLElement);
+    cells.forEach((cell, i) =>
+      vi.spyOn(cell, 'getBoundingClientRect').mockReturnValue({ width: widths[i] } as DOMRect),
+    );
+    const th = table.querySelectorAll('th')[1];
+    const handle = document.createElement('span');
+    th.appendChild(handle);
+    const event = new MouseEvent('dblclick');
+    Object.defineProperty(event, 'currentTarget', { value: handle });
+    component.autoFit('block', event);
+    expect(component.colWidths()['block']).toBe(232);
+    expect(component.isWrapped('block')).toBe(false);
+    expect(table.classList.contains('sheet--measuring')).toBe(false); // measuring class removed
+  });
+
+  it('Undo changes returns to the saved view, including widths and wrapping', () => {
+    const component = setup(LAYOUT);
+    component.setColWidth('block', 200);
+    component.toggleWrapAll();
+    component.columnFilters.set({ block: 'Sadar' });
+    component.district = 'Banka';
+    component.sort = 'block';
+    expect(component.viewDirty).toBe(true);
+    component.undoChanges();
+    expect(component.viewDirty).toBe(false);
+    expect(component.colWidths()).toEqual({ project_name: 420 });
+    expect(component.wrapAll()).toBe(false);
+    expect(component.wrapCols()).toEqual(['project_name']);
+    expect(component.columnFilters()).toEqual(SAVED.filters);
+    expect(component.district).toBe('Araria');
+    expect(component.sort).toBe('district');
+    expect(api['saveProjectView']).not.toHaveBeenCalled(); // nothing is sent to the server
+    expect(component.savedView()).toEqual(LAYOUT);
+  });
+
+  it('Undo changes with nothing ever saved goes back to the defaults', () => {
+    const component = setup(null);
+    component.setColWidth('block', 200);
+    component.toggleWrapAll();
+    component.columnFilters.set({ block: 'Sadar' });
+    component.undoChanges();
+    expect(component.viewDirty).toBe(false);
+    expect(component.colWidths()).toEqual({});
+    expect(component.wrapAll()).toBe(false);
+    expect(component.columnFilters()).toEqual({});
+  });
+
+  it('Undo changes does nothing when there is nothing to undo', () => {
+    const component = setup(SAVED);
+    navigate.mockClear();
+    component.undoChanges();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('opens normally if the saved view cannot be loaded', () => {
     params = new BehaviorSubject(convertToParamMap({}));
     const component = setup(null);

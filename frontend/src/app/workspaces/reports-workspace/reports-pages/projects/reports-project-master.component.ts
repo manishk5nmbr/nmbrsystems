@@ -108,6 +108,12 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
 
   protected readonly loading = signal(false);
   protected readonly zoomed = signal(false);
+  // Column widths (px) and text wrapping: working state, kept by "Save My View".
+  protected readonly colWidths = signal<Record<string, number>>({});
+  protected readonly wrapAll = signal(false);
+  protected readonly wrapCols = signal<string[]>([]);
+  protected readonly hasColWidths = computed(() => Object.keys(this.colWidths()).length > 0);
+  protected readonly resizing = signal(false);
   protected readonly count = signal(0);
   protected readonly rows = signal<ReportProject[]>([]);
   protected readonly districts = signal<{ name: string; count: number }[]>([]);
@@ -166,6 +172,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     this.api.projectView().subscribe({
       next: (res) => {
         this.savedView.set(res.view);
+        this.applyLayout(res.view);
         this.subscribeToQuery(res.view);
       },
       error: () => this.subscribeToQuery(null),
@@ -223,6 +230,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.stopResize();
     if (this.searchTimer) {
       clearTimeout(this.searchTimer);
     }
@@ -590,22 +598,171 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
 
   private viewKey(view: ProjectViewPrefs | null): string {
     const v = view ?? { filters: {}, sort: '', dir: 'asc', district: '' };
+    const sortedKeys = <T>(obj: Record<string, T>) =>
+      Object.fromEntries(Object.entries(obj).sort(([a], [b]) => a.localeCompare(b)));
+    const wrapAll = !!v.wrap_all;
     return JSON.stringify({
-      filters: Object.fromEntries(Object.entries(v.filters).sort(([a], [b]) => a.localeCompare(b))),
+      filters: sortedKeys(v.filters),
       sort: v.sort,
       dir: v.sort ? v.dir : 'asc',
       district: v.district,
+      widths: sortedKeys(v.widths ?? {}),
+      wrap_all: wrapAll,
+      // With the whole table wrapped, the per-column list means nothing.
+      wrap_cols: wrapAll ? [] : [...(v.wrap_cols ?? [])].sort(),
     });
   }
 
   /** The view on screen right now. Search text, page and the highlighted row are not part of it. */
   private currentView(): ProjectViewPrefs {
-    return {
+    const view: ProjectViewPrefs = {
       filters: { ...this.columnFilters() },
       sort: this.sort,
       dir: this.sort && this.dir === 'desc' ? 'desc' : 'asc',
       district: this.district,
     };
+    // Sent only when set, like the server stores them.
+    if (this.hasColWidths()) {
+      view.widths = { ...this.colWidths() };
+    }
+    if (this.wrapAll()) {
+      view.wrap_all = true;
+    } else if (this.wrapCols().length) {
+      view.wrap_cols = [...this.wrapCols()];
+    }
+    return view;
+  }
+
+  /** Put a saved view's column widths and wrapping on screen (what is not saved is cleared). */
+  private applyLayout(view: ProjectViewPrefs | null): void {
+    this.colWidths.set({ ...(view?.widths ?? {}) });
+    this.wrapAll.set(!!view?.wrap_all);
+    this.wrapCols.set(view?.wrap_all ? [] : [...(view?.wrap_cols ?? [])]);
+  }
+
+  // --- Column width and text wrapping ------------------------------------------------------
+  protected static readonly MIN_COL_WIDTH = 56;
+  protected static readonly MAX_COL_WIDTH = 1200;
+  private dragCleanup: (() => void) | null = null;
+
+  /** Inline size for a resized column (header and cells); null leaves the default CSS width. */
+  protected colStyle(key: string): Record<string, string> | null {
+    const width = this.colWidths()[key];
+    if (!width) {
+      return null;
+    }
+    return { width: `${width}px`, 'min-width': `${width}px`, 'max-width': `${width}px` };
+  }
+
+  protected isWrapped(key: string): boolean {
+    return this.wrapAll() || this.wrapCols().includes(key);
+  }
+
+  protected toggleWrapAll(): void {
+    this.wrapAll.update((on) => !on);
+    this.wrapCols.set([]);
+  }
+
+  protected toggleWrapCol(key: string, event: Event): void {
+    event.stopPropagation();
+    if (this.wrapAll()) {
+      // Whole table was wrapped: switch it off for this column only.
+      this.wrapAll.set(false);
+      this.wrapCols.set(this.columns().map((col) => col.key).filter((k) => k !== key));
+      return;
+    }
+    this.wrapCols.update((keys) => (keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]));
+  }
+
+  /**
+   * First resize: pin every column at the width it has now, so only the dragged column
+   * changes (the table stops stretching to fill the screen once any width is set).
+   */
+  private freezeColWidths(th: HTMLElement): void {
+    if (this.hasColWidths()) {
+      return;
+    }
+    const frozen: Record<string, number> = {};
+    Array.from(th.parentElement?.children ?? []).forEach((cell, index) => {
+      const key = this.columns()[index]?.key;
+      if (key && key !== 'sl_no') {
+        frozen[key] = Math.round(
+          Math.min(ReportsProjectMasterComponent.MAX_COL_WIDTH, Math.max(ReportsProjectMasterComponent.MIN_COL_WIDTH, cell.getBoundingClientRect().width)),
+        );
+      }
+    });
+    this.colWidths.set(frozen);
+  }
+
+  private setColWidth(key: string, width: number): void {
+    const clamped = Math.round(
+      Math.min(ReportsProjectMasterComponent.MAX_COL_WIDTH, Math.max(ReportsProjectMasterComponent.MIN_COL_WIDTH, width)),
+    );
+    this.colWidths.update((widths) => ({ ...widths, [key]: clamped }));
+  }
+
+  /** Drag the right edge of a header to resize its column. */
+  protected startResize(key: string, event: MouseEvent): void {
+    if (event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation(); // not a sort click, not a double-click on the row
+    const th = (event.currentTarget as HTMLElement).closest('th');
+    if (!th) {
+      return;
+    }
+    this.stopResize();
+    const startX = event.clientX;
+    const startWidth = th.getBoundingClientRect().width;
+    this.freezeColWidths(th);
+    const move = (e: MouseEvent) => this.setColWidth(key, startWidth + (e.clientX - startX));
+    const up = () => this.stopResize();
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    this.resizing.set(true);
+    this.dragCleanup = () => {
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      this.resizing.set(false);
+    };
+  }
+
+  private stopResize(): void {
+    this.dragCleanup?.();
+    this.dragCleanup = null;
+  }
+
+  /** Double-click a header edge: fit the column to its longest cell, like Excel. */
+  protected autoFit(key: string, event: MouseEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.stopResize();
+    const th = (event.currentTarget as HTMLElement).closest('th');
+    const table = th?.closest('table');
+    if (!th || !table) {
+      return;
+    }
+    const index = Array.from(th.parentElement?.children ?? []).indexOf(th);
+    this.freezeColWidths(th);
+    // Let the table lay every column out at its natural one-line width, measure, then undo.
+    table.classList.add('sheet--measuring');
+    const widest = Math.ceil(
+      Math.max(
+        ...Array.from(table.rows).map((row) => row.cells[index]?.getBoundingClientRect().width ?? 0),
+      ),
+    );
+    table.classList.remove('sheet--measuring');
+    if (widest > 0) {
+      this.setColWidth(key, widest + 2);
+      // A fitted column shows its text on one line.
+      this.wrapAll.set(false);
+      this.wrapCols.update((keys) => keys.filter((k) => k !== key));
+    }
   }
 
   /** True when the screen differs from what was last saved (or from "nothing saved"). */
@@ -636,6 +793,26 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     });
   }
 
+  /**
+   * Throw away what is unsaved: filters, sort, district, column widths and wrapping go back to
+   * the last saved view (or to the defaults when nothing was ever saved). Search stays.
+   */
+  protected undoChanges(): void {
+    if (!this.viewDirty || this.viewSaving()) {
+      return;
+    }
+    const saved = this.savedView();
+    this.applyLayout(saved);
+    this.columnFilters.set({ ...(saved?.filters ?? {}) });
+    this.district = saved?.district ?? '';
+    this.sort = saved?.sort ?? '';
+    this.dir = saved?.sort && saved.dir === 'desc' ? 'desc' : 'asc';
+    this.page = 1;
+    this.pageInput = 1;
+    this.viewMessage.set('Changes undone.');
+    this.writeQuery();
+  }
+
   protected askResetView(): void {
     this.confirmViewReset.set(true);
   }
@@ -653,6 +830,7 @@ export class ReportsProjectMasterComponent implements OnInit, OnDestroy {
     this.api.resetProjectView().subscribe({
       next: () => {
         this.savedView.set(null);
+        this.applyLayout(null);
         this.viewSaving.set(false);
         this.confirmViewReset.set(false);
         this.viewMessage.set('Your saved view was removed.');

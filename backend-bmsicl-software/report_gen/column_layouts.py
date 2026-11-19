@@ -442,11 +442,71 @@ def clean_project_view(payload) -> dict:
     if sum(map(len, filters.values())) + len(district) > PROJECT_VIEW_MAX_TOTAL:
         raise ValueError("This view is too large to save")
 
-    return {"filters": filters, "sort": sort, "dir": direction, "district": district}
+    view = {"filters": filters, "sort": sort, "dir": direction, "district": district}
+    # Column widths and text wrapping are stored only when set, so a view without them
+    # keeps the exact shape it always had.
+    view.update(_clean_project_layout(data, allowed))
+    return view
+
+
+PROJECT_VIEW_MIN_WIDTH = 40
+PROJECT_VIEW_MAX_WIDTH = 1200
+
+
+def _clean_project_layout(data: dict, allowed: set) -> dict:
+    """Validate saved column widths (px) and text wrapping (whole table / chosen columns)."""
+    out = {}
+
+    raw_widths = data.get("widths")
+    if raw_widths is None:
+        raw_widths = {}
+    if not isinstance(raw_widths, dict):
+        raise ValueError("widths must be an object")
+    widths = {}
+    for key, value in raw_widths.items():
+        key = str(key)
+        if key not in allowed:
+            raise ValueError(f"Unknown width column: {key}")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("Column widths must be numbers")
+        if not PROJECT_VIEW_MIN_WIDTH <= value <= PROJECT_VIEW_MAX_WIDTH:
+            raise ValueError("A column width is out of range")
+        widths[key] = int(round(value))
+    if widths:
+        out["widths"] = widths
+
+    wrap_all = data.get("wrap_all")
+    if wrap_all is not None and not isinstance(wrap_all, bool):
+        raise ValueError("wrap_all must be true or false")
+    if wrap_all:
+        out["wrap_all"] = True
+
+    raw_wrap = data.get("wrap_cols")
+    if raw_wrap is None:
+        raw_wrap = []
+    if not isinstance(raw_wrap, list):
+        raise ValueError("wrap_cols must be a list")
+    wrap_cols = []
+    for key in raw_wrap:
+        if not isinstance(key, str) or key not in allowed:
+            raise ValueError("Unknown wrap column")
+        if key not in wrap_cols:
+            wrap_cols.append(key)
+    # Wrapping the whole table already covers every column.
+    if wrap_cols and not wrap_all:
+        out["wrap_cols"] = wrap_cols
+    return out
 
 
 def project_view_is_empty(view: dict) -> bool:
-    return not (view.get("filters") or view.get("sort") or view.get("district"))
+    return not (
+        view.get("filters")
+        or view.get("sort")
+        or view.get("district")
+        or view.get("widths")
+        or view.get("wrap_all")
+        or view.get("wrap_cols")
+    )
 
 
 def project_view_payload(row):
@@ -460,4 +520,9 @@ def project_view_payload(row):
         "dir": "desc" if stored.get("dir") == "desc" else "asc",
         "district": stored.get("district") or "",
     }
+    # Stored layout was validated on save; re-clean so a damaged row cannot leak bad values.
+    try:
+        view.update(_clean_project_layout(stored, {k for k, _l in default_column_pairs(PROJECT_VIEW_CODE)}))
+    except ValueError:
+        pass
     return None if project_view_is_empty(view) else view

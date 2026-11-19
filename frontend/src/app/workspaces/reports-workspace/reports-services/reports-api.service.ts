@@ -942,6 +942,12 @@ export interface ProjectViewPrefs {
   sort: string;
   dir: 'asc' | 'desc';
   district: string;
+  /** Column widths in px, by column key. Absent when none were resized. */
+  widths?: Record<string, number>;
+  /** Wrap the text of every column. */
+  wrap_all?: boolean;
+  /** Columns whose text wraps (unused when `wrap_all` is on). */
+  wrap_cols?: string[];
 }
 
 /** A login and the personal layouts it has saved (Admin/Super User view). */

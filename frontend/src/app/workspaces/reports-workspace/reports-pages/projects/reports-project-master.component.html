@@ -23,12 +23,34 @@
         <button type="button" class="ghost" (click)="clearAll()">Clear all</button>
       }
       @if (viewDirty) {
-        <span class="pill pill--warn" title="Your filters, sort or districts differ from your saved view">
+        <span
+          class="pill pill--warn"
+          title="Your filters, sort, districts, column widths or text wrapping differ from your saved view"
+        >
           Unsaved changes
         </span>
+        <button
+          type="button"
+          class="ghost"
+          title="Go back to your last saved view"
+          [disabled]="viewSaving()"
+          (click)="undoChanges()"
+        >
+          Undo changes
+        </button>
       } @else if (viewMessage()) {
         <span class="pill">{{ viewMessage() }}</span>
       }
+      <button
+        type="button"
+        class="ghost wrap-toggle"
+        [class.wrap-toggle--on]="wrapAll()"
+        [attr.aria-pressed]="wrapAll()"
+        title="Wrap the text of every column (use the icon in a column header for one column)"
+        (click)="toggleWrapAll()"
+      >
+        Wrap text
+      </button>
       <app-btn
         size="sm"
         variant="secondary"
@@ -164,11 +186,12 @@
         Loading register…
       </div>
     }
-    <table class="sheet">
+    <table class="sheet" [class.sheet--sized]="hasColWidths()" [class.sheet--resizing]="resizing()">
       <thead>
         <tr>
           @for (col of columns(); track col.key) {
             <th
+              [style]="colStyle(col.key)"
               [class.wrap]="col.wrap"
               [class.center]="col.align === 'center'"
               [class.col-filtered]="isFiltered(col.key)"
@@ -189,20 +212,43 @@
                   }
                 </button>
                 @if (col.key !== 'sl_no') {
+                  <button
+                    type="button"
+                    class="sheet-filter sheet-wrap"
+                    [class.sheet-wrap--on]="isWrapped(col.key)"
+                    [attr.aria-pressed]="isWrapped(col.key)"
+                    [attr.aria-label]="'Wrap text in ' + col.label"
+                    [attr.title]="isWrapped(col.key) ? 'Stop wrapping this column' : 'Wrap text in this column'"
+                    (click)="toggleWrapCol(col.key, $event)"
+                  >
+                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M2 4h12M2 8h9a2 2 0 0 1 0 4H8m0 0 1.6-1.6M8 12l1.6 1.6M2 12h3" /></svg>
+                  </button>
                   <button type="button" class="sheet-filter" [class.sheet-filter--on]="isFiltered(col.key)" [attr.aria-label]="'Filter ' + col.label" (click)="toggleFilter(col.key, $event)">
                     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M2 3h12L9.5 8.2V13l-3 1.5V8.2L2 3Z" /></svg>
                   </button>
+                  <span
+                    class="col-resizer"
+                    role="separator"
+                    aria-orientation="vertical"
+                    [attr.aria-label]="'Resize ' + col.label + ' column'"
+                    title="Drag to resize · double-click to fit"
+                    (mousedown)="startResize(col.key, $event)"
+                    (dblclick)="autoFit(col.key, $event)"
+                    (click)="$event.stopPropagation()"
+                  ></span>
                 }
               </div>
             </th>
           }
-          <th class="open-col">Actions</th>
+          @if (!zoomed()) {
+            <th class="open-col">Actions</th>
+          }
         </tr>
       </thead>
       <tbody>
         @if (!rows().length) {
           <tr>
-            <td class="sheet-empty" [attr.colspan]="columns().length + 1">
+            <td class="sheet-empty" [attr.colspan]="columns().length + (zoomed() ? 0 : 1)">
               {{
                 loading()
                   ? 'Loading register…'
@@ -223,7 +269,10 @@
             >
               @for (col of columns(); track col.key) {
                 <td
+                  [style]="colStyle(col.key)"
                   [class.wrap]="col.wrap"
+                  [class.wrapped]="isWrapped(col.key)"
+                  [class.sized]="!!colWidths()[col.key]"
                   [class.center]="col.align === 'center'"
                   [class.sticky]="col.key === 'sl_no'"
                   [class.col-filtered]="isFiltered(col.key)"
@@ -277,7 +326,7 @@
                     @if (col.wrap) {
                       <span
                         class="clamp"
-                        [class.clamp--open]="isSelected(row, col)"
+                        [class.clamp--open]="isSelected(row, col) || isWrapped(col.key)"
                         [title]="'' + (cell(row, col.key) || '')"
                         >{{ cell(row, col.key) }}</span
                       >
@@ -287,16 +336,18 @@
                   }
                 </td>
               }
-              <td class="open-col">
-                <div class="open-actions">
-                  <button type="button" class="open-row" (click)="openRecord(row, $event)">
-                    Edit
-                  </button>
-                  @if (canDeleteProject) {
-                    <button type="button" class="open-row open-row--delete" (click)="deleteProject(row, $event)">Delete</button>
-                  }
-                </div>
-              </td>
+              @if (!zoomed()) {
+                <td class="open-col">
+                  <div class="open-actions">
+                    <button type="button" class="open-row" (click)="openRecord(row, $event)">
+                      Edit
+                    </button>
+                    @if (canDeleteProject) {
+                      <button type="button" class="open-row open-row--delete" (click)="deleteProject(row, $event)">Delete</button>
+                    }
+                  </div>
+                </td>
+              }
             </tr>
           }
         }

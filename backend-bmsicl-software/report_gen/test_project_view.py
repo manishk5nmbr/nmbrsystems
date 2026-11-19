@@ -196,3 +196,73 @@ class ProjectViewApiTests(TestCase):
         self.post(self.a, {**VIEW, "user_id": self.b.id})
         self.assertIsNotNone(self.row(self.a))
         self.assertIsNone(self.row(self.b))
+
+
+@NO_TOOLBAR
+class ProjectViewLayoutTests(TestCase):
+    """Column widths and text wrapping saved with "Save My View"."""
+
+    def setUp(self):
+        self.a = _user("pvl-a")
+        self.client.force_login(self.a)
+
+    def post(self, body):
+        return self.client.post(f"{API}/project-view/", data=body, content_type="application/json")
+
+    def get(self):
+        return self.client.get(f"{API}/project-view/").json()["view"]
+
+    def test_widths_and_wrap_are_saved_and_restored(self):
+        body = {
+            **VIEW,
+            "widths": {"project_name": 420, "block": 90},
+            "wrap_cols": ["project_name"],
+        }
+        self.assertEqual(self.post(body).status_code, 200)
+        view = self.get()
+        self.assertEqual(view["widths"], {"project_name": 420, "block": 90})
+        self.assertEqual(view["wrap_cols"], ["project_name"])
+        self.assertNotIn("wrap_all", view)
+
+    def test_a_view_without_layout_keeps_its_old_shape(self):
+        self.post(VIEW)
+        self.assertEqual(self.get(), VIEW)
+
+    def test_a_layout_alone_is_a_saveable_view(self):
+        self.assertEqual(self.post({"wrap_all": True}).status_code, 200)
+        self.assertEqual(self.get()["wrap_all"], True)
+        self.assertEqual(self.post({"widths": {"block": 120}}).status_code, 200)
+        self.assertEqual(self.get()["widths"], {"block": 120})
+
+    def test_wrap_all_makes_the_column_list_unnecessary(self):
+        self.post({"wrap_all": True, "wrap_cols": ["block"]})
+        view = self.get()
+        self.assertTrue(view["wrap_all"])
+        self.assertNotIn("wrap_cols", view)
+
+    def test_bad_layout_values_are_refused_and_nothing_changes(self):
+        self.post(VIEW)
+        for bad in (
+            {"widths": {"not_a_column": 100}},
+            {"widths": {"block": "wide"}},
+            {"widths": {"block": True}},
+            {"widths": {"block": 5}},
+            {"widths": {"block": 5000}},
+            {"widths": [100]},
+            {"wrap_all": "yes"},
+            {"wrap_cols": "block"},
+            {"wrap_cols": ["not_a_column"]},
+            {"wrap_cols": [3]},
+        ):
+            self.assertEqual(self.post(bad).status_code, 400, bad)
+        self.assertEqual(self.get(), VIEW)
+
+    def test_clearing_everything_clears_the_view(self):
+        self.post({"widths": {"block": 120}, "wrap_all": True})
+        self.assertIsNone(self.post({"widths": {}, "wrap_all": False, "wrap_cols": []}).json()["view"])
+        self.assertIsNone(self.get())
+
+    def test_clean_rounds_widths_and_drops_duplicate_wrap_columns(self):
+        view = clean_project_view({"widths": {"block": 120.6}, "wrap_cols": ["block", "block"]})
+        self.assertEqual(view["widths"], {"block": 121})
+        self.assertEqual(view["wrap_cols"], ["block"])
