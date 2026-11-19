@@ -254,6 +254,84 @@ export interface ActivityEvent {
   can_undo: boolean;
 }
 
+export type TemplateScope = 'global' | 'all';
+export type TemplateKind = 'all' | 'excel' | 'ppt';
+
+export interface TemplateActivityParams {
+  fy?: number;
+  scope?: TemplateScope;
+  kind?: TemplateKind;
+}
+
+export interface TemplateTypeTotals {
+  total: number;
+  edits: number;
+  new: number;
+}
+
+export interface TemplateActivityMonth {
+  label: string;
+  year: number;
+  month: number;
+  excel: number;
+  ppt: number;
+  total: number;
+  no_history: boolean;
+  future: boolean;
+  to_date: boolean;
+}
+
+export interface TemplateActivityRow {
+  id: number;
+  entity_type: string;
+  type: 'Excel' | 'PPT';
+  name: string;
+  edits: number;
+  new: number;
+  created_on: string;
+  last_updated: string;
+  last_updated_by: string;
+  status: 'Global' | 'Personal' | 'Deleted';
+}
+
+export interface TemplateActivityMember {
+  id: number;
+  name: string;
+  excel_edits: number;
+  ppt_edits: number;
+  new: number;
+  total: number;
+  share_pct: number;
+  last_active: string;
+}
+
+export interface TemplateActivityReport {
+  fy: number;
+  fy_label: string;
+  fy_options: { value: number; label: string }[];
+  scope: TemplateScope;
+  kind: TemplateKind;
+  tracking_since: string;
+  totals: TemplateTypeTotals & { excel: TemplateTypeTotals; ppt: TemplateTypeTotals };
+  touched: number;
+  global_count: number;
+  stale_count: number;
+  months: TemplateActivityMonth[];
+  templates: TemplateActivityRow[];
+  members: TemplateActivityMember[];
+}
+
+export interface TemplateHistoryItem {
+  id: number;
+  action: string;
+  label: string;
+  detail: string;
+  when: string;
+  who: string;
+  counted: boolean;
+  same_session: boolean;
+}
+
 export interface ActivityFieldOption {
   key: string;
   label: string;
@@ -1152,6 +1230,20 @@ export class ReportsApiService {
       params: this.params(query),
       withCredentials: true,
     });
+  }
+
+  templateActivity(query: TemplateActivityParams = {}) {
+    return this.http.get<TemplateActivityReport>(`${this.apiUrl}/template-activity/`, {
+      params: this.params(query),
+      withCredentials: true,
+    });
+  }
+
+  templateActivityHistory(entityType: string, entityId: number, scope: TemplateScope) {
+    return this.http.get<{ items: TemplateHistoryItem[] }>(
+      `${this.apiUrl}/template-activity/${entityType}/${entityId}/history/`,
+      { params: { scope }, withCredentials: true },
+    );
   }
 
   undoActivity(eventId: number) {

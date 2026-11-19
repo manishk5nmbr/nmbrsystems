@@ -199,6 +199,14 @@ export const REPORTS_ROUTES: Routes = [
     pathMatch: 'full',
   },
   {
+    path: 'configuration/template-activity',
+    loadComponent: () =>
+      import('./reports-pages/configuration/reports-template-activity.component').then(
+        (m) => m.ReportsTemplateActivityComponent,
+      ),
+    canActivate: [adminGuard],
+  },
+  {
     path: 'configuration/access',
     loadComponent: () =>
       import('./reports-pages/configuration/reports-access-control.component').then(

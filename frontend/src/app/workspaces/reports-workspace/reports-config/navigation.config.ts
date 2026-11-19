@@ -81,6 +81,13 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
         icon: 'settings',
         module: 'configuration',
       },
+      // Admin + SU, like Access control ('access' = admin-level in hasModule).
+      {
+        label: 'Template Version Tracking',
+        route: '/reports/configuration/template-activity',
+        icon: 'chart',
+        module: 'access',
+      },
       { label: 'Access control', route: '/reports/configuration/access', icon: 'team', module: 'access' },
     ],
   },

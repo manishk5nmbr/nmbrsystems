@@ -8,5 +8,7 @@ class ReportGenConfig(AppConfig):
 
     def ready(self):
         from .audit import connect_audit_signals
+        from .template_activity import connect_template_signals
 
         connect_audit_signals()
+        connect_template_signals()

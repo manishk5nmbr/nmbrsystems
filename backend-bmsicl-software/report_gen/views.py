@@ -1845,6 +1845,9 @@ def activity_list(request):
     source = (request.GET.get("source") or "").strip()
     if source:
         qs = qs.filter(source=source)
+    else:
+        # Template events have their own page (Template Version Tracking).
+        qs = qs.exclude(source=ActivitySource.TEMPLATE)
     field = (request.GET.get("field") or "").strip()
     if field:
         qs = qs.filter(field=field)
@@ -1951,6 +1954,53 @@ def activity_list(request):
             ],
             "actors": actors,
         }
+    )
+
+
+@login_required
+@csrf_exempt
+@require_GET
+def template_activity(request):
+    """Template Version Tracking: yearly counts of Excel / PPT template changes."""
+    from .template_activity import build_report
+
+    denied = _admin_guard(request)
+    if denied:
+        return denied
+    try:
+        start_year = parse_int(request.GET.get("fy"))
+    except (TypeError, ValueError):
+        start_year = None
+    if start_year is not None and not 2000 <= start_year <= 2100:
+        # Not a real financial year; fall back to the current one instead of
+        # failing inside date maths (year 10000, negative or huge values).
+        start_year = None
+    scope = (request.GET.get("scope") or "global").strip().lower()
+    kind = (request.GET.get("kind") or "").strip().lower()
+    return JsonResponse(
+        build_report(
+            start_year=start_year or None,
+            global_only=scope != "all",
+            kind=kind if kind in ("excel", "ppt") else "",
+        )
+    )
+
+
+@login_required
+@csrf_exempt
+@require_GET
+def template_activity_history(request, entity_type, entity_id):
+    """Change history of one template, newest first."""
+    from .template_activity import ENTITY_MODEL, template_history
+
+    denied = _admin_guard(request)
+    if denied:
+        return denied
+    if entity_type not in ENTITY_MODEL:
+        return JsonResponse({"error": "Unknown template type."}, status=404)
+    scope = (request.GET.get("scope") or "global").strip().lower()
+    return JsonResponse(
+        {"items": template_history(entity_type, entity_id, global_only=scope != "all")}
     )
 
 

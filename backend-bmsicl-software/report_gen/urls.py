@@ -143,6 +143,12 @@ urlpatterns = [
     ),
     path("activity/", views.activity_list, name="activity_list"),
     path("activity/<int:event_id>/undo/", views.activity_undo, name="activity_undo"),
+    path("template-activity/", views.template_activity, name="template_activity"),
+    path(
+        "template-activity/<str:entity_type>/<int:entity_id>/history/",
+        views.template_activity_history,
+        name="template_activity_history",
+    ),
     path("audits/", views.record_audit_list, name="record_audit_lists"),
     path("project-audits/", views.projects_audit_lists, name="projects_audit_lists"),
     path(

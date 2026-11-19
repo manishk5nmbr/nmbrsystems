@@ -915,6 +915,7 @@ class ActivitySource(models.TextChoices):
     CELL = "cell", "Cell"
     IMPORT = "import", "Import"
     UNDO = "undo", "Undo"
+    TEMPLATE = "template", "Template"
 
 
 class ActivityEvent(BaseModel):

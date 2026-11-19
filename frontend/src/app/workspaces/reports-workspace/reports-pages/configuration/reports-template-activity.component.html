@@ -1,0 +1,272 @@
+<app-page-header
+  title="Template Version Tracking"
+  subtitle="How often the team creates and updates Excel and PPT report templates"
+>
+  <div actions class="filters">
+    <label>
+      Year
+      <select [(ngModel)]="fy" (ngModelChange)="load()" [disabled]="loading()">
+        @for (option of report()?.fy_options ?? []; track option.value) {
+          <option [ngValue]="option.value">{{ option.label }}</option>
+        }
+      </select>
+    </label>
+    <label>
+      Scope
+      <select [(ngModel)]="scope" (ngModelChange)="load()" [disabled]="loading()">
+        <option value="global">Global only</option>
+        <option value="all">All (incl. personal)</option>
+      </select>
+    </label>
+    <app-btn size="sm" [disabled]="!report()" (click)="download()">Download CSV</app-btn>
+  </div>
+</app-page-header>
+
+@if (error()) {
+  <p class="rg-error">{{ error() }}</p>
+}
+
+@if (loading() && !report()) {
+  <div class="panel gpms-card"><app-spinner /></div>
+}
+
+@if (report(); as data) {
+  @if (!data.tracking_since) {
+    <div class="notice" role="status">
+      <strong>No template changes recorded yet.</strong> They appear here after the first create,
+      edit or share of an Excel or PPT template. To load past history, an admin can run
+      <code>python manage.py backfill_template_activity</code> once on the server.
+    </div>
+  }
+  <div class="info" role="note">
+    <strong>How we count an edit:</strong> a change to a template's settings (columns, filters,
+    slides). Saves by the same person within 30 minutes count as one edit. Renames and sharing are
+    kept in history but not counted.
+    @if (scope === 'global') {
+      In <em>Global only</em>, a template counts as new when it is first shared to Global.
+    }
+    @if (data.tracking_since) {
+      Tracked from {{ data.tracking_since }}.
+    }
+  </div>
+
+  <div class="kpis">
+    <div class="kpi gpms-card">
+      <span class="kpi__label">Template updates this year</span>
+      <span class="kpi__value">{{ data.totals.total }}</span>
+      <span class="kpi__sub">{{ data.totals.edits }} edits · {{ data.totals.new }} new</span>
+    </div>
+    <div class="kpi gpms-card">
+      <span class="kpi__label">Excel templates</span>
+      <span class="kpi__value excel">{{ data.totals.excel.total }}</span>
+      <span class="kpi__sub"
+        >{{ data.totals.excel.edits }} edits · {{ data.totals.excel.new }} new</span
+      >
+    </div>
+    <div class="kpi gpms-card">
+      <span class="kpi__label">PPT templates</span>
+      <span class="kpi__value ppt">{{ data.totals.ppt.total }}</span>
+      <span class="kpi__sub">{{ data.totals.ppt.edits }} edits · {{ data.totals.ppt.new }} new</span>
+    </div>
+    <div class="kpi gpms-card">
+      <span class="kpi__label">Templates with activity</span>
+      <span class="kpi__value">{{ data.touched }}</span>
+      <span class="kpi__sub"
+        >{{ data.global_count }} Global today · {{ data.stale_count }} untouched 90+ days</span
+      >
+    </div>
+  </div>
+
+  <section class="panel gpms-card">
+    <header class="head">
+      <h2 class="panel__title">Updates per month</h2>
+      <div class="legend">
+        <span><i class="swatch excel-bg"></i>Excel</span>
+        <span><i class="swatch ppt-bg"></i>PPT</span>
+        <span><i class="swatch empty-bg"></i>No history recorded</span>
+      </div>
+    </header>
+    <div class="scroll">
+      <div class="chart">
+        <div class="bars">
+          @for (m of data.months; track m.label) {
+            <div class="bar-col">
+              @if (m.no_history) {
+                <div class="bar-empty"></div>
+              } @else if (m.total) {
+                <span class="bar-total">{{ m.total }}</span>
+                <div
+                  class="bar ppt-bg bar--top"
+                  [style.height.px]="barHeight(m.ppt)"
+                  [title]="'PPT: ' + m.ppt"
+                ></div>
+                <div
+                  class="bar excel-bg"
+                  [style.height.px]="barHeight(m.excel)"
+                  [title]="'Excel: ' + m.excel"
+                ></div>
+              }
+            </div>
+          }
+        </div>
+        @if (noHistoryCount()) {
+          <p class="chart-note" [style.width.%]="(noHistoryCount() / 12) * 100">
+            History starts when audit logging went live
+          </p>
+        }
+        <div class="months">
+          @for (m of data.months; track m.label) {
+            <span>
+              {{ m.label }}
+              @if (m.to_date) {
+                <small>(to date)</small>
+              }
+            </span>
+          }
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="split">
+    <section class="panel gpms-card split__main">
+      <header class="head">
+        <h2 class="panel__title">Templates by number of edits</h2>
+        <div class="tabs" role="group" aria-label="Template type">
+          @for (k of kinds; track k.value) {
+            <button
+              type="button"
+              [class.on]="kind() === k.value"
+              [attr.aria-pressed]="kind() === k.value"
+              (click)="kind.set(k.value)"
+            >
+              {{ k.label }}
+            </button>
+          }
+        </div>
+      </header>
+      @if (rows().length) {
+        <div class="scroll">
+          <table class="grid">
+            <thead>
+              <tr>
+                <th>Template</th>
+                <th>Type</th>
+                <th>Edits</th>
+                <th>Created on</th>
+                <th>Last updated</th>
+                <th>Last updated by</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of rows(); track row.entity_type + row.id) {
+                <tr [class.selected]="isSelected(row)">
+                  <td>
+                    <button type="button" class="link" (click)="select(row)">
+                      {{ row.name || '(untitled)' }}
+                    </button>
+                  </td>
+                  <td [class.excel]="row.type === 'Excel'" [class.ppt]="row.type === 'PPT'">
+                    {{ row.type }}
+                  </td>
+                  <td>
+                    <span class="edits">
+                      <i
+                        [class.excel-bg]="row.type === 'Excel'"
+                        [class.ppt-bg]="row.type === 'PPT'"
+                        [style.width.px]="editBarWidth(row.edits)"
+                      ></i>
+                      <b>{{ row.edits }}</b>
+                    </span>
+                  </td>
+                  <td>{{ row.created_on }}</td>
+                  <td>{{ row.last_updated }}</td>
+                  <td>{{ row.last_updated_by }}</td>
+                  <td [class.deleted]="row.status === 'Deleted'">{{ row.status }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="foot">
+          Showing {{ rows().length }} · click a template name to see its change history
+        </p>
+      } @else {
+        <p class="empty">No template changes in {{ data.fy_label }} for this view.</p>
+      }
+    </section>
+
+    <section class="panel gpms-card split__side">
+      <span class="kpi__label">Change history</span>
+      @if (selected(); as sel) {
+        <h2 class="panel__title">{{ sel.name || '(untitled)' }}</h2>
+        <p class="kpi__sub">{{ sel.type }} · {{ sel.edits }} counted edits · {{ sel.status }}</p>
+        @if (historyLoading()) {
+          <app-spinner />
+        } @else {
+          <ol class="history">
+            @for (item of history(); track item.id) {
+              <li>
+                <i class="dot" [attr.data-action]="item.action"></i>
+                <div>
+                  <div>
+                    <b>{{ item.label }}</b>
+                    <span class="tag" [class.tag--on]="item.counted && !item.same_session">
+                      {{ historyTag(item) }}
+                    </span>
+                  </div>
+                  <div class="history__detail">{{ item.detail }}</div>
+                  <div class="kpi__sub">{{ item.when }} · {{ item.who || 'System' }}</div>
+                </div>
+              </li>
+            }
+          </ol>
+        }
+      } @else {
+        <p class="empty">Pick a template to see what changed and when.</p>
+      }
+    </section>
+  </div>
+
+  <section class="panel gpms-card">
+    <header class="head"><h2 class="panel__title">Updates by member</h2></header>
+    @if (data.members.length) {
+      <div class="scroll">
+        <table class="grid">
+          <thead>
+            <tr>
+              <th>Member</th>
+              <th>Excel edits</th>
+              <th>PPT edits</th>
+              <th>New</th>
+              <th>Total</th>
+              <th>Share of total</th>
+              <th>Last active</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (m of data.members; track m.id) {
+              <tr>
+                <td>{{ m.name }}</td>
+                <td class="excel">{{ m.excel_edits }}</td>
+                <td class="ppt">{{ m.ppt_edits }}</td>
+                <td>{{ m.new }}</td>
+                <td><b>{{ m.total }}</b></td>
+                <td>
+                  <span class="share">
+                    <span class="share__track"><i [style.width.%]="m.share_pct"></i></span>
+                    {{ m.share_pct }}%
+                  </span>
+                </td>
+                <td>{{ m.last_active }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="empty">No member activity in {{ data.fy_label }}.</p>
+    }
+  </section>
+}
