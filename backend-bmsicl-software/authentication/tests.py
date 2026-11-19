@@ -132,12 +132,12 @@ class AccessControlTests(TestCase):
         self.assertEqual(saved.json()["user"]["access"]["assigned_district_ids"], [self.patna.id])
 
         self.client.force_login(self.editor)
-        all_allowed = self.client.get("/api/app/report-gen/projects/")
+        all_allowed = self.client.get("/api/app/report-gen/project-master/")
         self.assertEqual(all_allowed.status_code, 200)
         names = [row["project_name"] for row in all_allowed.json()["projects"]]
         self.assertEqual(names, ["Patna HWC"])
 
-        other = self.client.get(f"/api/app/report-gen/projects/?scope_district={self.gaya.id}")
+        other = self.client.get(f"/api/app/report-gen/project-master/?scope_district={self.gaya.id}")
         self.assertEqual(other.json()["count"], 0)
 
     def test_unassigned_editor_uses_default_all_district_scope(self):
@@ -189,7 +189,7 @@ class AccessControlTests(TestCase):
             content_type="application/json",
         )
         self.client.force_login(self.editor)
-        response = self.client.get("/api/app/report-gen/projects/")
+        response = self.client.get("/api/app/report-gen/project-master/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["projects"], [])
 
@@ -197,7 +197,7 @@ class AccessControlTests(TestCase):
         from datetime import timedelta
 
         from django.utils import timezone
-        from report_gen.models import Project, ProjectProgression
+        from report_gen.models import Project, PhysicalProgress
 
         project = Project.objects.get(natural_key="nk-patna")
         self.client.force_login(self.admin)
@@ -216,44 +216,41 @@ class AccessControlTests(TestCase):
             },
             content_type="application/json",
         )
-        own = ProjectProgression.objects.create(
+        own = PhysicalProgress.objects.create(
             project=project,
             report_date=timezone.localdate(),
             created_by=self.editor,
         )
-        other = ProjectProgression.objects.create(
+        other = PhysicalProgress.objects.create(
             project=project,
             report_date=timezone.localdate() - timedelta(days=1),
             created_by=self.admin,
         )
-        expired = ProjectProgression.objects.create(
+        expired = PhysicalProgress.objects.create(
             project=project,
             report_date=timezone.localdate() - timedelta(days=2),
             created_by=self.editor,
         )
-        ProjectProgression.objects.filter(pk=expired.pk).update(
-            created_date=timezone.now() - timedelta(days=10)
+        PhysicalProgress.objects.filter(pk=expired.pk).update(
+            created_on=timezone.now() - timedelta(days=10)
         )
 
         self.client.force_login(self.editor)
         own_ok = self.client.post(
-            f"/api/app/report-gen/projects/{project.id}/progressions/{own.id}/",
-            data={"comments": "mine"},
-            content_type="application/json",
+            f"/api/app/report-gen/projects/{project.id}/lifecycle/physical-progress/{own.id}/",
+            data={"remarks": "mine", "physical_pct": "10"},
         )
-        self.assertEqual(own_ok.status_code, 200)
+        self.assertEqual(own_ok.status_code, 200, own_ok.content)
 
         other_denied = self.client.post(
-            f"/api/app/report-gen/projects/{project.id}/progressions/{other.id}/",
-            data={"comments": "not mine"},
-            content_type="application/json",
+            f"/api/app/report-gen/projects/{project.id}/lifecycle/physical-progress/{other.id}/",
+            data={"remarks": "not mine", "physical_pct": "10"},
         )
         self.assertEqual(other_denied.status_code, 403)
 
         expired_denied = self.client.post(
-            f"/api/app/report-gen/projects/{project.id}/progressions/{expired.id}/",
-            data={"comments": "too old"},
-            content_type="application/json",
+            f"/api/app/report-gen/projects/{project.id}/lifecycle/physical-progress/{expired.id}/",
+            data={"remarks": "too old", "physical_pct": "10"},
         )
         self.assertEqual(expired_denied.status_code, 403)
 
@@ -285,7 +282,7 @@ class AccessControlTests(TestCase):
         from datetime import timedelta
 
         from django.utils import timezone
-        from report_gen.models import Project, ProjectProgression
+        from report_gen.models import Project, PhysicalProgress
 
         project = Project.objects.get(natural_key="nk-patna")
         self.client.force_login(self.admin)
@@ -301,38 +298,36 @@ class AccessControlTests(TestCase):
             },
             content_type="application/json",
         )
-        same_day = ProjectProgression.objects.create(
+        same_day = PhysicalProgress.objects.create(
             project=project,
             report_date=timezone.localdate(),
             created_by=self.editor,
         )
-        previous_day = ProjectProgression.objects.create(
+        previous_day = PhysicalProgress.objects.create(
             project=project,
             report_date=timezone.localdate() - timedelta(days=1),
             created_by=self.editor,
         )
-        ProjectProgression.objects.filter(pk=previous_day.pk).update(
-            created_date=timezone.now() - timedelta(days=1)
+        PhysicalProgress.objects.filter(pk=previous_day.pk).update(
+            created_on=timezone.now() - timedelta(days=1)
         )
 
         self.client.force_login(self.editor)
         same_ok = self.client.post(
-            f"/api/app/report-gen/projects/{project.id}/progressions/{same_day.id}/",
-            data={"comments": "today"},
-            content_type="application/json",
+            f"/api/app/report-gen/projects/{project.id}/lifecycle/physical-progress/{same_day.id}/",
+            data={"remarks": "today", "physical_pct": "10"},
         )
-        self.assertEqual(same_ok.status_code, 200)
+        self.assertEqual(same_ok.status_code, 200, same_ok.content)
 
         previous_denied = self.client.post(
-            f"/api/app/report-gen/projects/{project.id}/progressions/{previous_day.id}/",
-            data={"comments": "yesterday"},
-            content_type="application/json",
+            f"/api/app/report-gen/projects/{project.id}/lifecycle/physical-progress/{previous_day.id}/",
+            data={"remarks": "yesterday", "physical_pct": "10"},
         )
         self.assertEqual(previous_denied.status_code, 403)
 
     def test_minus_one_blocks_edit_and_delete(self):
         from django.utils import timezone
-        from report_gen.models import Project, ProjectProgression
+        from report_gen.models import Project, PhysicalProgress
 
         project = Project.objects.get(natural_key="nk-patna")
         self.client.force_login(self.admin)
@@ -351,7 +346,7 @@ class AccessControlTests(TestCase):
             },
             content_type="application/json",
         )
-        row = ProjectProgression.objects.create(
+        row = PhysicalProgress.objects.create(
             project=project,
             report_date=timezone.localdate(),
             created_by=self.editor,
@@ -359,15 +354,14 @@ class AccessControlTests(TestCase):
 
         self.client.force_login(self.editor)
         edit_denied = self.client.post(
-            f"/api/app/report-gen/projects/{project.id}/progressions/{row.id}/",
-            data={"comments": "blocked"},
-            content_type="application/json",
+            f"/api/app/report-gen/projects/{project.id}/lifecycle/physical-progress/{row.id}/",
+            data={"remarks": "blocked", "physical_pct": "10"},
         )
         self.assertEqual(edit_denied.status_code, 403)
         self.assertIn("not allowed", edit_denied.json()["error"])
 
         delete_denied = self.client.post(
-            f"/api/app/report-gen/projects/{project.id}/progressions/{row.id}/delete/"
+            f"/api/app/report-gen/projects/{project.id}/lifecycle/physical-progress/{row.id}/delete/"
         )
         self.assertEqual(delete_denied.status_code, 403)
         self.assertIn("not allowed", delete_denied.json()["error"])
