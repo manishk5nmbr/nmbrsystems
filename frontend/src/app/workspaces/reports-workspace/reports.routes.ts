@@ -110,6 +110,14 @@ export const REPORTS_ROUTES: Routes = [
       ),
   },
   {
+    path: 'configuration/report-downloads',
+    loadComponent: () =>
+      import('./reports-pages/configuration/reports-report-downloads.component').then(
+        (m) => m.ReportsReportDownloadsComponent,
+      ),
+    canActivate: [suGuard],
+  },
+  {
     path: 'configuration/software',
     loadComponent: () =>
       import('./reports-pages/configuration/reports-software-config.component').then(

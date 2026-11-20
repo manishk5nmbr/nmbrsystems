@@ -95,6 +95,12 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
         module: 'access',
       },
       { label: 'Access control', route: '/reports/configuration/access', icon: 'team', module: 'access' },
+      {
+        label: 'Report Downloads',
+        route: '/reports/configuration/report-downloads',
+        icon: 'chart',
+        module: 'configuration',
+      },
     ],
   },
   { label: 'Workspaces', route: '/', icon: 'play', group: 'Other systems' },

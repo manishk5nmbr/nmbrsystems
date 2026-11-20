@@ -1398,6 +1398,7 @@ export class ReportsPresentationsComponent {
       title: this.settings.title || '',
       setup_filters: this.buildSetupFilters(),
       settings: { ...this.settings },
+      preset_id: this.activePreset()?.id,
     };
   }
 

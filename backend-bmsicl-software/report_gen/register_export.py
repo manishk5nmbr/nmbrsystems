@@ -16,6 +16,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 
+from .downloads import resolve_register, track_download
 from .generators import excel_filename
 from .interactive import _safe_sheet_title
 from .master_grid import (
@@ -318,6 +319,7 @@ def scheme_pdf_bytes(
 @login_required
 @csrf_exempt
 @require_GET
+@track_download(resolve_register)
 def project_master_export(request):
     rows = _export_rows(request)
     file = request.GET.get("file")

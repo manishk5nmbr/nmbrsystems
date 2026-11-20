@@ -1192,6 +1192,7 @@ export class ReportsInteractiveComponent {
       sort: sortKey || STATUS_PRIORITY_SORT_KEY,
       dir: sortKey && sortKey !== STATUS_PRIORITY_SORT_KEY ? this.dir() : 'asc',
       include_district_summary: this.includeDistrictSummary(),
+      preset_id: this.activePreset()?.id,
     };
   }
 

@@ -26,6 +26,9 @@ from .abstract import ABS_DEFINITION
 from .activity import FIELD_LABELS, record_activity, serialize_activity_event
 from .cleanup import (cleanup_columns, column_profile, merge_column,
                       merge_message)
+from .downloads import (resolve_ingest_export, resolve_interactive,
+                        resolve_presentation, resolve_preview_report,
+                        resolve_project_blocks, resolve_run, track_download)
 from .generators import (SCHEME_EXTRACTS, _data_style, _header_style,
                          build_report_preview, excel_filename, generate_report)
 from .interactive import (build_interactive_preview, build_interactive_setup,
@@ -2147,6 +2150,7 @@ def ingest_template(request):
 
 @login_required
 @require_GET
+@track_download(resolve_ingest_export)
 def ingest_export(request):
     """Download full data: every visible project with its Project Code, in the
     import layout, so it can be edited and uploaded back to update them.
@@ -2643,6 +2647,7 @@ def _filter_preview_rows(rows, sheet, filters, sort_key, direction):
 @login_required
 @csrf_exempt
 @require_POST
+@track_download(resolve_preview_report)
 def preview_export(request, code):
     code = (code or "").upper()
     payload = parse_request_body(request) or {}
@@ -2752,6 +2757,7 @@ def interactive_preview(request):
 @login_required
 @csrf_exempt
 @require_POST
+@track_download(resolve_interactive)
 def interactive_export(request):
     try:
         payload, as_on, preview = _interactive_payload(request)
@@ -3070,6 +3076,7 @@ def presentations_preview(request):
 @login_required
 @csrf_exempt
 @require_POST
+@track_download(resolve_presentation)
 def presentations_export(request):
     body = parse_request_body(request) or {}
     if body.get("export_mode") == "blocks":
@@ -3231,6 +3238,7 @@ def run_list(request):
 @login_required
 @csrf_exempt
 @require_GET
+@track_download(resolve_run)
 def run_download(request, run_id):
     run = ReportRun.objects.filter(pk=run_id).first()
     if not run or not run.output_file:
@@ -5207,6 +5215,7 @@ def _physical_progress_work_row(request, project_id, row_id):
 
 
 @login_required
+@track_download(resolve_project_blocks)
 def physical_progress_work_export_blocks(request, project_id):
     """Download a PPT with one slide per block of this project's physical progress."""
     if request.method != "GET":

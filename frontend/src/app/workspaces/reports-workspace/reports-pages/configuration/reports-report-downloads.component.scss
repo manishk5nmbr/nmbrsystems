@@ -1,0 +1,399 @@
+$excel: var(--gpms-success);
+$ppt: #c2570c;
+
+:host {
+  display: block;
+}
+
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+  margin-bottom: var(--gpms-space-lg);
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--gpms-text-muted);
+  }
+
+  input,
+  select {
+    padding: 0.4rem 0.3rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: var(--gpms-radius);
+    font: inherit;
+    font-weight: 500;
+    color: var(--gpms-text);
+    background: #fff;
+  }
+
+  &__actions {
+    display: flex;
+    gap: 0.5rem;
+    margin-left: auto;
+  }
+}
+
+.scope-note {
+  margin: 0 0 var(--gpms-space-lg);
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--gpms-border);
+  border-radius: var(--gpms-radius);
+  background: var(--gpms-primary-muted);
+  font-size: 0.78rem;
+  color: var(--gpms-text);
+}
+
+.scope-badge {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--gpms-primary-muted);
+  color: var(--gpms-primary-dark);
+  font-size: 0.7rem;
+  font-weight: 600;
+
+  &.personal {
+    background: rgb(90 90 120 / 0.12);
+    color: var(--gpms-text-muted);
+  }
+}
+
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 2.5rem 1rem;
+  color: var(--gpms-text-muted);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--gpms-space-lg);
+  margin-bottom: var(--gpms-space-lg);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.9rem 1.1rem;
+
+  &__label {
+    font-size: 0.75rem;
+    color: var(--gpms-text-muted);
+  }
+
+  &__value {
+    font-size: 1.75rem;
+    line-height: 1.2;
+
+    &.excel {
+      color: $excel;
+    }
+
+    &.ppt {
+      color: $ppt;
+    }
+  }
+
+  &__note {
+    font-size: 0.75rem;
+    color: var(--gpms-text-muted);
+
+    &.up {
+      color: var(--gpms-success);
+    }
+
+    &.down {
+      color: var(--gpms-danger);
+    }
+  }
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gpms-space-lg);
+  margin-bottom: var(--gpms-space-lg);
+
+  @media (min-width: 1100px) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+}
+
+.panel {
+  padding: 0.9rem 0 0;
+  margin-bottom: var(--gpms-space-lg);
+
+  .grid & {
+    margin-bottom: 0;
+  }
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0 1.1rem 0.6rem;
+
+    h2 {
+      margin: 0;
+      font-size: 0.95rem;
+    }
+  }
+
+  &__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.6rem 1.1rem;
+    font-size: 0.75rem;
+    color: var(--gpms-text-muted);
+  }
+
+  &__empty {
+    padding: 2rem 1rem;
+    text-align: center;
+    color: var(--gpms-text-muted);
+    font-size: 0.875rem;
+  }
+}
+
+.muted {
+  font-size: 0.75rem;
+  color: var(--gpms-text-muted);
+}
+
+.legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--gpms-text-muted);
+}
+
+.dot {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 2px;
+
+  &.excel {
+    background: $excel;
+  }
+
+  &.ppt {
+    background: $ppt;
+  }
+}
+
+.chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 0 0.6rem 0.8rem;
+
+  .grid-line {
+    stroke: var(--gpms-border);
+    stroke-width: 1;
+  }
+
+  .axis {
+    font-size: 10px;
+    fill: var(--gpms-text-muted);
+  }
+
+  .line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+
+    &.excel {
+      stroke: $excel;
+    }
+
+    &.ppt {
+      stroke: $ppt;
+    }
+  }
+
+  .pt.excel {
+    fill: $excel;
+  }
+
+  .pt.ppt {
+    fill: $ppt;
+  }
+}
+
+.tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+
+  button {
+    padding: 0.25rem 0.7rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: var(--gpms-radius);
+    background: #fff;
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: pointer;
+
+    &.on {
+      background: var(--gpms-primary);
+      border-color: var(--gpms-primary);
+      color: var(--gpms-text-inverse);
+    }
+  }
+
+  input {
+    width: 7rem;
+    margin-left: 0.4rem;
+    padding: 0.28rem 0.5rem;
+    border: 1px solid var(--gpms-border-strong);
+    border-radius: var(--gpms-radius);
+    font: inherit;
+    font-size: 0.75rem;
+  }
+}
+
+.scroll {
+  max-height: 22rem;
+  overflow: auto;
+}
+
+.rg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--gpms-border);
+    vertical-align: middle;
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: var(--gpms-surface);
+    font-size: 0.7rem;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--gpms-text-muted);
+    white-space: nowrap;
+  }
+
+  .pick {
+    cursor: pointer;
+
+    &:hover,
+    &.active {
+      background: var(--gpms-primary-muted);
+    }
+  }
+}
+
+.sort {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: rgb(21 128 61 / 0.12);
+  color: $excel;
+  font-size: 0.7rem;
+  font-weight: 600;
+
+  &.ppt {
+    background: rgb(194 87 12 / 0.12);
+    color: $ppt;
+  }
+}
+
+.bar {
+  display: inline-block;
+  width: 6rem;
+  margin-right: 0.5rem;
+  vertical-align: middle;
+
+  i {
+    display: block;
+    height: 0.6rem;
+    border-radius: 2px;
+    background: $excel;
+
+    &.ppt {
+      background: $ppt;
+    }
+  }
+}
+
+.filters-cell {
+  max-width: 28rem;
+  overflow-wrap: anywhere;
+  color: var(--gpms-text-muted);
+}
+
+.never {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0.3rem 0.15rem 0.7rem;
+  border-radius: 999px;
+  background: var(--gpms-primary-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+
+  button {
+    border: 0;
+    background: none;
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+}
+
+.pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}

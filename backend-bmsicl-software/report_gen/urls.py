@@ -3,6 +3,7 @@ from django.urls import path
 from . import (
     allocation_api,
     amount_brackets,
+    downloads,
     master_crud,
     master_grid,
     register_export,
@@ -148,6 +149,16 @@ urlpatterns = [
         name="project_lifecycle_item",
     ),
     path("activity/", views.activity_list, name="activity_list"),
+    path(
+        "report-downloads/stats/",
+        downloads.report_download_stats,
+        name="report_download_stats",
+    ),
+    path(
+        "report-downloads/export/",
+        downloads.report_download_export,
+        name="report_download_export",
+    ),
     path("activity/<int:event_id>/undo/", views.activity_undo, name="activity_undo"),
     path("template-activity/", views.template_activity, name="template_activity"),
     path(

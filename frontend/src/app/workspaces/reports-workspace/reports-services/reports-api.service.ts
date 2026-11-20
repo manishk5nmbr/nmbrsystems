@@ -407,6 +407,95 @@ export interface ActivityListParams {
   offset?: number;
 }
 
+export type ReportDownloadKind = 'excel' | 'ppt';
+
+/** Report Downloads scope: Global reports, Personal ones (private presets, unsaved views), or both. */
+export type DownloadScope = 'global' | 'personal' | 'all';
+
+export interface ReportDownloadCards {
+  total: number;
+  excel: number;
+  ppt: number;
+  previous_total: number;
+  /** Null when the previous period had no downloads. */
+  change_pct: number | null;
+  reports_downloaded: number;
+  reports_total: number;
+}
+
+/** One point on the chart: a week, a month or a financial-year quarter. */
+export interface ReportDownloadPeriod {
+  /** First day of the period, ISO date. */
+  start: string;
+  /** Axis label, e.g. "W46", "Nov 2026" or "Q3 FY26–27". */
+  label: string;
+  excel: number;
+  ppt: number;
+}
+
+export interface ReportDownloadWeek extends ReportDownloadPeriod {
+  week_start: string;
+  week: number;
+}
+
+export interface ReportDownloadReportRow {
+  key: string;
+  name: string;
+  kind: ReportDownloadKind;
+  downloads: number;
+  users: number;
+  last: string | null;
+}
+
+export interface ReportDownloadEntry {
+  id: number;
+  created_date: string;
+  user_id: number | null;
+  user_name: string;
+  kind: ReportDownloadKind;
+  report_key: string;
+  report_name: string;
+  file_name: string;
+  filters_text: string;
+  /** Global when the download happened; Personal otherwise. */
+  is_global: boolean;
+}
+
+export interface ReportDownloadUserRow {
+  user_id: number | null;
+  name: string;
+  downloads: number;
+  excel: number;
+  ppt: number;
+  /** Distinct reports / presets this user downloaded. */
+  reports: number;
+  last: string | null;
+}
+
+export interface ReportDownloadStats {
+  scope: DownloadScope;
+  range: { from: string; to: string };
+  cards: ReportDownloadCards;
+  weekly: ReportDownloadWeek[];
+  monthly: ReportDownloadPeriod[];
+  /** Financial-year quarters (April to March). */
+  quarterly: ReportDownloadPeriod[];
+  reports: ReportDownloadReportRow[];
+  users: ReportDownloadUserRow[];
+  recent: { count: number; limit: number; offset: number; items: ReportDownloadEntry[] };
+}
+
+export interface ReportDownloadParams {
+  from?: string;
+  to?: string;
+  /** 'global' (default), 'personal', or 'all' (both). */
+  scope?: DownloadScope;
+  report_key?: string;
+  user_id?: number;
+  limit?: number;
+  offset?: number;
+}
+
 export interface ReportRun {
   id: number;
   code: string;
@@ -636,6 +725,8 @@ export interface InteractiveSetup {
 
 export interface InteractiveQuery {
   as_on_date?: string;
+  /** Saved report this view was opened from; only used to name the download in the statistics. */
+  preset_id?: number;
   sheet_by: string;
   columns: string[];
   sheet?: string;
@@ -914,6 +1005,8 @@ export interface PresentationPreview {
 
 export interface PresentationQuery {
   as_on_date?: string;
+  /** Saved report this deck was opened from; only used to name the download in the statistics. */
+  preset_id?: number;
   template: string;
   title?: string;
   setup_filters?: SetupFilters;
@@ -1316,11 +1409,26 @@ export class ReportsApiService {
     });
   }
 
+  reportDownloadStats(query: ReportDownloadParams = {}) {
+    return this.http.get<ReportDownloadStats>(`${this.apiUrl}/report-downloads/stats/`, {
+      params: this.params(query),
+      withCredentials: true,
+    });
+  }
+
   templateActivityHistory(entityType: string, entityId: number, scope: TemplateScope) {
     return this.http.get<{ items: TemplateHistoryItem[] }>(
       `${this.apiUrl}/template-activity/${entityType}/${entityId}/history/`,
       { params: { scope }, withCredentials: true },
     );
+  }
+
+  exportReportDownloadStats(query: ReportDownloadParams = {}) {
+    return this.http.get(`${this.apiUrl}/report-downloads/export/`, {
+      params: this.params(query),
+      responseType: 'blob',
+      withCredentials: true,
+    });
   }
 
   undoActivity(eventId: number) {
