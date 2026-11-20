@@ -28,6 +28,19 @@ export const REPORTS_ROUTES: Routes = [
     canActivate: [reportsModuleGuard],
     data: { module: 'dashboard' },
   },
+  // TODO(extension-analytics): Under development, so the route is disabled and the page
+  // cannot be opened. The API (extension-analytics/) is already deployed. Enable this
+  // route together with the menu item in navigation.config.ts once the planned
+  // enhancements are done.
+  // {
+  //   path: 'extension-analytics',
+  //   loadComponent: () =>
+  //     import('./reports-pages/extension-analytics/extension-analytics.component').then(
+  //       (m) => m.ExtensionAnalyticsComponent,
+  //     ),
+  //   canActivate: [reportsModuleGuard],
+  //   data: { module: 'dashboard' },
+  // },
   { path: 'ingest', redirectTo: '/reports/ingest/import', pathMatch: 'full' },
   { path: 'ingest/fields', redirectTo: '/reports/ingest/fields/districts', pathMatch: 'full' },
   {

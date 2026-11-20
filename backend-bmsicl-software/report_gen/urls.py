@@ -4,6 +4,7 @@ from . import (
     allocation_api,
     amount_brackets,
     downloads,
+    extension_analytics,
     master_crud,
     master_grid,
     register_export,
@@ -27,6 +28,13 @@ urlpatterns = [
         "amount-brackets/",
         amount_brackets.amount_bracket_dashboard,
         name="amount_bracket_dashboard",
+    ),
+    # TODO(extension-analytics): API is live; the UI that calls it is hidden until the
+    # feature is enhanced (see extension_analytics.py).
+    path(
+        "extension-analytics/",
+        extension_analytics.extension_analytics,
+        name="extension_analytics",
     ),
     path("seed/", views.seed, name="seed"),
     path("names/official-geo/", views.official_geo, name="official_geo"),

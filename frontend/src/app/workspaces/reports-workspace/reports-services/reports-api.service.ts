@@ -55,6 +55,64 @@ export interface SchemeDashboardScheme {
   count?: number;
 }
 
+// TODO(extension-analytics): Under development. These types and extensionAnalytics()
+// match the deployed API; the page that uses them is hidden until it is enhanced.
+export interface ExtensionCount {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface ExtensionProject {
+  project_id: number;
+  project_code: string;
+  project_name: string;
+  district: string;
+  scheme: string;
+  status: string;
+  extensions: number;
+  extension_days: number;
+  band: string;
+  reasons: string[];
+  original_start: string | null;
+  original_end: string | null;
+  original_days: number | null;
+  latest_expected_completion: string | null;
+  past_due: boolean;
+  days_overdue: number;
+  repeat: boolean;
+}
+
+export interface ExtensionTimelineRow {
+  project_id: number;
+  project_name: string;
+  district: string;
+  original_days: number | null;
+  extension_days: number;
+  extensions: number;
+}
+
+export interface ExtensionAnalytics {
+  as_on: string;
+  district: number | null;
+  districts: { id: number; name: string }[];
+  cards: {
+    projects_extended: number;
+    extensions: number;
+    total_days: number;
+    average_days: number;
+    repeat_projects: number;
+    past_due_projects: number;
+  };
+  lengths: ExtensionCount[];
+  reasons: ExtensionCount[];
+  repeat: ExtensionCount[];
+  repeat_projects: ExtensionProject[];
+  past_due: ExtensionProject[];
+  timeline: ExtensionTimelineRow[];
+  projects: ExtensionProject[];
+}
+
 export interface SchemeDashboard {
   schemes: SchemeDashboardScheme[];
   districts: { id: number; name: string }[];
@@ -1207,6 +1265,14 @@ export class ReportsApiService {
   }) {
     return this.http.get<AmountBracketDashboard>(`${this.apiUrl}/amount-brackets/`, {
       params: this.params({ ...query, include_dropped: query.include_dropped ? 1 : null }),
+      withCredentials: true,
+    });
+  }
+
+  // TODO(extension-analytics): Not called while the Extension Analytics page is hidden.
+  extensionAnalytics(query: { district?: number | null }) {
+    return this.http.get<ExtensionAnalytics>(`${this.apiUrl}/extension-analytics/`, {
+      params: this.params(query),
       withCredentials: true,
     });
   }
