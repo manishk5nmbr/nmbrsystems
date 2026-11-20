@@ -1085,11 +1085,19 @@ def _write_detail_sheet(workbook, used_titles, meta, sheet_rows, headers, title=
     from .register_export import scheme_columns, write_scheme_sheet
 
     name = meta.get("name") or BLANK_SHEET
+    if meta.get("code") == "all":
+        # One sheet (no grouping): the saved report's name is the tab and the row-1 heading.
+        tab = title or name
+        heading = title or INTERACTIVE_TITLE
+    else:
+        # Grouped: tab and row 1 stay exactly as before.
+        tab = name
+        heading = interactive_heading(title, name, len(sheet_rows))
     write_scheme_sheet(
         workbook,
         used_titles,
-        name,
-        interactive_heading(title, name, len(sheet_rows)),
+        tab,
+        heading,
         sheet_rows,
         scheme_columns(headers),
     )
@@ -1128,7 +1136,8 @@ def interactive_workbook_bytes(
     if not headers:
         raise ValueError("Select at least one column for the sheet.")
 
-    title = preview.get("report_title") or INTERACTIVE_TITLE
+    # Empty when the report is not saved: the single sheet then keeps its "All projects" tab.
+    title = preview.get("report_title") or ""
     workbook = Workbook()
     workbook.remove(workbook.active)
     used_titles = set()
@@ -1278,7 +1287,9 @@ def interactive_pdf_bytes(preview, rows, current_sheet=""):
 
 def interactive_pdf_response(preview, rows, as_on_date, current_sheet=""):
     label = preview.get("sheet_by_label") or "Interactive"
-    filename = interactive_filename(as_on_date, label).replace(".xlsx", ".pdf")
+    filename = interactive_filename(
+        as_on_date, label, title=preview.get("report_title") or ""
+    ).replace(".xlsx", ".pdf")
     response = HttpResponse(
         interactive_pdf_bytes(preview, rows, current_sheet),
         content_type="application/pdf",
@@ -1334,6 +1345,7 @@ def interactive_export_response(
 ):
     sheet_by = preview.get("sheet_by") or ""
     label = preview.get("sheet_by_label") or "Interactive"
+    report_title = preview.get("report_title") or ""
     districts = sorted(
         {
             (row.get("district") or "").strip()
@@ -1375,7 +1387,7 @@ def interactive_export_response(
             }
             files.append(
                 (
-                    interactive_filename(as_on_date, label, district),
+                    interactive_filename(as_on_date, label, district, report_title),
                     interactive_workbook_bytes(
                         part,
                         numbered,
@@ -1395,13 +1407,13 @@ def interactive_export_response(
             response["Content-Disposition"] = f'attachment; filename="{name}"'
             return response
         zip_name = excel_filename(
-            f"Interactive-{label}-by-district", as_on_date
+            f"{report_title or f'Interactive-{label}'}-by-district", as_on_date
         ).replace(".xlsx", ".zip")
         return interactive_zip_response(files, zip_name)
     district = (
         districts[0] if sheet_by in CHILD_SHEET_KEYS and len(districts) == 1 else ""
     )
-    filename = interactive_filename(as_on_date, label, district)
+    filename = interactive_filename(as_on_date, label, district, report_title)
     return interactive_xlsx_response(
         preview,
         rows,
@@ -1414,8 +1426,8 @@ def interactive_export_response(
     )
 
 
-def interactive_filename(as_on_date, sheet_by_label="", district=""):
-    parts = ["Interactive", sheet_by_label or "Custom"]
+def interactive_filename(as_on_date, sheet_by_label="", district="", title=""):
+    parts = [title] if title else ["Interactive", sheet_by_label or "Custom"]
     if district:
         parts.append(district)
     return excel_filename("-".join(parts), as_on_date)

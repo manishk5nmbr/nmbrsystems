@@ -1418,13 +1418,12 @@ export class ReportsInteractiveComponent {
       this.activePreset()?.title || this.registerLabel() || 'Interactive Excel Report';
     this.api.interactiveExport({ ...this.queryPayload(sheet), title, file }).subscribe({
       next: (blob) => {
-        const suffix =
-          file === 'xlsx_single' ? 'Single-Sheet' : this.sheetByLabel() || 'Interactive';
         const zip = blob.type.includes('zip');
         const pdf = file === 'pdf';
         const district =
           !zip && !pdf && this.exportDistricts().length === 1 ? this.exportDistricts()[0] : '';
-        const base = district ? `Interactive-${suffix}-${district}` : `Interactive-${suffix}`;
+        // Excel, ZIP and PDF files are all named after the report.
+        const base = district ? `${title}-${district}` : title;
         const name = zip
           ? excelFilename(`${base}-by-district`, this.asOnDate).replace(/\.xlsx$/i, '.zip')
           : pdf

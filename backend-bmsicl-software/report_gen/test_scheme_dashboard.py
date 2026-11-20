@@ -504,7 +504,7 @@ class RegisterDrilldownTests(TestCase):
 
     def test_interactive_excel_uses_the_scheme_report_format(self):
         sheet, _values = self._sheet_values(title="My Report")
-        self.assertEqual(sheet["A1"].value, "My Report - 5 projects")
+        self.assertEqual(sheet["A1"].value, "My Report")
         header, data = sheet["B2"], sheet["B3"]
         self.assertEqual(header.value, "Name of Project")
         self.assertEqual(
@@ -528,9 +528,18 @@ class RegisterDrilldownTests(TestCase):
         book = load_workbook(BytesIO(response.content))
         self.assertEqual(book.sheetnames, ["All projects"])
         sheet = book.active
-        self.assertEqual(sheet["A1"].value, "Interactive Excel Report - 5 projects")
+        self.assertEqual(sheet["A1"].value, "Interactive Excel Report")
         self.assertEqual(sheet.max_row, 7)
         self.assertEqual([sheet.cell(row, 1).value for row in (3, 7)], [1, 5])
+
+    def test_interactive_single_sheet_uses_the_saved_report_name(self):
+        response = self._interactive(
+            "export/", sheet_by="district", file="xlsx_single", title="Other Major Projects"
+        )
+        self.assertIn("Other Major Projects-", response["Content-Disposition"])
+        book = load_workbook(BytesIO(response.content))
+        self.assertEqual(book.sheetnames, ["Other Major Projects"])
+        self.assertEqual(book.active["A1"].value, "Other Major Projects")
 
     def test_interactive_single_sheet_with_summary(self):
         response = self._interactive(
