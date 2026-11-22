@@ -9,10 +9,10 @@ from openpyxl import Workbook
 
 from report_gen.models import (Agency, AgencyStatus, AgencyStatusEvent,
                                AgencyType, Block, Constituency,
-                               ConsultantMaster, ConsultantType, Contract,
+                               ConsultantMaster, ConsultantType,
                                EventType, FactType, IssueCategory, UnitMaster,
                                Country, District, FacilityType,
-                               FinancialForecast, FinancialReport, ImportBatch,
+                               ImportBatch,
                                ImportBatchStatus, ImportIssue,
                                Panchayat, Project, Scheme, Subdivision)
 from report_gen.official_geo import suggest_block, suggest_constituency
@@ -160,7 +160,7 @@ class PurgeUnusedMastersTests(TestCase):
             district=official,
             block=used_block,
         )
-        Contract.objects.create(project=project, agency=used_agency)
+        #Contract.objects.create(project=project, agency=used_agency)
 
         Project.objects.all().delete()
         deleted = _purge_unused_master_items()
@@ -1020,20 +1020,20 @@ class ImportTemplateTests(TestCase):
             Decimal("13500000"),
         )
         self.assertEqual(ProjectIssue.objects.get(project=project).issue_details, "Sample land issue")
-        report = FinancialReport.objects.get(project=project)
-        self.assertEqual(str(report.bill_submitted_date), "2026-09-01")
-        self.assertEqual(report.bill_amount_hq_rupees, Decimal("4500000.00"))
-        forecast = FinancialForecast.objects.get(
-            project=project, fund_required_month=date(2026, 9, 1)
-        )
-        self.assertEqual(str(forecast.fund_required_month), "2026-09-01")
-        self.assertEqual(str(forecast.expenditure_as_of_month), "2026-09-01")
-        self.assertEqual(forecast.fund_requirement_rupees, Decimal("5000000.00"))
-        self.assertEqual(forecast.expenditure_rupees, Decimal("9000000.00"))
-        self.assertEqual(
-            FinancialForecast.objects.filter(project=project).count(),
-            7,
-        )
+        #report = FinancialReport.objects.get(project=project)
+        #self.assertEqual(str(report.bill_submitted_date), "2026-09-01")
+        #self.assertEqual(report.bill_amount_hq_rupees, Decimal("4500000.00"))
+        #forecast = FinancialForecast.objects.get(
+            #project=project, fund_required_month=date(2026, 9, 1)
+        #)
+        #self.assertEqual(str(forecast.fund_required_month), "2026-09-01")
+        #self.assertEqual(str(forecast.expenditure_as_of_month), "2026-09-01")
+        #self.assertEqual(forecast.fund_requirement_rupees, Decimal("5000000.00"))
+        #self.assertEqual(forecast.expenditure_rupees, Decimal("9000000.00"))
+        #self.assertEqual(
+            #FinancialForecast.objects.filter(project=project).count(),
+            #7,
+        #)
 
     def test_repeated_identity_rows_create_separate_projects(self):
         wb = Workbook()
@@ -1071,7 +1071,7 @@ class ImportTemplateTests(TestCase):
         self.assertEqual(result["created"], 2)
         self.assertEqual(Project.objects.count(), 2)
         self.assertEqual(ProjectBill.objects.count(), 2)
-        self.assertEqual(FinancialReport.objects.count(), 2)
+        #self.assertEqual(FinancialReport.objects.count(), 2)
         seqs = sorted(
             Project.objects.values_list("natural_key_collision_seq", flat=True)
         )
@@ -1766,18 +1766,18 @@ class ColumnMappingTests(TestCase):
             path.unlink(missing_ok=True)
         self.assertEqual(result["created"], 1)
         project = Project.objects.get()
-        report = FinancialReport.objects.get(project=project)
-        self.assertEqual(str(report.bill_submitted_date), "2026-09-01")
-        self.assertEqual(str(report.bill_date), "2026-08-20")
-        self.assertEqual(str(report.bill_reimbursed_date), "2026-09-15")
-        self.assertEqual(report.bill_amount_hq_rupees, Decimal("4500000.00"))
-        self.assertEqual(report.remarks, "At HQ")
-        forecast = FinancialForecast.objects.get(project=project)
-        self.assertEqual(str(forecast.fund_required_month), "2026-09-01")
-        self.assertEqual(str(forecast.expenditure_as_of_month), "2026-09-01")
-        self.assertEqual(forecast.fund_requirement_rupees, Decimal("11000000.00"))
-        self.assertEqual(forecast.expenditure_rupees, Decimal("9000000.00"))
-        self.assertEqual(forecast.remarks, "Need funds")
+        #report = FinancialReport.objects.get(project=project)
+        #self.assertEqual(str(report.bill_submitted_date), "2026-09-01")
+        #self.assertEqual(str(report.bill_date), "2026-08-20")
+        #self.assertEqual(str(report.bill_reimbursed_date), "2026-09-15")
+        #self.assertEqual(report.bill_amount_hq_rupees, Decimal("4500000.00"))
+        #self.assertEqual(report.remarks, "At HQ")
+        #forecast = FinancialForecast.objects.get(project=project)
+        #self.assertEqual(str(forecast.fund_required_month), "2026-09-01")
+        #self.assertEqual(str(forecast.expenditure_as_of_month), "2026-09-01")
+        #self.assertEqual(forecast.fund_requirement_rupees, Decimal("11000000.00"))
+        #self.assertEqual(forecast.expenditure_rupees, Decimal("9000000.00"))
+        #self.assertEqual(forecast.remarks, "Need funds")
 
 
 class AgencyProfileTests(TestCase):

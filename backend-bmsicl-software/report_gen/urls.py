@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 
 from . import (
     allocation_api,
@@ -344,4 +344,14 @@ urlpatterns = [
     path("generate/", views.generate, name="generate"),
     path("runs/", views.run_list, name="run_list"),
     path("runs/<int:run_id>/download/", views.run_download, name="run_download"),
+    path(
+        "aa-variance-agreement-dashboard/",
+        views.aa_variance_agreement_dashboard,
+        name="aa_variance_agreement_dashboard",
+    ),
+    path(
+        "aa-variance-agreement-dashboard-export/",
+        views.aa_variance_agreement_dashboard_export,
+        name="aa_variance_agreement_dashboard-export/",
+    ),
 ]

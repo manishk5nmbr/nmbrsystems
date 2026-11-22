@@ -360,3 +360,32 @@ FILEBASE_STORAGE = {
     'AWS_S3_ENDPOINT_URL': config('AWS_S3_ENDPOINT_URL', cast=str),
     'AWS_DEFAULT_REGION': config('AWS_DEFAULT_REGION', 'us-east-1', cast=str),
 }
+
+
+ADMIN_APPROVAL_DASHBOARD = {
+    "PROJECT_MODEL": "your_app.Project",
+    "AA_MODEL": "your_app.AdministrativeApproval",
+    "AGREEMENT_MODEL": "your_app.Agreement",
+
+    "REVISED_AA_MODEL": "your_app.RevisedAdministrativeApproval",
+
+    "PROJECT_NAME_FIELD": "name",
+
+    "PROJECT_SCHEME_ID_FIELD": "scheme_id",
+    "PROJECT_SCHEME_NAME_FIELD": "scheme__name",
+
+    "PROJECT_DISTRICT_ID_FIELD": "district_id",
+    "PROJECT_DISTRICT_NAME_FIELD": "district__name",
+
+    "AA_PROJECT_FIELD": "project_id",
+    "AA_AMOUNT_FIELD": "amount",
+
+    "AGREEMENT_PROJECT_FIELD": "project_id",
+    "AGREEMENT_AMOUNT_FIELD": "amount",
+
+    "REVISED_AA_PROJECT_FIELD": "project_id",
+    "REVISED_AA_AMOUNT_FIELD": "amount",
+
+    # Optional
+    "PROJECT_FINANCIAL_YEAR_FIELD": "financial_year_id",
+}

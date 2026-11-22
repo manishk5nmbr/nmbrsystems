@@ -73,6 +73,20 @@ from .services import (APPLY_REQUEST_BUDGET_SECONDS, OFFICIAL_DISTRICT_KEYS,
 from .software_settings import upload_error
 from .project_audit_service import project_child_audits_store
 from django.db import DatabaseError
+from io import BytesIO
+
+from django.contrib.auth.decorators import login_required
+from django.http import JsonResponse, HttpResponse
+from django.views.decorators.http import require_GET
+
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+
+from .aa_variance_agreement.aa_variance_agreement_services import (
+    AAVarianceAgreementService
+)
+
+
 
 def _extract_source(code, spec):
     if code == "R4":
@@ -5296,3 +5310,129 @@ def project_event_image_delete(request, project_id, row_id, image_id):
     return JsonResponse(
         {"item": serialize_lifecycle_row(request, "project-events", row)}
     )
+
+def _get_filters(request):
+    return {
+        "scheme": request.GET.get("scheme") or None,
+        "district": request.GET.get("district") or None,
+        "financial_year": request.GET.get("financial_year") or None,
+    }
+
+
+@login_required
+@require_GET
+def aa_variance_agreement_dashboard(request):
+    
+    try:
+        data = AAVarianceAgreementService.dashboard(
+            _get_filters(request)
+        )
+        return JsonResponse(data, safe=True)
+
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception(
+            "Administrative approval dashboard failed"
+        )
+        return JsonResponse(
+            {"error": "Unable to load dashboard data"},
+            status=500,
+        )
+
+
+@login_required
+@require_GET
+def aa_variance_agreement_dashboard_export(request):
+    filters = _get_filters(request)
+
+    try:
+        queryset = (
+            AAVarianceAgreementService.base_queryset(
+                scheme_id=filters["scheme"],
+                district_id=filters["district"],
+                financial_year=filters["financial_year"],
+            )
+        )
+
+        rows = AAVarianceAgreementService.project_rows(
+            queryset
+        )
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "AA vs Agreement"
+
+        headers = [
+            "Project Code",
+            "Project Name",
+            "Scheme",
+            "District",
+            "AA Amount (Cr)",
+            "Revised AA (Cr)",
+            "Agreement Amount (Cr)",
+            "Variance (Cr)",
+            "Variance (%)",
+            "Agreement Above AA",
+            "Agreement Available",
+        ]
+
+        ws.append(headers)
+
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill(
+                "solid", fgColor="214F78"
+            )
+            cell.alignment = Alignment(horizontal="center")
+
+        for row in rows:
+            ws.append([
+                row["project_code"],
+                row["project_name"],
+                row["scheme"],
+                row["district"],
+                row["aa_amount"],
+                row["revised_aa_amount"],
+                row["agreement_amount"],
+                row["variance_amount"],
+                row["variance_percent"],
+                "Yes" if row["agreement_above_aa"] else "No",
+                "Yes" if row["has_agreement"] else "No",
+            ])
+
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = ws.dimensions
+
+        for column in ws.columns:
+            letter = column[0].column_letter
+            ws.column_dimensions[letter].width = min(
+                max(
+                    len(str(cell.value or ""))
+                    for cell in column
+                ) + 3,
+                45,
+            )
+
+        output = BytesIO()
+        wb.save(output)
+        output.seek(0)
+
+        response = HttpResponse(
+            output.getvalue(),
+            content_type=(
+                "application/vnd.openxmlformats-officedocument."
+                "spreadsheetml.sheet"
+            ),
+        )
+
+        response["Content-Disposition"] = (
+            'attachment; filename="AA_Agreement_Dashboard.xlsx"'
+        )
+
+        return response
+
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)

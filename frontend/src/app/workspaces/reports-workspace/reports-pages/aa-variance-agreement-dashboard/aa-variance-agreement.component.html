@@ -1,0 +1,881 @@
+<div class="aa-dashboard">
+  <!-- HEADER -->
+  <header class="dashboard-header">
+
+    <div class="dashboard-heading">
+      <h1>Administrative Approval vs Agreement Amount</h1>
+
+      <p>
+        Sanctioned (AA) amount compared with the contract
+        (agreement) amount, including revisions
+      </p>
+    </div>
+
+    <div class="header-actions">
+
+      <select
+        aria-label="Filter by scheme"
+        [ngModel]="scheme()"
+        (ngModelChange)="scheme.set($event); loadDashboard()">
+
+        <option value="">All Schemes</option>
+
+        @for (
+          item of dashboard()?.filters?.schemes ?? [];
+          track item.id
+        ) {
+          <option [value]="item.id">
+            {{ item.name_en }}
+          </option>
+        }
+
+      </select>
+
+      <select
+        aria-label="Filter by district"
+        [ngModel]="district()"
+        (ngModelChange)="district.set($event); loadDashboard()">
+
+        <option value="">All Districts</option>
+
+        @for (
+          item of dashboard()?.filters?.districts ?? [];
+          track item.id
+        ) {
+          <option [value]="item.id">
+            {{ item.name_en }}
+          </option>
+        }
+
+      </select>
+
+      <select
+        aria-label="Filter by financial year"
+        [ngModel]="financialYear()"
+        (ngModelChange)="financialYear.set($event); loadDashboard()">
+
+        <option value="">All FY</option>
+
+        @for (
+          fy of dashboard()?.filters?.financial_years ?? [];
+          track fy
+        ) {
+          <option [value]="fy">{{ fy }}</option>
+        }
+
+      </select>
+
+      <button
+        type="button"
+        class="excel-btn"
+        (click)="exportExcel()">
+
+        <span aria-hidden="true">↓</span>
+        Excel
+
+      </button>
+
+    </div>
+
+  </header>
+  <!-- LOADING -->
+  @if (loading()) {
+    <div class="loading">
+      Loading dashboard data...
+    </div>
+  }
+
+  @if (error()) {
+    <div class="error">
+      {{ error() }}
+      <button (click)="loadDashboard()">Retry</button>
+    </div>
+  }
+
+  @if (dashboard(); as data) {
+
+    <!-- SUMMARY CARDS -->
+
+    <section class="summary-grid">
+
+      <article class="summary-card">
+        <span>Total AA amount</span>
+
+        <strong class="blue">
+          ₹ {{ formatAmount(data.summary.total_aa_amount) }} Cr
+        </strong>
+      </article>
+
+      <article class="summary-card">
+        <span>Total agreement amount</span>
+
+        <strong class="green">
+          ₹ {{ formatAmount(data.summary.total_agreement_amount) }} Cr
+        </strong>
+      </article>
+
+      <article class="summary-card">
+        <span>Overall tender saving</span>
+
+        <strong>
+          {{ data.summary.tender_saving_percent }}%
+        </strong>
+
+        <small>
+          ₹ {{ formatAmount(data.summary.tender_saving_amount) }} Cr
+        </small>
+      </article>
+
+      <article class="summary-card">
+        <span>Agreement above AA</span>
+
+        <strong class="red">
+          {{ data.summary.agreement_above_aa_count }}
+        </strong>
+
+        <small>Projects · needs revised AA</small>
+      </article>
+
+    </section>
+
+    <!-- CHARTS -->
+
+    <section class="charts-grid">
+
+      <!-- SCHEME BAR CHART -->
+
+      <article class="chart-card">
+
+        <h3>By scheme (₹ Cr)</h3>
+
+        <div class="legend">
+          <span><i class="legend-aa"></i> AA</span>
+          <span><i class="legend-agreement"></i> Agreement</span>
+        </div>
+
+        <div class="bar-chart">
+
+          @for (item of schemes(); track item.name) {
+
+            <div class="bar-group">
+
+              <div class="bar-values">
+
+                <div
+                  class="bar bar-aa"
+                  [style.height.%]="barWidth(item.aa_amount)">
+
+                  <span>
+                    {{ formatAmount(item.aa_amount) }}
+                  </span>
+
+                </div>
+
+                <div
+                  class="bar"
+                  [class.bar-excess]="
+                    item.agreement_amount > item.aa_amount
+                  "
+                  [class.bar-agreement]="
+                    item.agreement_amount <= item.aa_amount
+                  "
+                  [style.height.%]="
+                    barWidth(item.agreement_amount)
+                  ">
+
+                  <span>
+                    {{ formatAmount(item.agreement_amount) }}
+                  </span>
+
+                </div>
+
+              </div>
+
+              <div class="bar-label">
+                {{ item.name }}
+              </div>
+
+            </div>
+
+          }
+
+          @empty {
+            <p class="empty">No scheme data available.</p>
+          }
+
+        </div>
+
+        <div class="chart-footnote">
+          Red = agreement exceeds AA
+        </div>
+
+      </article>
+
+      <!-- PROJECT SCATTER CHART -->
+
+      <article class="chart-card">
+
+        <h3>Per project: AA vs agreement</h3>
+
+        <svg
+          viewBox="0 0 300 180"
+          class="scatter-chart"
+          role="img"
+          aria-label="Project-wise AA versus agreement scatter chart">
+
+          <line
+            x1="30" y1="155"
+            x2="280" y2="155"
+            class="axis"/>
+
+          <line
+            x1="30" y1="155"
+            x2="30" y2="10"
+            class="axis"/>
+
+          <line
+            x1="30" y1="155"
+            x2="275" y2="18"
+            class="reference-line"/>
+
+          <text x="205" y="32" class="reference-label">
+            agreement = AA
+          </text>
+
+          @for (p of scatterProjects(); track p.project_id) {
+
+            <circle
+              [attr.cx]="scatterX(p.aa_amount)"
+              [attr.cy]="scatterY(p.agreement_amount!)"
+              r="4.5"
+              [class.dot-excess]="p.agreement_above_aa"
+              [class.dot-normal]="!p.agreement_above_aa">
+
+              <title>
+                {{ p.project_name }} |
+                AA: {{ p.aa_amount }} |
+                Agreement: {{ p.agreement_amount }} |
+                Variance: {{ p.variance_percent }}%
+              </title>
+
+            </circle>
+
+          }
+
+          <text x="8" y="22" class="axis-label">Agr.</text>
+          <text x="230" y="168" class="axis-label">
+            AA amount →
+          </text>
+
+        </svg>
+
+        <div class="chart-footnote">
+          Hover over a dot to view project name, AA,
+          agreement and variance
+        </div>
+
+      </article>
+
+    </section>
+
+    <!-- DISTRICT TABLE -->
+
+    <section class="district-section">
+      <!-- DISTRICT-WISE VARIANCE -->
+      <div class="district-variance-card">
+
+        <!-- HEADER -->
+        <div class="district-header">
+
+          <div>
+            <h3>District-wise variance</h3>
+          </div>
+
+          <button
+            class="district-reset-btn"
+            type="button"
+            (click)="resetDistrictFilters()">
+
+            <span>↻</span>
+            Reset filters
+
+          </button>
+
+        </div>
+
+        <!-- SEARCH AND PAGE SIZE -->
+        <div class="district-toolbar">
+
+          <div class="district-search">
+
+            <span class="search-icon">⌕</span>
+
+            <input
+              type="text"
+              placeholder="Search district..."
+              [value]="districtSearch"
+              (input)="onDistrictSearch($event)"
+            />
+
+          </div>
+
+          <div class="district-page-size">
+
+            <label>Show</label>
+
+            <select
+              [value]="districtPageSize"
+              (change)="onDistrictPageSizeChange($event)">
+
+              <option value="10">10</option>
+              <option value="25">25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+
+            </select>
+
+            <label>entries</label>
+
+          </div>
+
+        </div>
+
+        <!-- TABLE -->
+        <div class="district-table-wrapper">
+
+          <table class="district-table">
+
+            <thead>
+
+              <tr>
+
+                <th>
+                  <button
+                    type="button"
+                    class="sort-button"
+                    (click)="sortDistrict('district')">
+
+                    District
+                    <span>
+                      {{ getDistrictSortIcon('district') }}
+                    </span>
+
+                  </button>
+                </th>
+
+                <th class="text-right">
+                  <button
+                    type="button"
+                    class="sort-button"
+                    (click)="sortDistrict('aaAmount')">
+
+                    AA Amount (₹ Cr)
+                    <span>
+                      {{ getDistrictSortIcon('aaAmount') }}
+                    </span>
+
+                  </button>
+                </th>
+
+                <th class="text-right">
+                  <button
+                    type="button"
+                    class="sort-button"
+                    (click)="sortDistrict('revisedAaAmount')">
+
+                    Revised AA Amount (₹ Cr)
+                    <span>
+                      {{ getDistrictSortIcon('revisedAaAmount') }}
+                    </span>
+
+                  </button>
+                </th>
+
+                <th class="text-right">
+                  <button
+                    type="button"
+                    class="sort-button"
+                    (click)="sortDistrict('agreementAmount')">
+
+                    Agreement Amount (₹ Cr)
+                    <span>
+                      {{ getDistrictSortIcon('agreementAmount') }}
+                    </span>
+
+                  </button>
+                </th>
+
+                <th class="text-right">
+                  <button
+                    type="button"
+                    class="sort-button"
+                    (click)="sortDistrict('variance')">
+
+                    Variance (%)
+                    <span>
+                      {{ getDistrictSortIcon('variance') }}
+                    </span>
+
+                  </button>
+                </th>
+                <th class="text-right">
+                  <button
+                    type="button"
+                    class="sort-button"
+                    (click)="sortDistrict('agreementAboveAaCount')">
+
+                    Agr. &gt; AA
+                    <span>
+                      {{ getDistrictSortIcon('agreementAboveAaCount') }}
+                    </span>
+
+                  </button>
+                </th>
+
+                <th class="text-right">
+                  <button
+                    type="button"
+                    class="sort-button"
+                    (click)="sortDistrict('noAgreementCount')">
+
+                    No agreement Yet
+                    <span>
+                      {{ getDistrictSortIcon('noAgreementCount') }}
+                    </span>
+
+                  </button>
+                </th>
+
+              </tr>
+
+            </thead>
+
+            <tbody>
+
+              @for (row of paginatedDistrictRows; track row.district) {
+
+                <tr>
+
+                  <td class="district-name">
+                    {{ row.district }}
+                  </td>
+
+                  <td class="text-right">
+                    {{ (row.aaAmount / 10000000) | number:'1.2-2' }}
+                  </td>
+
+                  <td class="text-right">
+                    {{ (row.revisedAaAmount  / 10000000) | number:'1.2-2' }}
+                  </td>
+
+                  <td class="text-right">
+                    {{ (row.agreementAmount / 10000000) | number:'1.2-2' }}
+                  </td>
+
+                  <td class="text-right variance-graph-cell">
+
+                    <div class="district-variance-graph">
+
+                      <!-- DIVERGING BAR -->
+                      <div class="variance-graph-track">
+
+                        <!-- Zero centre line -->
+                        <span class="variance-zero-line"></span>
+
+                        <!-- Negative variance: savings -->
+                        @if (getDistrictVariance(row) < 0) {
+
+                          <span
+                            class="variance-graph-bar variance-bar-negative"
+                            [style.width.%]="getDistrictVarianceBarWidth(row)"
+                            [style.right.%]="50">
+                          </span>
+
+                        }
+
+                        <!-- Positive variance: excess -->
+                        @if (getDistrictVariance(row) > 0) {
+
+                          <span
+                            class="variance-graph-bar variance-bar-positive"
+                            [style.width.%]="getDistrictVarianceBarWidth(row)"
+                            [style.left.%]="50">
+                          </span>
+
+                        }
+
+                      </div>
+
+                      <!-- PERCENTAGE -->
+                      <span
+                        class="variance-value"
+                        [class.variance-positive]="getDistrictVariance(row) > 0"
+                        [class.variance-negative]="getDistrictVariance(row) < 0"
+                        [class.variance-neutral]="getDistrictVariance(row) === 0">
+
+                        {{ getDistrictVariance(row) | number:'1.2-2' }}%
+
+                      </span>
+
+                    </div>
+
+                  </td>
+                  <td class="text-right">
+                    {{ row.agreementAboveAaCount }}
+                  </td>
+
+                  <td class="text-right">
+                    {{ row.noAgreementCount }}
+                  </td>
+                </tr>
+
+              } @empty {
+
+                <tr>
+
+                  <td colspan="4" class="empty-district">
+
+                    No district records found.
+
+                  </td>
+
+                </tr>
+
+              }
+
+            </tbody>
+
+          </table>
+
+        </div>
+
+        <!-- PAGINATION FOOTER -->
+        <div class="district-pagination">
+
+          <div class="district-record-info">
+
+            Showing
+            <strong>{{ districtStartRecord }}</strong>
+            to
+            <strong>{{ districtEndRecord }}</strong>
+            of
+            <strong>{{ districtTotalRecords }}</strong>
+            records
+
+          </div>
+
+          <div class="district-pagination-controls">
+
+            <button
+              type="button"
+              class="page-btn"
+              [disabled]="districtCurrentPage <= 1"
+              (click)="previousDistrictPage()">
+
+              Previous
+
+            </button>
+
+            <span class="page-number">
+
+              {{ districtTotalRecords === 0 ? 0 : districtCurrentPage }}
+              /
+              {{ districtTotalPages }}
+
+            </span>
+
+            <button
+              type="button"
+              class="page-btn"
+              [disabled]="
+                districtCurrentPage >= districtTotalPages ||
+                districtTotalRecords === 0
+              "
+              (click)="nextDistrictPage()">
+
+              Next
+
+            </button>
+          </div>
+        </div>
+      </div> 
+      <footer class="table-footer">
+        <span>
+          Showing {{ districts().length }} districts
+          · {{ totalProjects() }} projects
+        </span>
+
+        <span>
+          Variance = (Agreement − AA) ÷ AA × 100
+        </span>
+      </footer>
+
+    </section>
+
+    <!-- PROJECT DETAIL TABLE -->
+
+    <section class="district-section project-section">
+
+      <!-- PROJECT-WISE AA VS AGREEMENT -->
+
+      <div class="project-variance-card">
+
+        <!-- HEADER -->
+
+        <div class="project-header">
+
+          <div>
+            <h3>Project-wise: AA vs Agreement</h3>
+
+            <p class="project-subtitle">
+              Project-level Administrative Approval and Agreement comparison
+            </p>
+          </div>
+
+          <button
+            type="button"
+            class="project-reset-btn"
+            (click)="resetProjectFilters()">
+
+            ↻ Reset filters
+
+          </button>
+
+        </div>
+
+
+        <!-- SEARCH AND PAGE SIZE -->
+
+        <div class="project-toolbar">
+
+          <div class="project-search">
+
+            <span class="search-icon">⌕</span>
+
+            <input
+              type="text"
+              placeholder="Search project or district..."
+              [value]="projectSearch"
+              (input)="onProjectSearch($event)"
+            />
+
+          </div>
+
+          <div class="project-page-size">
+
+            <label>Show</label>
+
+            <select
+              [value]="projectPageSize"
+              (change)="onProjectPageSizeChange($event)">
+
+              <option value="10">10</option>
+              <option value="25">25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+
+            </select>
+
+            <label>entries</label>
+
+          </div>
+
+        </div>
+
+
+        <!-- PROJECT TABLE -->
+
+        <div class="project-table-wrapper">
+
+          <table class="project-table">
+
+            <thead>
+
+              <tr>
+
+                <th>
+                  <button
+                    type="button"
+                    class="project-sort-button"
+                    (click)="sortProject('projectName')">
+
+                    Project Name
+                    {{ getProjectSortIcon('projectName') }}
+
+                  </button>
+                </th>
+
+                <th>
+                  <button
+                    type="button"
+                    class="project-sort-button"
+                    (click)="sortProject('district')">
+
+                    District
+                    {{ getProjectSortIcon('district') }}
+
+                  </button>
+                </th>
+
+                <th class="text-right">
+                  <button
+                    type="button"
+                    class="project-sort-button"
+                    (click)="sortProject('aaAmount')">
+
+                    AA Amount (₹ Cr)
+                    {{ getProjectSortIcon('aaAmount') }}
+
+                  </button>
+                </th>
+
+                <th class="text-right">
+                  <button
+                    type="button"
+                    class="project-sort-button"
+                    (click)="sortProject('agreementAmount')">
+
+                    Agreement Amount (₹ Cr)
+                    {{ getProjectSortIcon('agreementAmount') }}
+
+                  </button>
+                </th>
+
+                <th class="text-right">
+                  <button
+                    type="button"
+                    class="project-sort-button"
+                    (click)="sortProject('variance')">
+
+                    Variance (%)
+                    {{ getProjectSortIcon('variance') }}
+
+                  </button>
+                </th>
+
+              </tr>
+
+            </thead>
+
+
+            <tbody>
+
+              @for (
+                row of paginatedProjectRows;
+                track row.projectName + row.district
+              ) {
+
+                <tr>
+
+                  <td class="project-name">
+                    {{ row.projectName }}
+                  </td>
+
+                  <td>
+                    {{ row.district }}
+                  </td>
+
+                  <td class="text-right">
+                    {{ (row.aaAmount / 10000000) | number:'1.2-2' }}
+                  </td>
+
+                  <td class="text-right">
+                    {{ row.agreementAmount === null
+                              ? 'No agreement'
+                              : (row.agreementAmount / 10000000) | number:'1.2-2' }}
+                  </td>
+
+                  <td class="text-right">
+
+                    <span
+                      class="project-variance-value"
+                      [class.variance-positive]="getProjectVariance(row) > 0"
+                      [class.variance-negative]="getProjectVariance(row) < 0"
+                      [class.variance-neutral]="getProjectVariance(row) === 0">
+
+                      {{ getProjectVariance(row) | number:'1.2-2' }}%
+
+                    </span>
+
+                  </td>
+
+                </tr>
+
+              } @empty {
+
+                <tr>
+                  <td colspan="5" class="empty-project">
+                    No project records found.
+                  </td>
+                </tr>
+
+              }
+
+            </tbody>
+
+          </table>
+
+        </div>
+
+
+        <!-- PAGINATION -->
+
+        <div class="project-pagination">
+
+          <div class="project-record-info">
+
+            Showing
+            <strong>{{ projectStartRecord }}</strong>
+            to
+            <strong>{{ projectEndRecord }}</strong>
+            of
+            <strong>{{ projectTotalRecords }}</strong>
+            records
+
+          </div>
+
+
+          <div class="project-pagination-controls">
+
+            <button
+              type="button"
+              class="project-page-btn"
+              [disabled]="projectCurrentPage <= 1"
+              (click)="previousProjectPage()">
+
+              Previous
+
+            </button>
+
+            <span class="project-page-number">
+
+              {{ projectTotalRecords === 0 ? 0 : projectCurrentPage }}
+              /
+              {{ projectTotalPages }}
+
+            </span>
+
+            <button
+              type="button"
+              class="project-page-btn"
+              [disabled]="
+                projectCurrentPage >= projectTotalPages ||
+                projectTotalRecords === 0
+              "
+              (click)="nextProjectPage()">
+
+              Next
+
+            </button>
+
+          </div>
+
+        </div>
+
+      </div>
+
+    </section>
+
+  }
+
+</div>

@@ -21,6 +21,12 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
         icon: 'chart',
         module: 'dashboard',
       },
+      {
+        label: 'AA Variance Agreement',
+        route: '/reports/aa-variance-agreement-dashboard',
+        icon: 'chart',
+        module: 'dashboard',
+      },
     ],
   },
   {

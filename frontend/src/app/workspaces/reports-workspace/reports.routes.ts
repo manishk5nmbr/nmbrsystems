@@ -1,6 +1,8 @@
 import { Routes } from '@angular/router';
 import { adminGuard, reportsModuleGuard, suGuard } from '../gpms-workspace/gpms-services/auth.guard';
 import { ProjectAuditComponent } from '../../shared/audit/project-audit.component';
+import { AAVarianceAgreementComponent } from './reports-pages/aa-variance-agreement-dashboard/aa-variance-agreement.component';
+
 
 export const REPORTS_ROUTES: Routes = [
   {
@@ -18,6 +20,16 @@ export const REPORTS_ROUTES: Routes = [
       ),
     canActivate: [reportsModuleGuard],
     data: { module: 'dashboard' },
+  },
+  {
+    path: 'aa-variance-agreement-dashboard',
+    loadComponent: () =>
+      import(
+        './reports-pages/aa-variance-agreement-dashboard/aa-variance-agreement.component'
+      ).then(
+        (m) => m.AAVarianceAgreementComponent
+      ),
+    canActivate: [adminGuard],
   },
   { path: 'ingest', redirectTo: '/reports/ingest/import', pathMatch: 'full' },
   { path: 'ingest/fields', redirectTo: '/reports/ingest/fields/districts', pathMatch: 'full' },
