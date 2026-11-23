@@ -27,7 +27,6 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
         icon: 'chart',
         module: 'dashboard',
       },
-<<<<<<< Updated upstream
       // TODO(extension-analytics): Under development, so hidden from the menu. The API
       // (extension-analytics/) is already deployed. Enable this item together with the
       // route in reports.routes.ts once the planned enhancements are done.
@@ -37,14 +36,6 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
       //   icon: 'chart',
       //   module: 'dashboard',
       // },
-=======
-      {
-        label: 'Extension Analytics',
-        route: '/reports/extension-analytics',
-        icon: 'chart',
-        module: 'dashboard',
-      },
->>>>>>> Stashed changes
     ],
   },
   {
