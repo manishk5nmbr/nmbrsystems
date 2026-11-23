@@ -104,7 +104,7 @@ const DEFAULT_THEME: PresentationTheme = {
   table_header_color: '#1A365D',
   table_header_text_color: '#FFFFFF',
   title_font_size: 28,
-  body_font_size: 11,
+  body_font_size: 12,
   cover_title_size: 32,
   as_on_font_size: 16,
 };

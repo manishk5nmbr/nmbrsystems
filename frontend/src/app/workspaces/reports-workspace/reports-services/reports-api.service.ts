@@ -55,8 +55,11 @@ export interface SchemeDashboardScheme {
   count?: number;
 }
 
+<<<<<<< Updated upstream
 // TODO(extension-analytics): Under development. These types and extensionAnalytics()
 // match the deployed API; the page that uses them is hidden until it is enhanced.
+=======
+>>>>>>> Stashed changes
 export interface ExtensionCount {
   key: string;
   label: string;
@@ -1269,7 +1272,10 @@ export class ReportsApiService {
     });
   }
 
+<<<<<<< Updated upstream
   // TODO(extension-analytics): Not called while the Extension Analytics page is hidden.
+=======
+>>>>>>> Stashed changes
   extensionAnalytics(query: { district?: number | null }) {
     return this.http.get<ExtensionAnalytics>(`${this.apiUrl}/extension-analytics/`, {
       params: this.params(query),

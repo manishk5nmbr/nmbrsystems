@@ -709,7 +709,7 @@ def _theme_for(design_key, overrides=None):
         data.get("title_font_size"), theme["title_font_size"], 14, 48
     )
     theme["body_font_size"] = _clamp_int(
-        data.get("body_font_size"), theme["body_font_size"], 8, 24
+        data.get("body_font_size"), theme["body_font_size"], 12, 24
     )
     theme["cover_title_size"] = _clamp_int(
         data.get("cover_title_size"), theme["cover_title_size"], 18, 54
@@ -1298,7 +1298,7 @@ def _full_table_slides(table, headers, keys, title, spec, options):
         headers,
         keys,
         rows,
-        int(options["theme"].get("body_font_size") or 11),
+        int(options["theme"].get("body_font_size") or 12),
         spec["rows_limit"],
         TIMES_PROFILE if review else CALIBRI_PROFILE,
         has_band,
@@ -1333,7 +1333,7 @@ def _review_side(table, spec, options):
     keys = table.get("keys") or []
     if len(keys) != len(headers):
         keys = []
-    size = max(int(options["theme"].get("body_font_size") or 12) - 1, 8)
+    size = max(int(options["theme"].get("body_font_size") or 12), 12)
     rows = table.get("rows") or []
     plan = _plan_for(table, headers, keys, rows, size, spec["rows_limit"], HALF_PROFILE)
     views = []
@@ -1762,9 +1762,9 @@ def _estimate_wrapped_lines(text, width_in, size_pt):
     return lines
 
 
-def _fit_font_size(text, width_in, height_in, max_size, min_size=10):
+def _fit_font_size(text, width_in, height_in, max_size, min_size=12):
     size = int(max_size or 18)
-    floor = int(min_size or 10)
+    floor = int(min_size or 12)
     while size > floor:
         line_height = (size / 72.0) * 1.28
         lines_avail = max(1, int(height_in / max(line_height, 0.12)))
@@ -1783,7 +1783,7 @@ def _write_fitted_textbox(
     text,
     *,
     max_size,
-    min_size=10,
+    min_size=12,
     bold=False,
     color=None,
     align=None,
@@ -2069,13 +2069,13 @@ def _block_row_height(texts, widths, size):
     )
 
 
-BLOCK_MAX_FONT, BLOCK_MIN_FONT = 17, 8
+BLOCK_MAX_FONT, BLOCK_MIN_FONT = 17, 12
 
 
 def _fit_block_rows(rows, widths):
-    """Pick the largest body size (17pt down to 8pt) whose table fits the slide.
+    """Pick the largest body size (17pt down to 12pt) whose table fits the slide.
 
-    If even 8pt overflows, the longest remarks are shortened with an ellipsis until it fits.
+    If even 12pt overflows, the longest remarks are shortened with an ellipsis until it fits.
     """
     available = BLOCK_TABLE_BOTTOM - BLOCK_TABLE_TOP - BLOCK_HEADER_HEIGHT
     rows = [list(row) for row in rows]

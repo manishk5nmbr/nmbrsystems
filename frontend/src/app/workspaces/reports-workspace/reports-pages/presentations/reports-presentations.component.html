@@ -744,7 +744,7 @@
             </label>
             <label>
               Body size (pt)
-              <input type="number" [(ngModel)]="deckTheme.body_font_size" min="8" max="24" />
+              <input type="number" [(ngModel)]="deckTheme.body_font_size" min="12" max="24" />
             </label>
             <label>
               Cover title size (pt)
@@ -979,7 +979,11 @@
                               />
                             </label>
                             @if (slide.layout === 'full_table' || slide.layout === 'two_column') {
+<<<<<<< Updated upstream
                               <h4>Columns for this slide</h4>
+=======
+                              <h4>Default table columns</h4>
+>>>>>>> Stashed changes
                               @for (group of glanceGroups(); track group.id) {
                                 <details class="source-cols">
                                   <summary>{{ group.label }}</summary>

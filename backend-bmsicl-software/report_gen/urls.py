@@ -29,8 +29,11 @@ urlpatterns = [
         amount_brackets.amount_bracket_dashboard,
         name="amount_bracket_dashboard",
     ),
+<<<<<<< Updated upstream
     # TODO(extension-analytics): API is live; the UI that calls it is hidden until the
     # feature is enhanced (see extension_analytics.py).
+=======
+>>>>>>> Stashed changes
     path(
         "extension-analytics/",
         extension_analytics.extension_analytics,

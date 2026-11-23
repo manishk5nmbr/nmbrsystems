@@ -20,6 +20,47 @@ SEARCH_BOTTOM_FRAC = 0.30  # stamp lives in the bottom 30% of the photo
 SEARCH_LEFT_FRAC = 0.50  # ...and the left half
 MIN_WIDTH_PX = 240  # smaller images are too coarse to judge reliably
 
+# Some GPS camera apps burn a dark, semi-transparent strip with location/map text
+# across the bottom of the photo instead of, or alongside, a date-time stamp.
+OVERLAY_BOTTOM_FRAC = 0.32
+OVERLAY_MIN_HEIGHT_FRAC = 0.06
+OVERLAY_MAX_HEIGHT_FRAC = 0.30
+
+
+def _find_dark_overlay(rgb):
+    """Return the (y0, y1) bounds of a bottom camera overlay, or None."""
+    height, width, _ = rgb.shape
+    if width < MIN_WIDTH_PX:
+        return None
+    row0 = int(height * (1 - OVERLAY_BOTTOM_FRAC))
+    roi = rgb[row0:, :]
+    luminance = roi.mean(axis=2)
+    dark_fraction = (luminance < 85).mean(axis=1)
+    dark_rows = np.nonzero(dark_fraction >= 0.18)[0]
+    if len(dark_rows) == 0:
+        return None
+    bands = _runs(dark_rows, max(2, int(0.008 * height)))
+    candidates = []
+    for local_y0, local_y1 in bands:
+        band_h = local_y1 - local_y0 + 1
+        if not (
+            OVERLAY_MIN_HEIGHT_FRAC * height
+            <= band_h
+            <= OVERLAY_MAX_HEIGHT_FRAC * height
+        ):
+            continue
+        y0, y1 = local_y0 + row0, local_y1 + row0
+        band = luminance[local_y0 : local_y1 + 1]
+        if (
+            float(band.mean()) < 105
+            and float((luminance[local_y0 : local_y1 + 1] < 130).mean()) > 0.70
+        ):
+            candidates.append((y0, y1))
+    if not candidates:
+        return None
+    y0, y1 = max(candidates, key=lambda item: item[1] - item[0])
+    return y0, y1
+
 
 def _runs(indices, max_gap):
     """Group sorted integer indices into (start, end) runs allowing gaps <= max_gap."""
@@ -131,8 +172,21 @@ def _erase(rgb, box):
 
 
 def remove_timestamp_stamp(image):
-    """Return a cleaned copy of ``image`` (PIL, upright), or ``None`` if no stamp was found."""
+    """Return a cleaned copy of ``image`` (PIL, upright), or ``None`` if no watermark was found."""
     rgb = np.array(image.convert("RGB"))
+    overlay = _find_dark_overlay(rgb)
+    if overlay is not None:
+        y0, y1 = overlay
+        out = rgb.copy()
+        if y0 <= 0:
+            return None
+        # Replace the strip from source lines above it. This removes the camera text,
+        # location band and map thumbnail without changing the stored original.
+        source_rows = rgb[max(0, y0 - 12) : y0]
+        if len(source_rows):
+            source = np.tile(source_rows.mean(axis=0, keepdims=True), (y1 - y0 + 1, 1, 1))
+            out[y0 : y1 + 1] = source
+        return Image.fromarray(out)
     box = _find_stamp(rgb)
     if box is None:
         return None

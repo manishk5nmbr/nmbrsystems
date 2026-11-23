@@ -66,6 +66,23 @@ class RemoveTimestampStampTests(SimpleTestCase):
         small = Image.new("RGB", (100, 80), (0, 0, 0))
         self.assertIsNone(remove_timestamp_stamp(small))
 
+    def test_dark_camera_location_overlay_is_removed(self):
+        array = np.zeros((HEIGHT, WIDTH, 3), np.uint8)
+        array[:] = (180, 170, 150)
+        array[HEIGHT - 180 :, :] = (25, 25, 25)
+        image = Image.fromarray(array)
+        ImageDraw.Draw(image).text(
+            (30, HEIGHT - 130),
+            "Gaya, Bihar, India",
+            fill=(220, 220, 220),
+            font=ImageFont.load_default(24),
+        )
+
+        cleaned = remove_timestamp_stamp(image)
+
+        self.assertIsNotNone(cleaned)
+        self.assertGreater(np.array(cleaned)[HEIGHT - 100].mean(), 100)
+
 
 def _jpeg_with_gps(image):
     exif = Image.Exif()

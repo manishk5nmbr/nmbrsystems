@@ -25,7 +25,7 @@ TABLE_WIDTH = 12.6
 TABLE_BOTTOM = 7.15
 CELL_MARGIN_X = 0.08
 CELL_MARGIN_Y = 0.05
-MIN_FONT_SIZE = 8
+MIN_FONT_SIZE = 12
 MIN_COLUMN_WIDTH = 0.4
 # Words longer than this (about 38 letters, e.g. text without spaces) are broken between
 # grapheme clusters anyway, as PowerPoint does, so they don't widen a column's minimum.
@@ -529,7 +529,7 @@ def _squeezed(sizes, pinned, total):
 
 
 def _plan_columns(texts, start_size, pinned, groups, profile=CALIBRI_PROFILE, sl_col=None):
-    """D1: shrink from the selected size to 8pt to fit one slide; only then split by width."""
+    """D1: shrink from the selected size to 12pt to fit one slide; only then split by width."""
     columns = list(range(len(texts)))
     floor = min(start_size, MIN_FONT_SIZE)
     total = profile.table_width
@@ -622,6 +622,10 @@ def _paginate(plan, rows, max_rows, sl_col, name_col, labels):
 
     for index, row in enumerate(rows):
         height = _row_height(row, widths, size, plan.profile)
+        if height > room + 1e-9:
+            close()
+            pages.extend(_tall_row(plan, index, row, widths, sl_col, name_col, labels))
+            continue
         if height <= room + 1e-9:
             if current and (used + height > room + 1e-9 or len(current) >= max_rows):
                 close()
@@ -635,7 +639,7 @@ def _paginate(plan, rows, max_rows, sl_col, name_col, labels):
 
 
 def _tall_row(plan, index, row, widths, sl_col, name_col, labels):
-    """D3: a row taller than an empty slide. Smaller sizes first (to 8pt), then continue its
+    """D3: a row taller than an empty slide. Smaller sizes first (to 12pt), then continue its
     text on further slides. Pieces are cut at line starts, so they join to the exact original."""
     profile = plan.profile
     margin_x = profile.cell_margin_x

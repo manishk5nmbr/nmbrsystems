@@ -122,7 +122,7 @@ class DefaultProfileTests(SimpleTestCase):
         plan = plan_table(HEADERS, [TALL_ROW], **OPTIONS)
         self.assertEqual(
             [(page.font_size, len(page.rows[0].cells[3])) for page in plan.pages],
-            [(8, 7687), (8, 4313)],
+            [(12, 7687), (12, 4313)],
         )
         self.assertEqual(plan.parts[0].widths[3], 9.406944976925496)
         self.assertEqual(plan.render(plan.pages[0], plan.parts[0])["row_heights"], [5.6878])
@@ -132,7 +132,7 @@ class DefaultProfileTests(SimpleTestCase):
         self.assertEqual(wrap_lines(text, 1.5, 11)[0], (0, 17, 39, 55))
         self.assertEqual(text_height("Patna", 1.0, 11), 0.31638888888888894)
         self.assertEqual(text_height("Patna", 1.0, 10, bold=True), 0.2994444444444444)
-        self.assertEqual((layout.header_size(11), layout.header_size(8)), (10, 8))
+        self.assertEqual((layout.header_size(11), layout.header_size(8)), (12, 12))
 
 
 class ProfileFieldTests(SimpleTestCase):

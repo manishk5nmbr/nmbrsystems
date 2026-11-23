@@ -224,29 +224,31 @@ class KpiFitTests(SimpleTestCase):
     def test_normal_content_keeps_full_size(self):
         fit = self._fit()
         self.assertTrue(fit["fits"])
-        self.assertEqual((fit["title_size"], fit["left_size"], fit["right_size"]), (32, 12, 16))
+        self.assertEqual((fit["title_size"], fit["left_size"], fit["right_size"]), (32, 12, 12))
 
     def test_tables_and_photo_stay_on_the_slide(self):
         fit = self._fit()
         bottom = TIMES_PROFILE.table_bottom
         self.assertLessEqual(fit["table_top"] + sum(fit["left_heights"]), bottom + 1e-3)
         self.assertLessEqual(fit["table_top"] + sum(fit["right_heights"]), fit["photo_top"] + 1e-3)
+        table_bottom = fit["table_top"] + sum(fit["right_heights"])
+        self.assertGreaterEqual(fit["photo_top"] - table_bottom, 0.11)
         self.assertAlmostEqual(fit["photo_top"] + fit["photo_height"], bottom, places=3)
 
     def test_photo_shrinks_before_the_font(self):
         roomy = self._fit()
         remark = "Pending bill and revised estimate for the second phase. " * 8
         tighter = self._fit(right=self.RIGHT[:4] + [["Remarks", remark]])
-        self.assertEqual(tighter["right_size"], 16)
+        self.assertEqual(tighter["right_size"], 12)
         self.assertLess(tighter["photo_height"], roomy["photo_height"])
         self.assertGreaterEqual(tighter["photo_height"], design.KPI_MIN_PHOTO - 1e-6)
 
-    def test_font_steps_down_to_eight_and_keeps_the_minimum_photo(self):
+    def test_font_keeps_the_shared_minimum_and_minimum_photo(self):
         remark = "Pending bill and revised estimate for the second phase. " * 40
         fit = self._fit(right=self.RIGHT[:4] + [["Remarks", remark]])
         self.assertTrue(fit["fits"])
-        self.assertLess(fit["right_size"], 16)
-        self.assertGreaterEqual(fit["right_size"], 8)
+        self.assertEqual(fit["right_size"], 12)
+        self.assertGreaterEqual(fit["right_size"], 12)
         self.assertGreaterEqual(fit["photo_height"], design.KPI_MIN_PHOTO - 1e-6)
 
     def test_content_that_cannot_fit_is_reported(self):

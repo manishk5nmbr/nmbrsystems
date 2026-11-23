@@ -144,7 +144,7 @@ def latest_report_photos(project_ids, request=None):
 def fit_slide(title, row):
     """Sizes for one project slide, or ``fits: False`` when its text can't fit.
 
-    The title wraps and shrinks inside TITLE_MAX, the table font steps down to 8pt inside
+    The title wraps and shrinks inside TITLE_MAX, the table font steps down to 12pt inside
     TABLE_MAX, and the two photos take the height left between them. Text is never cut.
     """
     title_width = SLIDE_WIDTH - 2 * SIDE
@@ -173,7 +173,10 @@ def fit_slide(title, row):
         )
         heights = [header_height, row_height]
         if sum(heights) <= TABLE_MAX + 1e-9:
-            break
+            photo_top = TITLE_TOP + title_height + SPACING
+            table_top = TABLE_BOTTOM - sum(heights)
+            if table_top - SPACING - photo_top >= 1.2:
+                break
     else:
         return result
     photo_top = TITLE_TOP + title_height + SPACING
