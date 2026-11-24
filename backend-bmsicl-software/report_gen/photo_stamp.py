@@ -1,13 +1,19 @@
-"""Remove the GPS block that camera apps burn into the bottom of site photos.
+"""Remove the date-time stamp and its dark strip that a second app burns into site photos.
 
-The block is a dark, often translucent band holding the date-time (e.g. "04 Nov 2026,
-03:50:21 pm"), the Lat/Lng line, the location text and sometimes a map thumbnail. It is cropped
-off, so the photo ends at the scene above it and nothing is painted in. If only a white date-time stamp is found (no band), just the stamp is
-erased.
+Site photos often carry two overlays: the "GPS Map Camera" card (map, address, Lat/Long and its
+own date), which is part of the evidence and is never touched, and a later stamp such as
+"04 Nov 2026, 04:04:57 pm" at the bottom-left, sitting on a translucent dark strip that runs
+across the whole bottom of the photo.
 
-Detection is deliberately conservative: when the stamp is not found with confidence the caller
-gets ``None`` back and the photo is used exactly as uploaded. Stored
-originals are never modified; only the copy placed on a slide is cleaned.
+This module removes only that second overlay:
+  * the white date-time text is erased, rebuilt from the pixels above and below each glyph;
+  * the strip is made transparent again by dividing its darkening out (the strip is a black layer
+    of fixed opacity, so the scene under it is recovered up to rounding). Columns where the GPS
+    card or any other opaque shape covers the strip are left exactly as they are.
+
+Detection is deliberately conservative: the date-time text must be found, on a dark background,
+with a strip under it. Otherwise the caller gets ``None`` back and the photo is used exactly as
+uploaded. Stored originals are never modified; only the copy placed on a slide is cleaned.
 """
 
 import numpy as np
@@ -15,248 +21,39 @@ from PIL import Image
 
 # Pixels at least this bright (every channel) count as stamp text when locating it.
 DETECT_MIN = 225
-# Lower bar used to build the erase mask so anti-aliased glyph edges go too.
-MASK_MIN = 170
+# Bar used to build the erase mask: the stamp is pure white, so this leaves grey logos alone;
+# the mask is then grown by a few pixels so the anti-aliased glyph edges go too.
+REF_ROWS = 10  # rows just above the stamp used to judge its background
+SMOOTH_STD = 7.0  # luminance spread (std) under which a background counts as smooth
+HALO_MARGIN = 30.0  # over a smooth background, pixels this much brighter than it are stamp
+FILL_ITERATIONS = 25  # relaxation passes that blend the fill into its surroundings
+MASK_MIN = 232
 
 SEARCH_BOTTOM_FRAC = 0.30  # stamp lives in the bottom 30% of the photo
 SEARCH_LEFT_FRAC = 0.50  # ...and the left half
 MIN_WIDTH_PX = 240  # smaller images are too coarse to judge reliably
 
-# GPS camera apps burn a block into the bottom of the photo: a dark, often translucent band
-# holding the date-time, "Lat / Lng" and location text (and sometimes a map thumbnail). The whole
-# block is removed. It is told apart from a dark floor, road, shadow or night scene by all of:
-# a hard horizontal edge across most of the width where the scene gets darker, the same
-# darkening all the way to the bottom edge, and light text inside the band.
-BLOCK_MIN_HEIGHT_FRAC = 0.06
-BLOCK_MAX_HEIGHT_FRAC = 0.40
-BLOCK_DETECT_WIDTH = 400  # edges are searched on a copy this wide, then refined at full size
-BLOCK_EDGE_ROWS = 10  # rows above the edge that are compared with the band
-BLOCK_MIN_DROP = 14  # luminance the band must be darker than the scene above it
-BLOCK_MIN_COLUMNS = 0.60  # share of columns that must show that drop
-BLOCK_BOTTOM_FRAC = 0.03  # the darkening must still hold in this share of rows at the bottom
-BLOCK_TEXT_MIN = 215  # every channel at least this bright counts as text
-BLOCK_MAX_TEXT_ROW_SHARE = 0.5  # a row of text never lights more than half the width
-BLOCK_TEXT_SHARE = (0.002, 0.30)  # share of the band's pixels that are text
-
-
-def _band_edge(small):
-    """Row of the scene-to-band edge in a luminance copy, or None. Returns (row, score)."""
-    rows = small.shape[0]
-    first = max(BLOCK_EDGE_ROWS, int(rows * (1 - BLOCK_MAX_HEIGHT_FRAC)))
-    last = int(rows * (1 - BLOCK_MIN_HEIGHT_FRAC))
-    bottom = np.median(small[-max(2, int(rows * BLOCK_BOTTOM_FRAC)) :], axis=0)
-    best = None
-    for row in range(first, last + 1):
-        above = np.median(small[row - BLOCK_EDGE_ROWS : row], axis=0)
-        inside = np.median(small[row : row + BLOCK_EDGE_ROWS], axis=0)  # just below the edge
-        drop = above - inside
-        columns = float((drop >= BLOCK_MIN_DROP).mean())
-        if columns < BLOCK_MIN_COLUMNS:
-            continue
-        if float(((above - bottom) >= BLOCK_MIN_DROP).mean()) < BLOCK_MIN_COLUMNS:
-            continue
-        score = columns * float(np.median(drop))
-        if best is None or score > best[1]:
-            best = (row, score)
-    return best
-
-
-def _find_gps_block(rgb):
-    """Top row of the GPS block that runs to the bottom of the photo, or None."""
-    height, width, _ = rgb.shape
-    if width < MIN_WIDTH_PX:
-        return None
-    luminance = rgb.mean(axis=2)
-    scale = min(1.0, BLOCK_DETECT_WIDTH / width)
-    step = max(1, int(round(1 / scale)))
-    small = luminance[::step, ::step]
-    found = _band_edge(small)
-    if found is None:
-        return None
-    # Refine to the exact row at full size: the row with the sharpest drop near the estimate.
-    centre = found[0] * step
-    window = range(max(3, centre - 2 * step - 6), min(height - 3, centre + 2 * step + 6) + 1)
-    top = max(
-        window,
-        key=lambda row: float(luminance[row - 3 : row].mean() - luminance[row : row + 3].mean()),
-    )
-    top = max(top - 2, 0)  # the edge is soft; take a little of the scene with it
-    band_height = height - top
-    if not (BLOCK_MIN_HEIGHT_FRAC * height <= band_height <= BLOCK_MAX_HEIGHT_FRAC * height):
-        return None
-    text = rgb[top:].min(axis=2) >= BLOCK_TEXT_MIN
-    text &= ~_solid_shapes(text, width)  # thin strokes only: bright stripes are not text
-    text[text.mean(axis=1) > BLOCK_MAX_TEXT_ROW_SHARE] = False  # nor is a slice of a stripe
-    low, high = BLOCK_TEXT_SHARE
-    if not (low <= float(text.mean()) <= high):
-        return None
-    return top
-
-
-def _erase_block(rgb, top):
-    """The photo without the block: cropped at its top edge, so no pixel is invented.
-
-    The slide fits a photo into its box by the photo's own size, so a shorter photo is fine.
-    """
-    return rgb[:top].copy()
-
-
-# Some apps ("GPS Map Camera") draw a floating card instead of a full-width band: a map
-# thumbnail and a dark card with several left-aligned lines of light text, a small app label above
-# it and a dark footer below. On a dark (night) photo there is no edge to find, so the card is
-# found by its text: three or more left-aligned lines of light strokes on a dark surround.
-CARD_SEARCH_FRAC = 0.45  # the card is in the bottom 45% of the photo
-CARD_TEXT_MIN = 110  # luminance of a text stroke
-CARD_SURROUND_MAX = 110  # ... on a surround (box average) no brighter than this
-CARD_BOX_FRAC = 0.04  # box-average window, as a share of the photo width
-CARD_MIN_LINES = 3
-CARD_LEFT_TOLERANCE_FRAC = 0.06  # lines of one card start this close to each other
-CARD_MIN_LINE_WIDTH_FRAC = 0.08
-CARD_MAX_LINE_FILL = 0.60  # a line is strokes with gaps, not a solid bright blob
-CARD_MIN_LINE_HEIGHT_FRAC = 0.012
-CARD_MAX_LINE_HEIGHT_FRAC = 0.06
-CARD_LINE_GAP_FRAC = 0.10  # lines of one card are at most this far apart vertically
-CARD_MAX_HEIGHT_FRAC = 0.42
-CARD_PAD_FRAC = 0.04  # card margin above its first text line
-CARD_MAX_RUN_RATIO = 0.8  # mean horizontal length of a stroke, as a share of the line height
-CARD_THICK_FRAC = 0.012  # a filled shape is at least this wide and tall; text strokes are thinner
-CARD_EDGE_MARGIN_FRAC = 0.02
-CARD_MAX_LINE_WIDTH_FRAC = 0.85
-CARD_MAX_COLOUR = 40  # max channel spread of a text stroke (white and grey are near 0)
-CARD_WHITE_MIN = 215  # a line holds some near-white strokes
-CARD_MIN_WHITE_LINES = 2
-CARD_ROW_MIN_FRAC = 0.012  # a text row has at least this share of the width as stroke pixels
-CARD_LINE_PEAK_FRAC = 0.25  # a line extends over rows with this share of its strongest row
-
-
-def _split_lines(counts, minimum):
-    """(first, last) rows of each text line in a per-row stroke count.
-
-    Text lines in a card touch each other, so rows are not just grouped by gaps: the strongest
-    remaining row anchors a line, which spreads over the neighbouring rows that are at least a
-    quarter as strong. Repeated until no row reaches ``minimum``.
-    """
-    left = counts.astype(float).copy()
-    lines = []
-    while left.max() >= minimum:
-        peak = int(left.argmax())
-        floor = max(minimum, CARD_LINE_PEAK_FRAC * left[peak])
-        first = last = peak
-        while first > 0 and left[first - 1] >= floor:
-            first -= 1
-        while last < len(left) - 1 and left[last + 1] >= floor:
-            last += 1
-        lines.append((first, last))
-        left[first : last + 1] = 0
-    return sorted(lines)
-
-
-def _box_mean(values, size):
-    """Mean over a size x size window (edges padded), via an integral image."""
-    half = size // 2
-    padded = np.pad(values, half, mode="edge").astype(np.float64)
-    integral = np.pad(padded.cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0)))
-    rows, cols = values.shape
-    total = (
-        integral[size : size + rows, size : size + cols]
-        - integral[:rows, size : size + cols]
-        - integral[size : size + rows, :cols]
-        + integral[:rows, :cols]
-    )
-    return total / (size * size)
-
-
-def _solid_shapes(mask, width):
-    """Where ``mask`` holds filled shapes, not thin strokes.
-
-    Text strokes are thin. Anything that survives an opening is a filled shape (a lit window, a
-    pale wall course, a stripe): it must not count as text, or its outline would pass for letters.
-    """
-    size = max(7, int(width * CARD_THICK_FRAC)) | 1
-    return _box_mean(_box_mean(mask, size) >= 0.999, size) > 0
-
-
-def _mean_run(mask):
-    """Mean length of the horizontal runs of True in a 2-D mask."""
-    padded = np.pad(mask, ((0, 0), (1, 0)))
-    starts = int((padded[:, 1:] & ~padded[:, :-1]).sum())
-    return float(mask.sum()) / starts if starts else 0.0
-
-
-def _card_lines(rgb):
-    """[(top, bottom, left, right)] of light text lines in the bottom of the photo (full-size rows)."""
-    height, width, _ = rgb.shape
-    row0 = int(height * (1 - CARD_SEARCH_FRAC))
-    region = rgb[row0:].astype(np.int16)
-    luminance = region.mean(axis=2)
-    box = max(5, int(width * CARD_BOX_FRAC)) | 1
-    # Overlay text is neutral white/grey: coloured bricks, grass or lamps are not text.
-    neutral = (region.max(axis=2) - region.min(axis=2)) <= CARD_MAX_COLOUR
-    light = (luminance >= CARD_TEXT_MIN) & neutral
-    strokes = (
-        light & ~_solid_shapes(light, width) & (_box_mean(luminance, box) <= CARD_SURROUND_MAX)
-    )
-    counts = strokes.sum(axis=1)
-    lines = []
-    for first, last in _split_lines(counts, max(4, int(CARD_ROW_MIN_FRAC * width))):
-        line_height = last - first + 1
-        if not (
-            CARD_MIN_LINE_HEIGHT_FRAC * height <= line_height <= CARD_MAX_LINE_HEIGHT_FRAC * height
-        ):
-            continue
-        part = strokes[first : last + 1]
-        columns = np.nonzero(part.any(axis=0))[0]
-        left, right = int(columns[0]), int(columns[-1])
-        if right - left < CARD_MIN_LINE_WIDTH_FRAC * width:
-            continue
-        # Card text has a margin on both sides; a "line" touching an edge or running across
-        # nearly the whole photo is scenery (a wall, scaffolding, a fence), not text.
-        if left < CARD_EDGE_MARGIN_FRAC * width or right > (1 - CARD_EDGE_MARGIN_FRAC) * width:
-            continue
-        if right - left > CARD_MAX_LINE_WIDTH_FRAC * width:
-            continue
-        if float(part[:, left : right + 1].mean()) > CARD_MAX_LINE_FILL:
-            continue
-        if _mean_run(part) > CARD_MAX_RUN_RATIO * line_height:  # filled shapes, not thin strokes
-            continue
-        bright = float(luminance[first : last + 1][part].max()) >= CARD_WHITE_MIN
-        lines.append((first + row0, last + row0, left, right, bright))
-    return lines
-
-
-def _find_card(rgb):
-    """Top row of a GPS card (text lines, label and footer), or None. The crop keeps the scene."""
-    height, width, _ = rgb.shape
-    if width < MIN_WIDTH_PX:
-        return None
-    lines = _card_lines(rgb)
-    tolerance = CARD_LEFT_TOLERANCE_FRAC * width
-    best = []
-    for anchor in lines:  # lines that start where this one does and follow it closely
-        group = [anchor]
-        for line in lines:
-            if line is anchor or abs(line[2] - anchor[2]) > tolerance:
-                continue
-            group.append(line)
-        group.sort()
-        chain = [group[0]]
-        for line in group[1:]:
-            if line[0] - chain[-1][1] <= CARD_LINE_GAP_FRAC * height:
-                chain.append(line)
-        if len(chain) > len(best):
-            best = chain
-    if len(best) < CARD_MIN_LINES or sum(line[4] for line in best) < CARD_MIN_WHITE_LINES:
-        return None
-    top = best[0][0]
-    # The app label ("GPS Map Camera") sits just above the card, often right-aligned: take it too.
-    for line in sorted(lines, key=lambda item: item[0], reverse=True):
-        if line[1] < top and top - line[1] <= CARD_LINE_GAP_FRAC * height:
-            top = line[0]
-    top = max(top - int(CARD_PAD_FRAC * height), 0)
-    card_height = height - top
-    if not (BLOCK_MIN_HEIGHT_FRAC * height <= card_height <= CARD_MAX_HEIGHT_FRAC * height):
-        return None
-    return top
+# The strip: a translucent black layer from some row down to the bottom edge of the photo.
+STRIP_MIN_HEIGHT_FRAC = 0.04
+STRIP_MAX_HEIGHT_FRAC = 0.30
+STRIP_DETECT_WIDTH = 400  # the edge is searched on a copy this wide, then refined at full size
+STRIP_EDGE_ROWS = 8  # rows compared on either side of the edge
+STRIP_MIN_RATIO = 1.3  # the scene above must be this much brighter than the strip under it
+STRIP_MIN_DROP = 10  # ...and at least this much brighter in luminance
+STRIP_MIN_SCENE = 40  # a dark card (luminance ~20) is not a scene: its columns are left alone
+STRIP_MIN_COLUMNS = 0.20  # share of the width that must show the drop (the GPS card hides some)
+STRIP_STAMP_COLUMNS = 0.60  # share of the stamp's own columns that must show it
+STRIP_MAX_GAIN = 4.0  # never brighten by more than this (the strip is never darker than 75%)
+STRIP_CARD_ROWS = 40  # rows above the edge used to tell a dark card from open scene
+STRIP_MIN_SPREAD = 8  # brightness range (std) needed across columns to fit the strip layer
+STRIP_MIN_SCALE, STRIP_MAX_SCALE = 0.15, 0.85  # how much scene shows through the strip
+STRIP_CALIBRATE_ROWS = 6  # rows either side of the edge compared when calibrating a block
+STRIP_CAL_MIN, STRIP_CAL_MAX = 0.75, 1.33  # calibration never corrects by more than this
+STRIP_KNEE = 6.0  # luminance above the tint at which the tint can be undone with confidence
+STRIP_BLOCK_FRAC = 0.02  # columns are judged in blocks this wide (share of the width)
+STRIP_CARD_GAP_FRAC = 0.06  # lit islands this narrow inside the card do not split it
+STRIP_CARD_MIN_FRAC = 0.08  # the card is at least this share of the photo width
+STRIP_SMOOTH_PX = 15 # column mask is majority-filtered over this many columns
 
 
 def _runs(indices, max_gap):
@@ -319,8 +116,33 @@ def _find_stamp(rgb):
     return x0, x1, y0, y1
 
 
+def _diffuse_fill(region, hole):
+    """Fill ``hole`` (bool, 2-D) in ``region`` (float, H x W x 3) from the surrounding pixels.
+
+    The hole starts as the column-wise interpolation between the pixels above and below it (a
+    wall continues cleanly), then each hole pixel is repeatedly replaced by the mean of its four
+    neighbours so the fill blends sideways into a logo or map line instead of streaking.
+    """
+    work = region.copy()
+    rows = np.arange(region.shape[0])
+    for col in np.nonzero(hole.any(axis=0))[0]:
+        known = ~hole[:, col]
+        if not known.any():
+            work[:, col] = region[~hole].mean(axis=0) if (~hole).any() else 0.0
+            continue
+        for channel in range(3):  # start from the column's own pixels above and below the glyphs
+            work[hole[:, col], col, channel] = np.interp(
+                rows[hole[:, col]], rows[known], region[known, col, channel]
+            )
+    for _ in range(FILL_ITERATIONS):
+        padded = np.pad(work, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        mean = (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) / 4.0
+        work[hole] = mean[hole]
+    return work
+
+
 def _erase(rgb, box):
-    """Paint over the stamp glyphs, rebuilding each column from the pixels above/below."""
+    """Paint over the stamp glyphs, filling them from the pixels around."""
     height, width, _ = rgb.shape
     x0, x1, y0, y1 = box
     pad_y = max(3, int(round(0.008 * width)))  # covers descenders such as the "p" in "pm"
@@ -332,9 +154,20 @@ def _erase(rgb, box):
     xa, xb = max(0, x0 - pad_x), min(width - 1, x1 + right_edge)
 
     region = rgb[ya : yb + 1, xa : xb + 1]
+    # Only the stamp's own pure white: a grey logo or map label under it must survive.
     mask = region.min(axis=2) >= MASK_MIN
+    # Over a smooth background (a wall) the glyphs' soft halo is far brighter than the background
+    # and is erased too; over a textured one (the map thumbnail) it is not, or the logo would go.
+    ref = rgb[max(0, ya - REF_ROWS) : ya, xa : xb + 1].astype(np.float32).mean(axis=2)
+    if ref.shape[0] >= 3:
+        smooth_columns = np.array(
+            [ref[:, max(0, c - 4) : c + 5].std() < SMOOTH_STD for c in range(ref.shape[1])]
+        )
+        background = np.median(ref, axis=0)
+        bright = region.astype(np.float32).mean(axis=2) - background[None, :] >= HALO_MARGIN
+        mask |= bright & smooth_columns[None, :]
     # Dilate so the glyphs' soft edges and drop shadow go too (square structuring element).
-    radius = max(2, int(round(0.003 * width)))
+    radius = max(3, int(round(0.0042 * width)))
     grown = np.zeros_like(mask)
     h_r, w_r = mask.shape
     for dy in range(-radius, radius + 1):
@@ -345,43 +178,242 @@ def _erase(rgb, box):
             dst_x = slice(max(0, dx), w_r - max(0, -dx))
             grown[dst_y, dst_x] |= mask[src_y, src_x]
     grown[:, xb - xa + 1 :] = False
+    if not grown.any():
+        return rgb
 
     out = rgb.copy()
-    rows = np.arange(ya, yb + 1)
-    for local_x in np.nonzero(grown.any(axis=0))[0]:
-        col_mask = grown[:, local_x]
-        x = xa + local_x
-        for r0, r1 in _runs(np.nonzero(col_mask)[0], 0):
-            above, below = ya + r0 - 1, ya + r1 + 1
-            if above < 0 and below >= height:
+    filled = _diffuse_fill(region.astype(np.float32), grown)
+    out[ya : yb + 1, xa : xb + 1][grown] = np.clip(np.rint(filled[grown]), 0, 255).astype(np.uint8)
+    return out
+
+
+def _strip_columns(luminance, top):
+    """(ratio, darker) per column: scene just above row ``top`` against the strip just under it."""
+    above_rows = luminance[max(0, top - STRIP_EDGE_ROWS) : top]
+    inside_rows = luminance[top + 1 : top + 1 + STRIP_EDGE_ROWS]
+    width = luminance.shape[1]
+    # Judge blocks of columns, not single columns: a card's text strokes right above the edge
+    # would make single columns look like open scene and brighten them in stripes.
+    block = max(6, int(width * STRIP_BLOCK_FRAC))
+    tall_rows = luminance[max(0, top - STRIP_CARD_ROWS) : top]
+    above = np.empty(width)
+    inside = np.empty(width)
+    floor = np.empty(width)
+    for start in range(0, width, block):
+        part = slice(start, start + block)
+        above[part] = np.median(above_rows[:, part])
+        inside[part] = np.median(inside_rows[:, part])
+        # The darker quarter of a taller window: a dark card stays dark behind its text lines,
+        # open scene does not.
+        floor[part] = np.percentile(tall_rows[:, part], 25)
+    ratio = above / np.maximum(inside, 1.0)
+    darker = (floor >= STRIP_MIN_SCENE) & (above - inside >= STRIP_MIN_DROP) & (ratio >= STRIP_MIN_RATIO)
+    return ratio, darker
+
+
+def _find_strip(rgb, stamp):
+    """Top row of the dark strip under the stamp, or None. The strip must reach the bottom edge."""
+    height, width, _ = rgb.shape
+    luminance = rgb.mean(axis=2)
+    x0, x1, y0, _y1 = stamp
+    first = int(height * (1 - STRIP_MAX_HEIGHT_FRAC))
+    last = min(y0, int(height * (1 - STRIP_MIN_HEIGHT_FRAC)))
+    step = max(1, int(round(width / STRIP_DETECT_WIDTH)))
+    best = None
+    for row in range(max(first, STRIP_EDGE_ROWS), last + 1, step):
+        ratio, darker = _strip_columns(luminance, row)
+        if float(darker.mean()) < STRIP_MIN_COLUMNS:
+            continue
+        if float(darker[x0 : x1 + 1].mean()) < STRIP_STAMP_COLUMNS:
+            continue
+        score = float(darker.mean()) * float(np.median(ratio[darker]))
+        if best is None or score > best[1]:
+            best = (row, score)
+    if best is None:
+        return None
+    # Refine at full size: the first dark row is where the luminance drops the most.
+    window = range(max(3, best[0] - step - 3), min(height - 3, best[0] + step + 3) + 1)
+    top = max(
+        window,
+        key=lambda row: float(luminance[row - 3 : row].mean() - luminance[row : row + 3].mean()),
+    )
+    if not (
+        STRIP_MIN_HEIGHT_FRAC * height <= height - top <= STRIP_MAX_HEIGHT_FRAC * height
+        and top <= y0
+    ):
+        return None
+    # The strip must really run to the bottom edge, like the stamp's own darkening does.
+    bottom = np.median(luminance[-max(2, int(height * 0.01)) :], axis=0)
+    above = np.median(luminance[max(0, top - STRIP_EDGE_ROWS) : top], axis=0)
+    _ratio, darker = _strip_columns(luminance, top)
+    if float(((above - bottom) >= STRIP_MIN_DROP)[darker].mean()) < STRIP_STAMP_COLUMNS:
+        return None
+    return top
+
+
+def _snap_edge(profile, guess, radius):
+    """Column near ``guess`` where ``profile`` changes the most: the card's exact side edge."""
+    low, high = max(3, guess - radius), min(len(profile) - 3, guess + radius)
+    if low > high:
+        return guess
+    return max(
+        range(low, high + 1),
+        key=lambda col: abs(float(profile[col : col + 3].mean() - profile[col - 3 : col].mean())),
+    )
+
+
+def _find_card_span(luminance, top, unlit):
+    """(left, right) columns [left, right) of the GPS card, or None.
+
+    The card is the widest stretch of columns that do not get lightened, allowing small lit
+    islands inside it (text strokes right above the strip's edge). Its sides are then snapped to
+    the exact pixel, so the lightened background and the original card meet on the card's edge.
+    """
+    width = len(unlit)
+    runs = _runs(np.nonzero(unlit)[0], int(width * STRIP_CARD_GAP_FRAC))
+    runs = [run for run in runs if run[1] - run[0] + 1 >= STRIP_CARD_MIN_FRAC * width]
+    if not runs:
+        return None
+    first, last = max(runs, key=lambda run: run[1] - run[0])
+    rows = luminance[max(0, top - STRIP_CARD_ROWS) : max(1, top - 2)]
+    profile = np.median(rows, axis=0)
+    radius = max(4, int(width * STRIP_BLOCK_FRAC))
+    left = _snap_edge(profile, first, radius) if first > 0 else 0
+    right = _snap_edge(profile, last + 1, radius) if last + 1 < width else width
+    return (left, right) if right - left >= STRIP_CARD_MIN_FRAC * width else None
+
+
+def _fit_overlay(rgb, top, lit):
+    """(scale, offset) per channel of the strip layer: strip = scene * scale + offset, or None.
+
+    The strip is a tinted translucent layer (for example dark navy at about two thirds opacity),
+    not pure black, so one brightness factor would leave a colour cast. The layer is fitted from
+    the scene just above the strip's edge against the strip just under it, across the columns
+    that show open scene, so it follows each photo's own strip.
+    """
+    width = rgb.shape[1]
+    block = max(6, int(width * STRIP_BLOCK_FRAC))
+    above_all, inside_all = [], []
+    for start in range(0, width, block):
+        part = slice(start, start + block)
+        if not lit[part].all():
+            continue
+        above_all.append(np.median(rgb[max(0, top - STRIP_EDGE_ROWS) : top, part].reshape(-1, 3), axis=0))
+        inside_all.append(np.median(rgb[top + 2 : top + 2 + STRIP_EDGE_ROWS, part].reshape(-1, 3), axis=0))
+    if len(above_all) < 3:
+        return None
+    above, inside = np.array(above_all, dtype=float), np.array(inside_all, dtype=float)
+    scale, offset = np.empty(3), np.empty(3)
+    for channel in range(3):
+        x, y = above[:, channel], inside[:, channel]
+        if x.std() < STRIP_MIN_SPREAD:
+            return None  # too little brightness range to tell the opacity from the tint
+        keep = np.ones(len(x), bool)
+        for _ in range(2):  # fit, drop blocks where the scene itself changed at the edge, refit
+            slope, intercept = np.polyfit(x[keep], y[keep], 1)
+            residual = np.abs(y - (slope * x + intercept))
+            limit = max(3.0, 2.5 * float(np.median(residual[keep])))
+            keep = residual <= limit
+            if keep.sum() < 3:
+                return None
+        if not (STRIP_MIN_SCALE <= slope <= STRIP_MAX_SCALE):
+            return None
+        scale[channel], offset[channel] = slope, max(float(intercept), 0.0)
+    return scale, offset
+
+
+def _lighten_strip(rgb, top):
+    """Make the strip transparent: undo its tint and opacity over the whole bottom of the photo.
+
+    The strip is one translucent layer on top of everything below it: the scene, the map and the
+    GPS card. Undoing it everywhere (with one fitted layer, not a per-column guess) restores the
+    scene and lifts the card's lower lines to the same brightness as the rest of the card. The
+    3x3 smoothing that hides magnified JPEG blockiness is skipped over the card, so its text stays
+    sharp.
+    """
+    height, width, _ = rgb.shape
+    luminance = rgb.mean(axis=2)
+    ratio, darker = _strip_columns(luminance, top)
+    smooth = np.convolve(darker.astype(float), np.ones(STRIP_SMOOTH_PX) / STRIP_SMOOTH_PX, "same")
+    lit = smooth >= 0.5
+    if not lit.any():
+        return rgb
+    fitted = _fit_overlay(rgb, top, lit)
+    if fitted is None:  # not enough to fit a tint: a plain brightness factor
+        gain = float(np.clip(np.median(ratio[darker]), 1.0, STRIP_MAX_GAIN))
+        fitted = (np.full(3, 1.0 / gain), np.zeros(3))
+    scale, offset = fitted
+    strip = rgb[top:].astype(np.float32)
+    exact = (strip - offset) / scale  # the strip's tint and opacity undone
+    # The recovered brightness as one grey value: no colour cast where the channels disagree.
+    plain = np.repeat(
+        np.maximum(strip - offset, 0.0).mean(axis=2, keepdims=True) / float(np.mean(scale)), 3, axis=2
+    )
+    # Where the scene was darker than the strip's own tint, the scene is gone from the pixel and
+    # undoing the tint would invent a colour cast: fade to the plain factor there.
+    weight = np.clip((strip - offset).min(axis=2, keepdims=True) / STRIP_KNEE, 0.0, 1.0)
+    lifted = weight * exact + (1.0 - weight) * plain
+    # Undoing a strong darkening magnifies JPEG blockiness; a light 3x3 smoothing hides it.
+    padded = np.pad(lifted, ((1, 1), (1, 1), (0, 0)), mode="edge")
+    rows_count, cols_count = lifted.shape[:2]
+    smoothed = sum(
+        padded[dy : dy + rows_count, dx : dx + cols_count] for dy in range(3) for dx in range(3)
+    ) / 9.0
+    card = _find_card_span(luminance, top, ~lit)
+    if card is None:
+        # No card box found: restore only the columns that clearly show the scene.
+        keep = ~lit
+        result = np.where(keep[None, :, None], strip, smoothed)
+    else:
+        left, right = card
+        result = smoothed.copy()
+        result[:, left:right] = lifted[:, left:right]  # card text stays sharp
+    # Calibrate each block of columns against the picture directly above the strip, so the restored
+    # strip continues it in colour and brightness (a map thumbnail, a wall, grass), whatever
+    # the strip layer's fit got slightly wrong there. The card is left as restored.
+    if top >= STRIP_CALIBRATE_ROWS and rows_count > STRIP_CALIBRATE_ROWS + 3:
+        block = max(6, int(width * STRIP_BLOCK_FRAC))
+        factors = np.ones((width, 3), dtype=np.float32)
+        for start in range(0, width, block):
+            part = slice(start, min(start + block, width))
+            if card is not None and part.start < card[1] and part.stop > card[0]:
                 continue
-            if above < 0:
-                above = below
-            if below >= height:
-                below = above
-            top_px = rgb[above, x].astype(float)
-            bottom_px = rgb[below, x].astype(float)
-            span = max(below - above, 1)
-            for y in rows[r0 : r1 + 1]:
-                t = (y - above) / span
-                out[y, x] = np.clip(top_px * (1 - t) + bottom_px * t, 0, 255)
+            above = np.median(rgb[top - STRIP_CALIBRATE_ROWS : top, part].reshape(-1, 3), axis=0)
+            below = np.median(result[3 : 3 + STRIP_CALIBRATE_ROWS, part].reshape(-1, 3), axis=0)
+            factors[part] = np.clip(above / np.maximum(below, 1.0), STRIP_CAL_MIN, STRIP_CAL_MAX)
+        kernel = np.ones(block) / block  # blend neighbouring blocks so no vertical seams appear
+        for channel in range(3):
+            factors[:, channel] = np.convolve(
+                np.pad(factors[:, channel], block // 2, mode="edge"), kernel, "same"
+            )[block // 2 : block // 2 + width]
+        if card is not None:
+            factors[card[0] : card[1]] = 1.0
+        result = result * factors[None, :, :]
+    # The strip's edge is soft by a row or two: rebuild those rows between the scene above and
+    # the restored strip below, so no line is left where the strip used to start.
+    seam = min(2, rows_count - 3)
+    if seam > 0 and top > 0:
+        above_row = rgb[top - 1].astype(np.float32)
+        below_row = result[seam]
+        for index in range(seam):
+            blend = (index + 1) / (seam + 1)
+            result[index] = above_row * (1 - blend) + below_row * blend
+    out = rgb.copy()
+    out[top:] = np.clip(np.rint(result), 0, 255).astype(np.uint8)
     return out
 
 
 def remove_timestamp_stamp(image):
-    """Return a cleaned copy of image (PIL, upright), or None if no watermark was found.
+    """Return a cleaned copy of image (PIL, upright), or None if no stamp was found.
 
-    A GPS block (a dark band, or a floating card, with date, Lat/Lng and location text) is
-    cropped off whole. Failing that,
-    a white date-time stamp on its own is erased and the rest of the photo is kept.
+    The size never changes and nothing is cropped. The GPS Map Camera card is left as it is.
     """
     rgb = np.array(image.convert("RGB"))
-    top = _find_gps_block(rgb)
-    if top is None:
-        top = _find_card(rgb)
-    if top is not None:
-        return Image.fromarray(_erase_block(rgb, top))
-    box = _find_stamp(rgb)
-    if box is None:
+    stamp = _find_stamp(rgb)
+    if stamp is None:
         return None
-    return Image.fromarray(_erase(rgb, box))
+    cleaned = _erase(rgb, stamp)
+    top = _find_strip(cleaned, stamp)
+    if top is not None:
+        cleaned = _lighten_strip(cleaned, top)
+    return Image.fromarray(cleaned)

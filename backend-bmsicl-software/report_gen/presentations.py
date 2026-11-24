@@ -27,6 +27,7 @@ from .interactive import (FILTER_OPS, TEXT_MATCH_OPS, _apply_setup_filters,
                           build_interactive_preview, build_interactive_setup)
 from .master_grid import FUND_REQUIREMENT_MONTHS, STAGE_COLUMNS
 from .parser import parse_date, parse_number
+from .photo_stamp import remove_timestamp_stamp
 from .pptx_design import (HALF_PROFILE, MONEY_KEYS, PERCENT_KEYS,
                           REVIEW_TEMPLATE, TIMES_PROFILE, amount_display,
                           is_review, kpi_overflow_message, paginate_kpi,
@@ -1970,7 +1971,8 @@ def _upright_photo(payload):
     """Return (image stream, has_gps) for image bytes; None when unreadable.
 
     The image is re-encoded upright (EXIF orientation applied) so phone photos are not rotated,
-    and scaled down to BLOCK_PHOTO_MAX_PX on its longer side.
+    scaled down to BLOCK_PHOTO_MAX_PX on its longer side, and cleaned of the date-time stamp and
+    dark strip a second app burned in (see photo_stamp.py).
     """
     try:
         with Image.open(BytesIO(payload)) as image:
@@ -1978,7 +1980,16 @@ def _upright_photo(payload):
             image = ImageOps.exif_transpose(image)
             image.thumbnail((BLOCK_PHOTO_MAX_PX, BLOCK_PHOTO_MAX_PX))
             keep_alpha = image.mode in ("RGBA", "LA", "P")
-            # Photos are used as uploaded: the burned-in GPS/date text is part of the picture.
+            if not keep_alpha:
+                # Drop the second app's date-time stamp and its dark strip; the GPS Map Camera
+                # card is part of the picture and stays. None when no stamp is confidently found.
+                # Skipped for transparent/palette images: camera photos are never those, and the
+                # cleaner works in RGB, which would flatten the alpha channel.
+                try:
+                    image = remove_timestamp_stamp(image) or image
+                except Exception:
+                    # A cleaner failure must never drop the photo: keep it as uploaded.
+                    logger.exception("Timestamp cleanup failed; using the original photo")
             out = BytesIO()
             if keep_alpha:
                 image.convert("RGBA").save(out, format="PNG")
