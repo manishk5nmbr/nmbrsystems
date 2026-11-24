@@ -2,6 +2,9 @@ from django.urls import include, path
 
 from . import (
     allocation_api,
+    amount_brackets,
+    downloads,
+    extension_analytics,
     master_crud,
     master_grid,
     register_export,
@@ -20,6 +23,18 @@ urlpatterns = [
         "scheme-dashboard/",
         scheme_dashboard.scheme_dashboard,
         name="scheme_dashboard",
+    ),
+    path(
+        "amount-brackets/",
+        amount_brackets.amount_bracket_dashboard,
+        name="amount_bracket_dashboard",
+    ),
+    # TODO(extension-analytics): API is live; the UI that calls it is hidden until the
+    # feature is enhanced (see extension_analytics.py).
+    path(
+        "extension-analytics/",
+        extension_analytics.extension_analytics,
+        name="extension_analytics",
     ),
     path("seed/", views.seed, name="seed"),
     path("names/official-geo/", views.official_geo, name="official_geo"),
@@ -142,7 +157,23 @@ urlpatterns = [
         name="project_lifecycle_item",
     ),
     path("activity/", views.activity_list, name="activity_list"),
+    path(
+        "report-downloads/stats/",
+        downloads.report_download_stats,
+        name="report_download_stats",
+    ),
+    path(
+        "report-downloads/export/",
+        downloads.report_download_export,
+        name="report_download_export",
+    ),
     path("activity/<int:event_id>/undo/", views.activity_undo, name="activity_undo"),
+    path("template-activity/", views.template_activity, name="template_activity"),
+    path(
+        "template-activity/<str:entity_type>/<int:entity_id>/history/",
+        views.template_activity_history,
+        name="template_activity_history",
+    ),
     path("audits/", views.record_audit_list, name="record_audit_lists"),
     path("project-audits/", views.projects_audit_lists, name="projects_audit_lists"),
     path(

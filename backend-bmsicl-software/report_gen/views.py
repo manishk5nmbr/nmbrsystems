@@ -26,10 +26,14 @@ from .abstract import ABS_DEFINITION
 from .activity import FIELD_LABELS, record_activity, serialize_activity_event
 from .cleanup import (cleanup_columns, column_profile, merge_column,
                       merge_message)
+from .downloads import (resolve_ingest_export, resolve_interactive,
+                        resolve_presentation, resolve_preview_report,
+                        resolve_project_blocks, resolve_run, track_download)
 from .generators import (SCHEME_EXTRACTS, _data_style, _header_style,
                          build_report_preview, excel_filename, generate_report)
 from .interactive import (build_interactive_preview, build_interactive_setup,
                           interactive_export_response, interactive_meta,
+                          interactive_pdf_response,
                           preset_config_from_payload, serialize_preset)
 from .master_grid import STAGE_COLUMNS
 from .presentations import (blocks_pptx_response,
@@ -1859,6 +1863,9 @@ def activity_list(request):
     source = (request.GET.get("source") or "").strip()
     if source:
         qs = qs.filter(source=source)
+    else:
+        # Template events have their own page (Template Version Tracking).
+        qs = qs.exclude(source=ActivitySource.TEMPLATE)
     field = (request.GET.get("field") or "").strip()
     if field:
         qs = qs.filter(field=field)
@@ -1965,6 +1972,53 @@ def activity_list(request):
             ],
             "actors": actors,
         }
+    )
+
+
+@login_required
+@csrf_exempt
+@require_GET
+def template_activity(request):
+    """Template Version Tracking: yearly counts of Excel / PPT template changes."""
+    from .template_activity import build_report
+
+    denied = _admin_guard(request)
+    if denied:
+        return denied
+    try:
+        start_year = parse_int(request.GET.get("fy"))
+    except (TypeError, ValueError):
+        start_year = None
+    if start_year is not None and not 2000 <= start_year <= 2100:
+        # Not a real financial year; fall back to the current one instead of
+        # failing inside date maths (year 10000, negative or huge values).
+        start_year = None
+    scope = (request.GET.get("scope") or "global").strip().lower()
+    kind = (request.GET.get("kind") or "").strip().lower()
+    return JsonResponse(
+        build_report(
+            start_year=start_year or None,
+            global_only=scope != "all",
+            kind=kind if kind in ("excel", "ppt") else "",
+        )
+    )
+
+
+@login_required
+@csrf_exempt
+@require_GET
+def template_activity_history(request, entity_type, entity_id):
+    """Change history of one template, newest first."""
+    from .template_activity import ENTITY_MODEL, template_history
+
+    denied = _admin_guard(request)
+    if denied:
+        return denied
+    if entity_type not in ENTITY_MODEL:
+        return JsonResponse({"error": "Unknown template type."}, status=404)
+    scope = (request.GET.get("scope") or "global").strip().lower()
+    return JsonResponse(
+        {"items": template_history(entity_type, entity_id, global_only=scope != "all")}
     )
 
 
@@ -2110,6 +2164,7 @@ def ingest_template(request):
 
 @login_required
 @require_GET
+@track_download(resolve_ingest_export)
 def ingest_export(request):
     """Download full data: every visible project with its Project Code, in the
     import layout, so it can be edited and uploaded back to update them.
@@ -2606,6 +2661,7 @@ def _filter_preview_rows(rows, sheet, filters, sort_key, direction):
 @login_required
 @csrf_exempt
 @require_POST
+@track_download(resolve_preview_report)
 def preview_export(request, code):
     code = (code or "").upper()
     payload = parse_request_body(request) or {}
@@ -2715,6 +2771,7 @@ def interactive_preview(request):
 @login_required
 @csrf_exempt
 @require_POST
+@track_download(resolve_interactive)
 def interactive_export(request):
     try:
         payload, as_on, preview = _interactive_payload(request)
@@ -2728,12 +2785,36 @@ def interactive_export(request):
         payload.get("sort") or "",
         payload.get("dir") or "asc",
     )
+    # Heading of every sheet / PDF page: the saved report's name, else the page's.
+    preview["report_title"] = str(payload.get("title") or "").strip()[:200]
+    if payload.get("file") == "xlsx_single":
+        # Every row on one sheet ("All projects"), in one file: no groups, no ZIP.
+        preview = {
+            **preview,
+            "sheet_by": "",
+            "sheets": [],
+            "split_by_district": False,
+            # With summary: one "Summary" sheet, then the "All projects" sheet.
+            "single_sheet": True,
+        }
+        rows = [{**row, "sheet_code": "all"} for row in rows]
+        sheet = ""
     include_summary = payload.get("include_district_summary")
     if include_summary is None:
         include_summary = False
     else:
         include_summary = parse_bool(include_summary, False)
+    if payload.get("file") == "pdf" and include_summary:
+        return JsonResponse(
+            {
+                "error": "PDF download does not include the district summary. "
+                "Turn off 'With summary' or download Excel."
+            },
+            status=400,
+        )
     try:
+        if payload.get("file") == "pdf":
+            return interactive_pdf_response(preview, rows, as_on, current_sheet=sheet)
         return interactive_export_response(
             preview,
             rows,
@@ -2746,7 +2827,7 @@ def interactive_export(request):
         return JsonResponse({"error": str(exc)}, status=400)
     except Exception:
         return JsonResponse(
-            {"error": "Could not build the Interactive Excel download."},
+            {"error": "Could not build the Interactive Report download."},
             status=500,
         )
 
@@ -3009,6 +3090,7 @@ def presentations_preview(request):
 @login_required
 @csrf_exempt
 @require_POST
+@track_download(resolve_presentation)
 def presentations_export(request):
     body = parse_request_body(request) or {}
     if body.get("export_mode") == "blocks":
@@ -3170,6 +3252,7 @@ def run_list(request):
 @login_required
 @csrf_exempt
 @require_GET
+@track_download(resolve_run)
 def run_download(request, run_id):
     run = ReportRun.objects.filter(pk=run_id).first()
     if not run or not run.output_file:
@@ -3532,7 +3615,8 @@ def _agency_type_qs():
 @login_required
 @csrf_exempt
 def software_settings(request):
-    from .software_settings import (save_file_upload_limits,
+    from .software_settings import (save_amount_bracket_edges,
+                                    save_file_upload_limits,
                                     save_presentation_default_logo,
                                     save_tender_agency_statuses,
                                     serialize_software_settings)
@@ -3566,6 +3650,11 @@ def software_settings(request):
     ):
         try:
             save_presentation_default_logo(body, user=request.user)
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+    if "amount_bracket_edges" in body:
+        try:
+            save_amount_bracket_edges(body.get("amount_bracket_edges"), user=request.user)
         except ValueError as exc:
             return JsonResponse({"error": str(exc)}, status=400)
     return JsonResponse(serialize_software_settings(can_edit=True))
@@ -5140,6 +5229,7 @@ def _physical_progress_work_row(request, project_id, row_id):
 
 
 @login_required
+@track_download(resolve_project_blocks)
 def physical_progress_work_export_blocks(request, project_id):
     """Download a PPT with one slide per block of this project's physical progress."""
     if request.method != "GET":

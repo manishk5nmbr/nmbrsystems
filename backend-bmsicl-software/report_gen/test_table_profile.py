@@ -17,7 +17,8 @@ ROWS = [
     ["2", "Civil Surgeon Office Building", "Darbhanga", "—"],
     ["3", "मातृ एवं शिशु अस्पताल भवन 🏥", "Patna", "8th RA bill pending in HQ, 9th RA Bill to be submitted."],
 ]
-OPTIONS = dict(font_size=11, max_rows=7, pinned=[0, 1], sl_col=0, name_col=1)
+# 12 pt is the smallest body size the app now uses (the theme clamps to 12-24).
+OPTIONS = dict(font_size=12, max_rows=7, pinned=[0, 1], sl_col=0, name_col=1)
 TALL_ROW = ["1", "Short name", "Patna", "Remark text that keeps going. " * 400]
 DOUBLED = tuple(width * 2 for width in CALIBRI_PROFILE.ascii_regular)
 # One clearly different value per field; the keys must cover every TableProfile field.
@@ -108,31 +109,31 @@ class DefaultProfileTests(SimpleTestCase):
 
     def test_widths_and_heights_are_unchanged(self):
         plan = plan_table(HEADERS, ROWS, **OPTIONS)
-        self.assertEqual((plan.font_size, len(plan.parts), len(plan.pages)), (11, 1, 1))
+        self.assertEqual((plan.font_size, len(plan.parts), len(plan.pages)), (12, 1, 1))
         self.assertEqual(
             plan.parts[0].widths,
-            [0.4982118987137187, 6.406402665433657, 1.096274111441797, 4.599111324410827],
+            [0.48064863269023456, 6.425521961425016, 1.0857036376244136, 4.608125768260336],
         )
         data = plan.render(plan.pages[0], plan.parts[0])
-        self.assertEqual(data["header_height"], 0.4689)
+        self.assertEqual(data["header_height"], 0.5367)
         self.assertEqual(data["band_height"], 0.0)
-        self.assertEqual(data["row_heights"], [0.3164, 0.3164, 0.3592])
+        self.assertEqual(data["row_heights"], [0.3333, 0.3333, 0.38])
 
     def test_continued_row_is_unchanged(self):
         plan = plan_table(HEADERS, [TALL_ROW], **OPTIONS)
         self.assertEqual(
             [(page.font_size, len(page.rows[0].cells[3])) for page in plan.pages],
-            [(8, 7687), (8, 4313)],
+            [(12, 3240), (12, 3240), (12, 3240), (12, 2280)],
         )
-        self.assertEqual(plan.parts[0].widths[3], 9.406944976925496)
-        self.assertEqual(plan.render(plan.pages[0], plan.parts[0])["row_heights"], [5.6878])
+        self.assertEqual(plan.parts[0].widths[3], 9.19371900230866)
+        self.assertEqual(plan.render(plan.pages[0], plan.parts[0])["row_heights"], [5.62])
 
     def test_text_measurements_are_unchanged(self):
         text = "Remark text that keeps going until the line must break somewhere"
         self.assertEqual(wrap_lines(text, 1.5, 11)[0], (0, 17, 39, 55))
         self.assertEqual(text_height("Patna", 1.0, 11), 0.31638888888888894)
         self.assertEqual(text_height("Patna", 1.0, 10, bold=True), 0.2994444444444444)
-        self.assertEqual((layout.header_size(11), layout.header_size(8)), (10, 8))
+        self.assertEqual((layout.header_size(11), layout.header_size(8)), (12, 12))
 
 
 class ProfileFieldTests(SimpleTestCase):

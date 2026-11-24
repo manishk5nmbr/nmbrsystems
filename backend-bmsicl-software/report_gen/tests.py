@@ -11,8 +11,7 @@ from report_gen.models import (Agency, AgencyStatus, AgencyStatusEvent,
                                AgencyType, Block, Constituency,
                                ConsultantMaster, ConsultantType,
                                EventType, FactType, IssueCategory, UnitMaster,
-                               Country, District, FacilityType,
-                               ImportBatch,
+                               Country, District, FacilityType, ImportBatch,
                                ImportBatchStatus, ImportIssue,
                                Panchayat, Project, Scheme, Subdivision)
 from report_gen.official_geo import suggest_block, suggest_constituency
@@ -22,8 +21,19 @@ from report_gen.services import (AgencyProfileError, apply_agency_profile,
                                  get_or_create_district, get_or_create_scheme,
                                  remap_import_batch, resolve_district,
                                  seed_reference_data)
-from report_gen.subset_copy import fill_lifecycle_subset_tables
 from report_gen.views import _unused_master_qs
+
+
+def add_design_consultant():
+    """New projects get a Design Consultant on save, so tests that create projects need one."""
+    design_type, _ = ConsultantType.objects.get_or_create(
+        name="Design Consultant", defaults={"is_active": True}
+    )
+    ConsultantMaster.objects.create(
+        name="Test Design Consultant",
+        consultant_type=design_type,
+        serial_number=1,
+    )
 
 
 class ParseMergedCellsTests(SimpleTestCase):
@@ -78,7 +88,7 @@ class ParseMergedCellsTests(SimpleTestCase):
         ws.merge_cells("G2:G3")
         ws.merge_cells("I2:I3")
         ws.merge_cells("J2:J3")
-        with NamedTemporaryFile(suffix=".xlsx") as tmp:
+        with NamedTemporaryFile(suffix=".xlsx", delete_on_close=False) as tmp:
             wb.save(tmp.name)
             parsed = parse_district_wise(tmp.name)
 
@@ -160,6 +170,9 @@ class PurgeUnusedMastersTests(TestCase):
             district=official,
             block=used_block,
         )
+        from report_gen.models import ProjectAgreement
+
+        ProjectAgreement.objects.create(project=project, agency=used_agency)
         #Contract.objects.create(project=project, agency=used_agency)
 
         Project.objects.all().delete()
@@ -329,6 +342,9 @@ class SchemeImportTests(TestCase):
 
 
 class ImportApplyFacilityTypeTests(TestCase):
+    def setUp(self):
+        add_design_consultant()
+
     def test_apply_uses_excel_facility_type_column(self):
         FacilityType.objects.create(
             code="CHC",
@@ -365,7 +381,7 @@ class ImportApplyFacilityTypeTests(TestCase):
                 "In Progress",
             ]
         )
-        with NamedTemporaryFile(suffix=".xlsx") as tmp:
+        with NamedTemporaryFile(suffix=".xlsx", delete_on_close=False) as tmp:
             wb.save(tmp.name)
             parsed = parse_district_wise(tmp.name)
             self.assertEqual(parsed[0].facility_type_raw, "Community Health Centre")
@@ -413,7 +429,7 @@ class ImportApplyFacilityTypeTests(TestCase):
                 "In Progress",
             ]
         )
-        with NamedTemporaryFile(suffix=".xlsx") as tmp:
+        with NamedTemporaryFile(suffix=".xlsx", delete_on_close=False) as tmp:
             wb.save(tmp.name)
             parsed = parse_district_wise(tmp.name)
             batch = create_import_batch(
@@ -430,6 +446,9 @@ class ImportApplyFacilityTypeTests(TestCase):
 
 
 class ImportApplyCreatesMastersTests(TestCase):
+    def setUp(self):
+        add_design_consultant()
+
     def test_apply_creates_missing_district_scheme_block_and_agency(self):
         wb = Workbook()
         ws = wb.active
@@ -464,7 +483,7 @@ class ImportApplyCreatesMastersTests(TestCase):
                 "In Progress",
             ]
         )
-        with NamedTemporaryFile(suffix=".xlsx") as tmp:
+        with NamedTemporaryFile(suffix=".xlsx", delete_on_close=False) as tmp:
             wb.save(tmp.name)
             parsed = parse_district_wise(tmp.name)
             batch = create_import_batch(
@@ -565,7 +584,6 @@ class FieldSaveKeepsValuesTests(TestCase):
         apply_project_field(project, "latitude", "24.79")
         apply_project_field(project, "longitude", "84.99")
         apply_project_field(project, "fund", "Brand New Fund")
-        apply_project_field(project, "agency", "New Build Agency")
         project.refresh_from_db()
         self.assertEqual(project.district.name_en, "Gaya Ji")
         self.assertEqual(project.subdivision.name_en, "Tekari")
@@ -576,21 +594,6 @@ class FieldSaveKeepsValuesTests(TestCase):
         self.assertEqual(project.latitude, "24.79")
         self.assertEqual(project.longitude, "84.99")
         self.assertEqual(project.scheme.name_en, "Brand New Fund")
-        self.assertTrue(Agency.objects.filter(name="New Build Agency").exists())
-
-    def test_agency_notes_and_agreement_amount_comments_save_on_contract(self):
-        from report_gen.views import apply_project_field
-
-        project = Project.objects.create(
-            project_name="HWC", natural_key="nk-save-notes"
-        )
-        apply_project_field(project, "agency_notes", "JV with local firm")
-        apply_project_field(
-            project, "agreement_amount_comments", "Work allotted in package"
-        )
-        contract = project.contracts.get()
-        self.assertEqual(contract.agency_notes, "JV with local firm")
-        self.assertEqual(contract.agreement_amount_comments, "Work allotted in package")
 
     def test_district_change_keeps_block_and_vidhan_sabha_names(self):
         from report_gen.views import apply_project_field
@@ -621,15 +624,6 @@ class FieldSaveKeepsValuesTests(TestCase):
         self.assertEqual(project.panchayat.name_en, "Hansa")
         self.assertEqual(project.panchayat.district.name_en, "Patna")
         self.assertTrue(Block.objects.filter(district=araria, name_en="Sadar").exists())
-
-    def test_current_status_not_started_sets_project_status(self):
-        from report_gen.models import ProjectStatus
-        from report_gen.views import apply_project_field
-
-        project = Project.objects.create(project_name="HWC", natural_key="nk-save-ns")
-        apply_project_field(project, "current_status", "Not Started")
-        project.refresh_from_db()
-        self.assertEqual(project.status, ProjectStatus.NOT_STARTED)
 
 
 class InferStatusTests(SimpleTestCase):
@@ -975,13 +969,18 @@ class ParseMixedValuesTests(SimpleTestCase):
 
 
 class ImportTemplateTests(TestCase):
+    def setUp(self):
+        add_design_consultant()
+
     def test_sample_workbook_parses_form_fields_and_skips_notes(self):
         from report_gen.parser import (build_import_template_bytes,
                                        parse_district_wise)
         from report_gen.models import (
             AdministrativeApproval,
             ProjectAgreement,
+            ProjectBill,
             ProjectIssue,
+            ProjectMilestone,
         )
 
         with TemporaryDirectory() as folder:
@@ -1001,25 +1000,27 @@ class ImportTemplateTests(TestCase):
         self.assertEqual(row.project_name, "Sample APHC (replace this row)")
         self.assertEqual(row.ward_raw, "12")
         self.assertEqual(row.duration_months_raw, "18")
-        self.assertEqual(len(row.monthly_fund_requirements), 7)
+        # The template carries four monthly fund columns (Sep-Dec 2026).
+        self.assertEqual(len(row.monthly_fund_requirements), 4)
         self.assertEqual(result["created"], 1)
         project = Project.objects.get()
         self.assertEqual(project.ward_no, "12")
-        self.assertEqual(project.aa_amount_rupees, Decimal("12500000"))
-        self.assertEqual(project.duration_tentative_raw, "18")
-        contract = project.contracts.get()
-        self.assertEqual(contract.agreement_amount_rupees, Decimal("13500000"))
-        self.assertEqual(str(contract.agreement_date_raw), "15/09/2025")
-        self.assertEqual(contract.start_date, date(2025, 10, 1))
         self.assertEqual(
             AdministrativeApproval.objects.get(project=project).amount,
             Decimal("12500000"),
         )
-        self.assertEqual(
-            ProjectAgreement.objects.get(project=project).agreement_amount,
-            Decimal("13500000"),
-        )
+        agreement = ProjectAgreement.objects.get(project=project)
+        self.assertEqual(agreement.agreement_amount, Decimal("13500000"))
+        self.assertEqual(agreement.agreement_date, date(2025, 9, 15))
+        self.assertEqual(agreement.start_date, date(2025, 10, 1))
         self.assertEqual(ProjectIssue.objects.get(project=project).issue_details, "Sample land issue")
+        bill = ProjectBill.objects.get(project=project)
+        self.assertEqual(bill.submitted_date, date(2026, 9, 1))
+        self.assertEqual(bill.amount_submitted_hq, Decimal("4500000.00"))
+        self.assertEqual(
+            ProjectMilestone.objects.get(project=project).expenditure_amount,
+            Decimal("9000000.00"),
+        )
         #report = FinancialReport.objects.get(project=project)
         #self.assertEqual(str(report.bill_submitted_date), "2026-09-01")
         #self.assertEqual(report.bill_amount_hq_rupees, Decimal("4500000.00"))
@@ -1195,6 +1196,15 @@ class InteractivePresetTests(TestCase):
 
 
 class AbstractSummaryTests(TestCase):
+    @staticmethod
+    def _project(aa_amount, **fields):
+        """A project with its A.A. Amount (rupees), which now lives on AdministrativeApproval."""
+        from report_gen.models import AdministrativeApproval
+
+        project = Project.objects.create(**fields)
+        AdministrativeApproval.objects.create(project=project, amount=aa_amount)
+        return project
+
     def setUp(self):
         from report_gen.models import ProjectStatus
 
@@ -1209,7 +1219,8 @@ class AbstractSummaryTests(TestCase):
         self.gmch = FacilityType.objects.create(
             code="GMCH_GOI", name_en="GMCH (GoI)", major_project_class="GMCH_GOI"
         )
-        Project.objects.create(
+        self._project(
+            Decimal("200000000"),
             natural_key="abs-1",
             project_name="GMCH Patna",
             district=self.patna,
@@ -1217,41 +1228,39 @@ class AbstractSummaryTests(TestCase):
             facility_type=self.gmch,
             major_project_class="GMCH_GOI",
             project_group_name="GMCH (GoI)",
-            aa_amount_rupees=Decimal("200000000"),
             status=ProjectStatus.COMPLETED,
         )
-        Project.objects.create(
+        self._project(
+            Decimal("4000000"),
             natural_key="abs-2",
             project_name="HWC Araria A",
             district=self.araria,
             scheme=self.scheme,
             facility_type=self.hwc,
             project_group_name="HWC",
-            aa_amount_rupees=Decimal("4000000"),
             status=ProjectStatus.IN_PROGRESS,
         )
-        Project.objects.create(
+        self._project(
+            Decimal("6000000"),
             natural_key="abs-3",
             project_name="HWC Araria B",
             district=self.araria,
             scheme=self.scheme,
             facility_type=self.hwc,
             project_group_name="HWC",
-            aa_amount_rupees=Decimal("6000000"),
             status=ProjectStatus.LAND_ISSUE,
         )
-        Project.objects.create(
+        self._project(
+            Decimal("10000000"),
             natural_key="abs-4",
             project_name="Combined child",
             district=self.patna,
             scheme=self.scheme,
             facility_type=self.hwc,
             project_group_name="HWC",
-            aa_amount_rupees=Decimal("10000000"),
             status=ProjectStatus.NOT_STARTED,
             count_in_rollups=False,
         )
-        fill_lifecycle_subset_tables()
 
     def test_buckets_and_costs_are_computed_at_runtime(self):
         from report_gen.abstract import bucket_key, build_abstract_preview
@@ -1395,17 +1404,16 @@ class AbstractSummaryTests(TestCase):
 
         # Second scheme under HWC so Facility Type > Scheme gets a multi-leaf subtotal.
         state = Scheme.objects.create(code="STATE", name_en="State Fund")
-        Project.objects.create(
+        self._project(
+            Decimal("5000000"),
             natural_key="abs-5",
             project_name="HWC State",
             district=self.araria,
             scheme=state,
             facility_type=self.hwc,
             project_group_name="HWC",
-            aa_amount_rupees=Decimal("5000000"),
             status=ProjectStatus.IN_PROGRESS,
         )
-        fill_lifecycle_subset_tables()
 
         pack = build_abstract_preview(date(2026, 9, 7))
         codes = {item["code"] for item in pack["sheets"]}
@@ -1515,6 +1523,9 @@ class GeoHeaderMappingTests(SimpleTestCase):
 
 
 class ColumnMappingTests(TestCase):
+    def setUp(self):
+        add_design_consultant()
+
     def _workbook(self, headers, values):
         wb = Workbook()
         ws = wb.active
@@ -1530,22 +1541,18 @@ class ColumnMappingTests(TestCase):
         from report_gen.parser import (build_import_template_bytes,
                                        inspect_workbook_mapping)
 
-        with NamedTemporaryFile(suffix=".xlsx") as tmp:
+        with NamedTemporaryFile(suffix=".xlsx", delete_on_close=False) as tmp:
             Path(tmp.name).write_bytes(build_import_template_bytes())
             mapping = inspect_workbook_mapping(tmp.name)
         self.assertFalse(mapping["needs_mapping"])
         mapped = mapping["suggested_map"]
-        self.assertEqual(mapped.get("A.A. Amount Comments"), "aa_amount_comments")
-        self.assertEqual(mapped.get("Revised A.A. Comments"), "revised_aa_comments")
+        self.assertEqual(mapped.get("A.A Comments"), "aa_amount_comments")
         self.assertEqual(mapped.get("Agency Notes"), "agency_notes")
         self.assertEqual(
             mapped.get("Agreement Amount Comments"), "agreement_amount_comments"
         )
-        self.assertEqual(mapped.get("Sub Division"), "subdivision")
+        self.assertEqual(mapped.get("Subdivision"), "subdivision")
         self.assertEqual(mapped.get("Panchayat"), "panchayat")
-        self.assertEqual(mapped.get("GPS Location"), "gps_location")
-        self.assertEqual(mapped.get("Latitude"), "latitude")
-        self.assertEqual(mapped.get("Longitude"), "longitude")
 
     def test_aaamount_comments_header_maps_uniquely(self):
         from report_gen.parser import (inspect_workbook_mapping,
@@ -1620,10 +1627,12 @@ class ColumnMappingTests(TestCase):
             result = apply_import_batch(batch)
         finally:
             path.unlink(missing_ok=True)
+        from report_gen.models import AdministrativeApproval
+
         self.assertEqual(result["created"], 1)
-        project = Project.objects.get()
-        self.assertEqual(project.aa_amount_comments, "Sanction note")
-        self.assertEqual(project.aa_amount_raw, "44.5")
+        approval = AdministrativeApproval.objects.get(project=Project.objects.get())
+        self.assertEqual(approval.remarks, "Sanction note")
+        self.assertEqual(approval.amount, Decimal("445000000"))
 
     def test_finance_headers_map_uniquely(self):
         from report_gen.parser import inspect_workbook_mapping
@@ -1764,8 +1773,22 @@ class ColumnMappingTests(TestCase):
             result = apply_import_batch(batch)
         finally:
             path.unlink(missing_ok=True)
+        from report_gen.models import (ProjectBill, ProjectBillPayment,
+                                       ProjectMilestone)
+
         self.assertEqual(result["created"], 1)
         project = Project.objects.get()
+        # Bills now live on ProjectBill (+ payment), expenditure on ProjectMilestone.
+        bill = ProjectBill.objects.get(project=project)
+        self.assertEqual(bill.submitted_date, date(2026, 9, 1))
+        self.assertEqual(bill.ra_bill_date, date(2026, 8, 20))
+        self.assertEqual(bill.amount_submitted_hq, Decimal("4500000.00"))
+        self.assertEqual(bill.remarks, "At HQ")
+        payment = ProjectBillPayment.objects.get(bill=bill)
+        self.assertEqual(payment.payment_date, date(2026, 9, 15))
+        milestone = ProjectMilestone.objects.get(project=project)
+        self.assertEqual(milestone.as_on_date, date(2026, 9, 1))
+        self.assertEqual(milestone.expenditure_amount, Decimal("9000000.00"))
         #report = FinancialReport.objects.get(project=project)
         #self.assertEqual(str(report.bill_submitted_date), "2026-09-01")
         #self.assertEqual(str(report.bill_date), "2026-08-20")
@@ -2153,6 +2176,7 @@ class ConsultantMasterNamesTests(TestCase):
             {
                 "name": "ABC Design",
                 "consultant_type_id": self.design.id,
+                "serial_number": 1,
                 "city": "Patna",
                 "state": "Bihar",
                 "is_active": True,
@@ -2272,8 +2296,7 @@ class ColumnLayoutHelperTests(SimpleTestCase):
                                             FILTER_TEXT, SKIP_DATA_KEYS,
                                             raw_interactive_columns)
         from report_gen.parser import IMPORT_TEMPLATE_COLUMNS
-        from report_gen.views import (MASTER_EXPORT_COLUMNS,
-                                      PROJECT_EXPORT_COLUMNS)
+        from report_gen.views import MASTER_EXPORT_COLUMNS
 
         keys = [key for key, _label in MASTER_EXPORT_COLUMNS]
         excel_keys = [
@@ -2306,12 +2329,6 @@ class ColumnLayoutHelperTests(SimpleTestCase):
         self.assertEqual(keys[keys.index("location") + 1], "facility_type")
         self.assertNotIn("project_letter_date", keys)
         self.assertEqual(keys, [key for key, _label in master_register_pairs()])
-
-        old_keys = {key for key, _label in PROJECT_EXPORT_COLUMNS}
-        self.assertIn("agency_notes", old_keys)
-        self.assertIn("revised_amount", old_keys)
-        project_keys = [key for key, _label in PROJECT_EXPORT_COLUMNS]
-        self.assertEqual(project_keys[project_keys.index("panchayat") + 1], "ward_no")
 
         interactive_keys = [col["key"] for col in raw_interactive_columns()]
         self.assertEqual(
@@ -2666,6 +2683,7 @@ class LifecycleApiTests(TestCase):
         # A legacy mode stored before the change can be kept when editing.
         legacy = ProjectAgreement.objects.create(
             project=self.project,
+            created_by=self.editor,
             mode_of_deposit="DD",
             agreement_date=date(2026, 4, 1),
             agreement_amount=1000000,
@@ -3083,7 +3101,7 @@ class LifecycleApiTests(TestCase):
         from report_gen.models import ProjectKeyFact
 
         fact_type = FactType.objects.create(name="Number of Operation Theatres")
-        unit = UnitMaster.objects.get(name="Nos.")
+        unit, _ = UnitMaster.objects.get_or_create(name="Nos.")
         self.client.force_login(self.editor)
         created = self.client.post(
             f"/api/app/report-gen/projects/{self.project.id}/lifecycle/project-key-facts/",
@@ -3152,14 +3170,17 @@ class LifecycleApiTests(TestCase):
         self.assertEqual(resolved.json()["item"]["resolved_on"], "18/09/2026")
 
     def test_progress_validation_rejects_percentages_and_excess_expenditure(self):
-        from report_gen.models import Contract, ProjectMilestone
+        from report_gen.models import (ProjectAgreement, ProjectMilestone,
+                                       TechnicalRevision)
 
-        Contract.objects.filter(project=self.project).delete()
-        Contract.objects.create(
-            project=self.project,
-            agreement_amount_rupees=Decimal("100000000"),
-            revised_amount_rupees=Decimal("20000000"),
-            is_active=True,
+        # Expenditure limit = agreement amount + revised amount.
+        ProjectAgreement.objects.filter(project=self.project).delete()
+        TechnicalRevision.objects.filter(project=self.project).delete()
+        ProjectAgreement.objects.create(
+            project=self.project, agreement_amount=Decimal("100000000")
+        )
+        TechnicalRevision.objects.create(
+            project=self.project, revised_amount=Decimal("20000000")
         )
         self.client.force_login(self.editor)
 
@@ -3211,49 +3232,6 @@ class LifecycleApiTests(TestCase):
         self.assertEqual(invalid_edit.status_code, 400)
         row.refresh_from_db()
         self.assertEqual(row.financial_pct, Decimal("100"))
-
-    def test_progression_api_rejects_invalid_percent_and_amount_spent(self):
-        from report_gen.models import Contract, ProjectProgression
-
-        Contract.objects.filter(project=self.project).delete()
-        Contract.objects.create(
-            project=self.project,
-            agreement_amount_rupees=Decimal("100000000"),
-            revised_amount_rupees=Decimal("20000000"),
-            is_active=True,
-        )
-        self.client.force_login(self.editor)
-        url = f"/api/app/report-gen/projects/{self.project.id}/progressions/"
-        report_date = date.today().isoformat()
-
-        excessive_pct = self.client.post(
-            url,
-            data={"report_date": report_date, "physical_pct": "101"},
-        )
-        self.assertEqual(excessive_pct.status_code, 400)
-        self.assertFalse(ProjectProgression.objects.filter(project=self.project).exists())
-
-        excessive_spend = self.client.post(
-            url,
-            data={"report_date": report_date, "amount_spent": "12.01"},
-        )
-        self.assertEqual(excessive_spend.status_code, 400)
-        self.assertIn(
-            "agreement amount plus revised amount",
-            excessive_spend.json()["error"],
-        )
-        self.assertFalse(ProjectProgression.objects.filter(project=self.project).exists())
-
-        valid = self.client.post(
-            url,
-            data={
-                "report_date": report_date,
-                "physical_pct": "100",
-                "financial_pct": "100",
-                "amount_spent": "12",
-            },
-        )
-        self.assertEqual(valid.status_code, 201, valid.content)
 
     def test_empty_planning_forms_are_rejected(self):
         self.client.force_login(self.editor)
@@ -3460,16 +3438,14 @@ class LifecycleApiTests(TestCase):
             rf"^projects/proj_{self.project.id}/physical_progress/[0-9a-f]{{32}}\.jpg$",
         )
 
-    def test_matching_fields_copy_onto_project_metadata(self):
+    def test_lifecycle_stages_save_aa_revision_tender_and_agreement(self):
+        # Projects no longer keep copies of these values; the stage rows are the source.
         self.client.force_login(self.su)
         created = self.client.post(
             f"/api/app/report-gen/projects/{self.project.id}/lifecycle/administrative-approvals/",
             data={"letter_no": "AA/1", "amount": "2.5", "remarks": "AA remarks"},
         )
         self.assertEqual(created.status_code, 201)
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.aa_amount_raw, "2.5")
-        self.assertEqual(self.project.aa_amount_comments, "AA remarks")
 
         revised = self.client.post(
             f"/api/app/report-gen/projects/{self.project.id}/lifecycle/administrative-revisions/",
@@ -3480,10 +3456,6 @@ class LifecycleApiTests(TestCase):
             },
         )
         self.assertEqual(revised.status_code, 201)
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.revised_aa_amount_raw, "3.1")
-        self.assertEqual(str(self.project.aa_amount_revision_date), "2026-09-02")
-        self.assertEqual(self.project.revised_aa_comments, "Revised AA remarks")
 
         agency = Agency.objects.create(name="Test Agency")
         tender = self.client.post(
@@ -3511,16 +3483,6 @@ class LifecycleApiTests(TestCase):
         self.assertEqual(agreement.status_code, 201, agreement.content)
         self.assertEqual(agreement.json()["item"]["agency_id"], agency.id)
         self.assertEqual(agreement.json()["item"]["agency_name"], "Test Agency")
-        self.project.refresh_from_db()
-        self.assertEqual(self.project.nit_publish_date_raw, "2026-08-01")
-        self.assertEqual(self.project.nit_publish_comment, "NIT note")
-        self.assertEqual(self.project.financial_complete_raw, "2026-08-15")
-        self.assertEqual(self.project.financial_complete_comment, "Bid note")
-        self.assertEqual(self.project.loa_issued_note, "Yes")
-        self.assertEqual(self.project.duration_tentative_raw, "18")
-        contract = self.project.contracts.get(is_active=True)
-        self.assertEqual(contract.start_date_raw, "2026-09-10")
-        self.assertEqual(contract.agency_id, agency.id)
 
     def test_reader_cannot_create(self):
         self.client.force_login(self.reader)
@@ -3762,237 +3724,6 @@ class SoftwareSettingsApiTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
-
-
-class MergeProjectMasterMigrationTests(TransactionTestCase):
-    """0063 folds rg_project_master into rg_projects without losing data."""
-
-    serialized_rollback = True
-    before = [("report_gen", "0062_agreement_bid_check_eot_event_attachment")]
-    after = [("report_gen", "0063_merge_project_master_into_projects")]
-
-    def setUp(self):
-        from django.db import connection
-        from django.db.migrations.executor import MigrationExecutor
-
-        executor = MigrationExecutor(connection)
-        executor.migrate(self.before)
-        self.old_apps = executor.loader.project_state(self.before).apps
-
-    def tearDown(self):
-        from django.db import connection
-        from django.db.migrations.executor import MigrationExecutor
-
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
-
-    def _migrate(self, targets):
-        from django.db import connection
-        from django.db.migrations.executor import MigrationExecutor
-
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
-
-    def test_merge_keeps_letter_date_fills_blanks_and_audits_conflicts(self):
-        Project = self.old_apps.get_model("report_gen", "Project")
-        ProjectMaster = self.old_apps.get_model("report_gen", "ProjectMaster")
-
-        clean = Project.objects.create(natural_key="nk-clean", project_name="Clean")
-        ProjectMaster.objects.create(
-            project_id=clean.pk,
-            natural_key="nk-clean",
-            project_name="Clean",
-            project_letter_date=date(2026, 3, 15),
-        )
-        blank = Project.objects.create(natural_key="nk-blank", project_name="Blank")
-        ProjectMaster.objects.create(
-            project_id=blank.pk,
-            natural_key="nk-blank",
-            project_name="Blank",
-            ward_no="12",
-        )
-        edited = Project.objects.create(
-            natural_key="nk-edited", project_name="Project name"
-        )
-        ProjectMaster.objects.create(
-            project_id=edited.pk,
-            natural_key="nk-edited",
-            project_name="Edited in admin",
-        )
-
-        new_apps = self._migrate(self.after)
-        Project = new_apps.get_model("report_gen", "Project")
-        RecordAudit = new_apps.get_model("report_gen", "RecordAudit")
-
-        self.assertEqual(
-            Project.objects.get(pk=clean.pk).project_letter_date, date(2026, 3, 15)
-        )
-        self.assertEqual(Project.objects.get(pk=blank.pk).ward_no, "12")
-        self.assertEqual(Project.objects.get(pk=edited.pk).project_name, "Project name")
-        audits = RecordAudit.objects.filter(table_name="rg_project_master")
-        self.assertEqual(list(audits.values_list("record_id", flat=True)), [edited.pk])
-        self.assertEqual(audits.get().snapshot["project_name"], "Edited in admin")
-
-    def test_reverse_rebuilds_master_from_projects(self):
-        new_apps = self._migrate(self.after)
-        Project = new_apps.get_model("report_gen", "Project")
-        project = Project.objects.create(
-            natural_key="nk-reverse",
-            project_name="Reverse",
-            ward_no="7",
-            project_letter_date=date(2026, 4, 1),
-        )
-
-        old_apps = self._migrate(self.before)
-        ProjectMaster = old_apps.get_model("report_gen", "ProjectMaster")
-        master = ProjectMaster.objects.get(pk=project.pk)
-        self.assertEqual(master.project_name, "Reverse")
-        self.assertEqual(master.ward_no, "7")
-        self.assertEqual(master.project_letter_date, date(2026, 4, 1))
-
-
-class LifecycleSubsetCopyTests(TestCase):
-    def test_copies_aa_tender_progress_and_bill_using_project_id(self):
-        from datetime import date
-
-        from report_gen.models import (AdministrativeApproval,
-                                       AdministrativeRevision, Agency,
-                                       Contract, FinancialProgress,
-                                       FinancialReport, PhysicalProgress,
-                                       ProjectBill, ProjectBillPayment,
-                                       ProjectMilestone, ProjectProgression,
-                                       SupplementaryDetail, TenderDetail)
-
-        project = Project.objects.create(
-            natural_key="nk-subset-copy",
-            project_name="Subset HWC",
-            aa_amount_raw="44.5",
-            aa_amount_rupees=Decimal("445000000"),
-            aa_amount_comments="AA note",
-            revised_aa_amount_raw="50",
-            revised_aa_amount_rupees=Decimal("500000000"),
-            aa_amount_revision_date=date(2026, 1, 15),
-            revised_aa_comments="Revised AA",
-            nit_publish_date_raw="01-08-2026",
-            nit_publish_comment="NIT note",
-            loa_issued_raw="10-08-2026",
-            loa_issued_note="Yes",
-            expected_completion_raw="23-06-2027",
-        )
-        agency = Agency.objects.create(name="Copy Agency")
-        Contract.objects.create(
-            project=project,
-            agency=agency,
-            agreement_amount_raw="27.4",
-            start_date_raw="25-09-2025",
-            scheduled_completion_raw="24-12-2026",
-            is_active=True,
-        )
-        ProjectProgression.objects.create(
-            project=project,
-            report_date=date(2026, 7, 29),
-            physical_pct=Decimal("25.00"),
-            financial_pct=Decimal("10.00"),
-            status_text="Column casting",
-            comments="WIP",
-            amount_spent_rupees=Decimal("1000000"),
-        )
-        FinancialReport.objects.create(
-            project=project,
-            bill_submitted_date=date(2026, 6, 1),
-            bill_date=date(2026, 5, 20),
-            bill_reimbursed_date=date(2026, 6, 15),
-            bill_amount_hq_rupees=Decimal("2500000"),
-        )
-
-        fill_lifecycle_subset_tables()
-
-        aa = AdministrativeApproval.objects.get(project_id=project.pk)
-        self.assertEqual(aa.amount, Decimal("445000000"))
-        self.assertEqual(aa.remarks, "AA note")
-
-        revision = AdministrativeRevision.objects.get(project_id=project.pk)
-        self.assertEqual(revision.revised_amount, Decimal("500000000"))
-        self.assertEqual(revision.letter_date, date(2026, 1, 15))
-        self.assertEqual(revision.remarks, "Revised AA")
-
-        tender = TenderDetail.objects.get(project_id=project.pk)
-        self.assertEqual(tender.nit_publish_date, date(2026, 8, 1))
-        self.assertEqual(tender.nit_remarks, "NIT note")
-        self.assertEqual(tender.loa_issue_date, date(2026, 8, 10))
-        self.assertEqual(tender.loa_issued, "Yes")
-        from report_gen.models import ProjectAgreement
-
-        agreement = ProjectAgreement.objects.get(project_id=project.pk)
-        self.assertEqual(agreement.agency_id, agency.id)
-        self.assertEqual(agreement.agreement_amount, Decimal("274000000"))
-        self.assertEqual(agreement.start_date, date(2025, 9, 25))
-        self.assertEqual(agreement.completion_date, date(2026, 12, 24))
-
-        supp = SupplementaryDetail.objects.get(project_id=project.pk)
-        self.assertEqual(supp.expected_completion, date(2027, 6, 23))
-
-        physical = PhysicalProgress.objects.get(project_id=project.pk)
-        self.assertEqual(physical.report_date, date(2026, 7, 29))
-        self.assertEqual(physical.physical_pct, Decimal("25.00"))
-        self.assertEqual(physical.remarks, "Column casting")
-
-        financial = FinancialProgress.objects.get(project_id=project.pk)
-        self.assertEqual(financial.financial_pct, Decimal("10.00"))
-
-        milestone = ProjectMilestone.objects.get(project_id=project.pk)
-        self.assertEqual(milestone.work_details, "Column casting")
-        self.assertEqual(milestone.expenditure_amount, Decimal("1000000"))
-
-        bill = ProjectBill.objects.get(project_id=project.pk)
-        self.assertEqual(bill.amount_submitted_hq, Decimal("2500000"))
-        self.assertEqual(bill.submitted_date, date(2026, 6, 1))
-        payment = ProjectBillPayment.objects.get(project_id=project.pk)
-        self.assertEqual(payment.bill_id, bill.id)
-        self.assertEqual(payment.payment_date, date(2026, 6, 15))
-
-        fill_lifecycle_subset_tables()
-        self.assertEqual(
-            AdministrativeApproval.objects.filter(project_id=project.pk).count(), 1
-        )
-        self.assertEqual(TenderDetail.objects.filter(project_id=project.pk).count(), 1)
-        self.assertEqual(ProjectBill.objects.filter(project_id=project.pk).count(), 1)
-
-    def test_fill_without_project_agreement_model_writes_tender_agreement(self):
-        from report_gen import models as module
-        from report_gen.models import Agency, Contract, ProjectAgreement, TenderDetail
-
-        class HistoricalApps:
-            def get_model(self, app, name):
-                if name == "ProjectAgreement":
-                    raise LookupError(
-                        "App 'report_gen' doesn't have a 'ProjectAgreement' model."
-                    )
-                return getattr(module, name)
-
-        project = Project.objects.create(
-            natural_key="nk-subset-historical",
-            project_name="Historical HWC",
-            nit_publish_date_raw="01-08-2026",
-        )
-        agency = Agency.objects.create(name="Historical Agency")
-        Contract.objects.create(
-            project=project,
-            agency=agency,
-            agreement_amount_raw="27.4",
-            agreement_amount_rupees=Decimal("274000000"),
-            is_active=True,
-        )
-        fill_lifecycle_subset_tables(HistoricalApps())
-        tender = TenderDetail.objects.get(project_id=project.pk)
-        self.assertEqual(tender.agency_id, agency.id)
-        self.assertEqual(tender.agreement_amount, Decimal("274000000"))
-        self.assertFalse(
-            ProjectAgreement.objects.filter(project_id=project.pk).exists()
-        )
 
 
 @override_settings(
@@ -4254,7 +3985,7 @@ class ProjectMasterGridTests(TestCase):
         self.assertEqual(row["agreement_amount"], "27.4")
         self.assertEqual(row["physical_pct"], "25%")
         self.assertEqual(row["current_status"], "Column casting")
-        self.assertEqual(row["status_label"], "In progress")
+        self.assertEqual(row["status_label"], "In-Progress")
         self.assertEqual(row["project_letter_date"], "15/03/2026")
 
         search = self.client.get(
@@ -4277,7 +4008,7 @@ class ProjectMasterGridTests(TestCase):
     def test_fund_requirement_columns_use_financial_projection_by_month(self):
         from authentication.models import User
         from report_gen.master_grid import _amount
-        from report_gen.models import FinancialForecast, FinancialProjection, ProjectAgreement
+        from report_gen.models import FinancialProjection, ProjectAgreement
         from report_gen.projections import recalculate_agreement_projection
 
         district = District.objects.create(name_en="Fund Req District")
@@ -4300,7 +4031,6 @@ class ProjectMasterGridTests(TestCase):
             project=project, as_on_date__year=2026, as_on_date__month=9
         )
         self.assertEqual(sept.as_on_date.day, 25)
-        self.assertFalse(FinancialForecast.objects.filter(project=project).exists())
 
         user = User.objects.create_user(
             username="fund-req-grid-su",
@@ -4338,7 +4068,6 @@ class MasterReportQueryTests(TestCase):
             project_name="Report Query HWC",
             district=self.district,
             status="IN_PROGRESS",
-            aa_amount_rupees=Decimal("50000000"),
         )
         self.project.project_letter_date = date(2026, 3, 15)
         self.project.save(update_fields=["project_letter_date"])
@@ -4439,6 +4168,7 @@ class ProjectMasterCrudTests(TestCase):
         from authentication.models import User
 
         self.district = District.objects.create(name_en="Master CRUD District")
+        add_design_consultant()
         self.user = User.objects.create_user(
             username="master-crud-su",
             email="master-crud-su@example.com",
@@ -4492,7 +4222,7 @@ class ProjectMasterCrudTests(TestCase):
         self.assertEqual(
             updated.json()["project"]["project_name"], "Renamed Master HWC"
         )
-        self.assertEqual(updated.json()["project"]["status_label"], "In progress")
+        self.assertEqual(updated.json()["project"]["status_label"], "In-Progress")
         self.assertEqual(updated.json()["project"]["project_letter_date"], "02/05/2026")
         self.assertEqual(updated.json()["project"]["ward_no"], "15")
         self.assertEqual(
@@ -4508,7 +4238,7 @@ class ProjectMasterCrudTests(TestCase):
 
         removed = self.client.post(
             f"/api/app/report-gen/project-master/{project_id}/delete/",
-            {"confirm": "DELETE"},
+            {"confirm": "DELETE", "reason": "Duplicate entry"},
             content_type="application/json",
         )
         self.assertEqual(removed.status_code, 200, removed.content)

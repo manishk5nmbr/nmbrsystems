@@ -1,0 +1,302 @@
+<app-page-header
+  title="Report Download Statistics"
+  subtitle="How often each Excel and PPT report is downloaded"
+/>
+
+<form class="range gpms-card" (ngSubmit)="applyRange()">
+  <label>
+    Scope
+    <select name="scope" [ngModel]="scope" (ngModelChange)="changeScope($event)" [disabled]="loading()">
+      <option value="global">Global only</option>
+      <option value="personal">Personal only</option>
+      <option value="all">All (incl. personal)</option>
+    </select>
+  </label>
+  <label>
+    From
+    <input type="date" name="from" [(ngModel)]="from" />
+  </label>
+  <label>
+    To
+    <input type="date" name="to" [(ngModel)]="to" />
+  </label>
+  <div class="range__actions">
+    <app-btn type="submit" size="sm">Apply</app-btn>
+    <app-btn type="button" variant="ghost" size="sm" (click)="exportStats()" [loading]="exporting()">
+      Export statistics
+    </app-btn>
+  </div>
+</form>
+
+<p class="scope-note">
+  @if (scope === 'global') {
+    <strong>Global only:</strong> built-in reports and saved reports shared with everyone. Personal
+    reports and unsaved Interactive / PPT views are not counted.
+  } @else if (scope === 'personal') {
+    <strong>Personal only:</strong> private saved reports and unsaved Interactive / PPT views. Global
+    reports are not counted.
+  } @else {
+    <strong>All:</strong> Global downloads plus private saved reports and unsaved Interactive / PPT
+    views.
+  }
+</p>
+
+@if (error()) {
+  <p class="rg-error">{{ error() }}</p>
+}
+
+@if (loading() && !stats()) {
+  <div class="loading">
+    <app-spinner />
+    Loading statistics…
+  </div>
+} @else if (stats(); as data) {
+  <section class="cards">
+    <article class="card gpms-card">
+      <span class="card__label">Total downloads</span>
+      <strong class="card__value">{{ data.cards.total }}</strong>
+      @if (data.cards.change_pct !== null) {
+        <span class="card__note" [class.up]="data.cards.change_pct >= 0" [class.down]="data.cards.change_pct < 0">
+          {{ data.cards.change_pct >= 0 ? '▲' : '▼' }} {{ data.cards.change_pct < 0 ? -data.cards.change_pct : data.cards.change_pct }}% vs prev.
+        </span>
+      } @else {
+        <span class="card__note">No downloads in the previous period</span>
+      }
+    </article>
+    <article class="card gpms-card">
+      <span class="card__label">Excel downloads</span>
+      <strong class="card__value excel">{{ data.cards.excel }}</strong>
+      <span class="card__note">{{ excelShare() }}%</span>
+    </article>
+    <article class="card gpms-card">
+      <span class="card__label">PPT downloads</span>
+      <strong class="card__value ppt">{{ data.cards.ppt }}</strong>
+      <span class="card__note">{{ pptShare() }}%</span>
+    </article>
+    <article class="card gpms-card">
+      <span class="card__label">Reports downloaded</span>
+      <strong class="card__value">{{ data.cards.reports_downloaded }}</strong>
+      <span class="card__note">of {{ data.cards.reports_total }} reports / presets</span>
+    </article>
+  </section>
+
+  <div class="grid">
+    <section class="panel gpms-card">
+      <header class="panel__head">
+        <h2>Downloads per {{ periodNoun() }}</h2>
+        <div class="tabs" role="group" aria-label="Group the chart by">
+          @for (option of periodOptions; track option.key) {
+            <button
+              type="button"
+              [class.on]="periodView() === option.key"
+              [attr.aria-pressed]="periodView() === option.key"
+              (click)="setPeriod(option.key)"
+            >
+              {{ option.label }}
+            </button>
+          }
+        </div>
+        <span class="legend">
+          <i class="dot excel"></i> Excel
+          <i class="dot ppt"></i> PPT
+        </span>
+      </header>
+      @if (!data.cards.total) {
+        <p class="panel__empty">No downloads in {{ formatRange() }}.</p>
+      } @else {
+        <svg
+          class="chart"
+          [attr.viewBox]="'0 0 ' + chart.width + ' ' + chart.height"
+          role="img"
+          [attr.aria-label]="'Excel and PPT downloads per ' + periodNoun()"
+        >
+          @for (tick of yTicks(); track tick.y) {
+            <line class="grid-line" [attr.x1]="chart.left" [attr.x2]="chart.width - chart.right" [attr.y1]="tick.y" [attr.y2]="tick.y" />
+            <text class="axis" [attr.x]="chart.left - 6" [attr.y]="tick.y + 3" text-anchor="end">{{ tick.value }}</text>
+          }
+          @for (label of xLabels(); track label.index) {
+            <text class="axis" [attr.x]="label.x" [attr.y]="chart.height - 8" text-anchor="middle">{{ label.label }}</text>
+          }
+          <polyline class="line excel" [attr.points]="excelLine()" />
+          <polyline class="line ppt" [attr.points]="pptLine()" />
+          @for (point of excelPoints(); track $index) {
+            <circle class="pt excel" [attr.cx]="point.x" [attr.cy]="point.y" r="3">
+              <title>{{ periodSeries()[$index].label }}: {{ periodSeries()[$index].excel }} Excel</title>
+            </circle>
+          }
+          @for (point of pptPoints(); track $index) {
+            <circle class="pt ppt" [attr.cx]="point.x" [attr.cy]="point.y" r="3">
+              <title>{{ periodSeries()[$index].label }}: {{ periodSeries()[$index].ppt }} PPT</title>
+            </circle>
+          }
+        </svg>
+      }
+    </section>
+
+    <section class="panel gpms-card">
+      <header class="panel__head">
+        <h2>Downloads by report</h2>
+        <div class="tabs">
+          <button type="button" [class.on]="kindTab() === 'all'" (click)="setKind('all')">All</button>
+          <button type="button" [class.on]="kindTab() === 'excel'" (click)="setKind('excel')">Excel</button>
+          <button type="button" [class.on]="kindTab() === 'ppt'" (click)="setKind('ppt')">PPT</button>
+          <input
+            type="search"
+            name="find"
+            placeholder="Find"
+            [ngModel]="search()"
+            (ngModelChange)="search.set($event)"
+          />
+        </div>
+      </header>
+      <div class="scroll">
+        <table class="rg-table">
+          <thead>
+            <tr>
+              <th><button type="button" class="sort" (click)="sortBy('name')">Report / preset {{ sortMark('name') }}</button></th>
+              <th>Type</th>
+              <th><button type="button" class="sort" (click)="sortBy('downloads')">Downloads {{ sortMark('downloads') }}</button></th>
+              <th><button type="button" class="sort" (click)="sortBy('users')">Users {{ sortMark('users') }}</button></th>
+              <th><button type="button" class="sort" (click)="sortBy('last')">Last {{ sortMark('last') }}</button></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows(); track row.key) {
+              <tr class="pick" [class.active]="selectedKey() === row.key" (click)="pickReport(row)">
+                <td>{{ row.name }}</td>
+                <td><span class="badge" [class.ppt]="row.kind === 'ppt'">{{ kindLabel(row.kind) }}</span></td>
+                <td>
+                  <span class="bar"><i [class]="row.kind" [style.width.%]="barWidth(row)"></i></span>
+                  <b>{{ row.downloads }}</b>
+                </td>
+                <td>{{ row.users }}</td>
+                <td>{{ row.last ? formatDay(row.last) : '—' }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5" class="panel__empty">No reports match.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <footer class="panel__foot">
+        <span>Showing {{ rows().length }} of {{ data.reports.length }} · click a row to filter the list below</span>
+        <label class="never">
+          <input type="checkbox" name="never" [ngModel]="includeNever()" (ngModelChange)="includeNever.set($event)" />
+          Includes never-downloaded ({{ neverCount() }})
+        </label>
+      </footer>
+    </section>
+  </div>
+
+  <section class="panel gpms-card">
+    <header class="panel__head">
+      <h2>Downloads by user</h2>
+      <span class="muted">Click a user to filter the recent downloads below</span>
+    </header>
+    <div class="scroll">
+      <table class="rg-table">
+        <thead>
+          <tr>
+            <th><button type="button" class="sort" (click)="sortUsersBy('name')">User {{ userSortMark('name') }}</button></th>
+            <th><button type="button" class="sort" (click)="sortUsersBy('downloads')">Total downloads {{ userSortMark('downloads') }}</button></th>
+            <th><button type="button" class="sort" (click)="sortUsersBy('excel')">Excel {{ userSortMark('excel') }}</button></th>
+            <th><button type="button" class="sort" (click)="sortUsersBy('ppt')">PPT {{ userSortMark('ppt') }}</button></th>
+            <th><button type="button" class="sort" (click)="sortUsersBy('reports')">Distinct reports {{ userSortMark('reports') }}</button></th>
+            <th><button type="button" class="sort" (click)="sortUsersBy('last')">Last download {{ userSortMark('last') }}</button></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of userRows(); track row.user_id ?? row.name) {
+            <tr class="pick" [class.active]="selectedUserId() === row.user_id" (click)="pickUser(row)">
+              <td>{{ row.name }}</td>
+              <td>
+                <span class="bar"><i class="excel" [style.width.%]="userBarWidth(row)"></i></span>
+                <b>{{ row.downloads }}</b>
+              </td>
+              <td>{{ row.excel }}</td>
+              <td>{{ row.ppt }}</td>
+              <td>{{ row.reports }}</td>
+              <td>{{ row.last ? formatWhen(row.last) : '—' }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="6" class="panel__empty">No downloads in {{ formatRange() }}.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <footer class="panel__foot">
+      <span>{{ userRows().length }} {{ userRows().length === 1 ? 'user' : 'users' }}</span>
+    </footer>
+  </section>
+
+  <section class="panel gpms-card">
+    <header class="panel__head">
+      <h2>Recent downloads</h2>
+      <span class="chips">
+        @if (selectedKey()) {
+          <span class="filter-chip">
+            {{ selectedName() || selectedKey() }}
+            <button type="button" aria-label="Clear report filter" (click)="clearReport()">×</button>
+          </span>
+        }
+        @if (selectedUserId() !== null) {
+          <span class="filter-chip">
+            {{ selectedUserName() || 'User #' + selectedUserId() }}
+            <button type="button" aria-label="Clear user filter" (click)="clearUser()">×</button>
+          </span>
+        }
+        @if (!selectedKey() && selectedUserId() === null) {
+          <span class="muted">Click a report or a user to filter this list</span>
+        }
+      </span>
+    </header>
+    <div class="scroll">
+      <table class="rg-table">
+        <thead>
+          <tr>
+            <th>Date / time</th>
+            <th>User</th>
+            <th>Report / preset</th>
+            <th>Type</th>
+            @if (data.scope === 'all') {
+              <th>Scope</th>
+            }
+            <th>Filters used</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of data.recent.items; track item.id) {
+            <tr>
+              <td>{{ formatWhen(item.created_date) }}</td>
+              <td>{{ item.user_name || '—' }}</td>
+              <td>{{ item.report_name }}</td>
+              <td><span class="badge" [class.ppt]="item.kind === 'ppt'">{{ kindLabel(item.kind) }}</span></td>
+              @if (data.scope === 'all') {
+                <td>
+                  <span class="scope-badge" [class.personal]="!item.is_global">{{ item.is_global ? 'Global' : 'Personal' }}</span>
+                </td>
+              }
+              <td class="filters-cell">{{ item.filters_text || '—' }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td [attr.colspan]="data.scope === 'all' ? 6 : 5" class="panel__empty">No downloads recorded for this selection.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <footer class="panel__foot">
+      <span>{{ data.recent.count }} entries</span>
+      <span class="pager">
+        <app-btn size="sm" variant="ghost" [disabled]="page() <= 1 || loading()" (click)="goTo(page() - 1)">Previous</app-btn>
+        Page {{ page() }} of {{ pageCount() }}
+        <app-btn size="sm" variant="ghost" [disabled]="page() >= pageCount() || loading()" (click)="goTo(page() + 1)">Next</app-btn>
+      </span>
+    </footer>
+  </section>
+}

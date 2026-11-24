@@ -315,6 +315,67 @@
       text-align: center;
     }
 
+    // Wrap text on (whole table or one column): cells grow taller instead of cutting text off.
+    td.wrapped {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      line-height: 1.3;
+      vertical-align: top;
+      padding-top: 0.3rem;
+      padding-bottom: 0.3rem;
+    }
+
+    td.wrapped:not(.sized) {
+      max-width: 22rem;
+    }
+
+    // At least one column was resized: honour the widths instead of stretching to fill.
+    &.sheet--sized {
+      width: max-content;
+      min-width: 0;
+
+      th {
+        overflow: hidden;
+      }
+
+      td.sized {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .sheet-head__label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+
+    &.sheet--resizing {
+      user-select: none;
+    }
+
+    // Auto-fit measures every column at its natural one-line width, then this is removed.
+    &.sheet--measuring {
+      width: max-content;
+      min-width: 0;
+
+      th,
+      td {
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        white-space: nowrap !important;
+        overflow: visible !important;
+      }
+
+      .clamp {
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: nowrap !important;
+      }
+    }
+
     td.sticky,
     th:first-child {
       position: sticky;
@@ -403,6 +464,55 @@
       background: #e2b93d;
       color: #5c4a0b;
       box-shadow: 0 0 0 1px rgb(226 185 61 / 0.45);
+    }
+  }
+
+  // Wrap-text button in a header; on state uses the primary colour so it reads apart from filters.
+  .sheet-wrap {
+    &--on {
+      background: color-mix(in srgb, var(--gpms-primary) 14%, #fff);
+      color: var(--gpms-primary);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--gpms-primary) 35%, transparent);
+    }
+  }
+
+  .wrap-toggle {
+    padding: 0.3rem 0.6rem;
+    border-radius: 8px;
+
+    &:hover {
+      background: color-mix(in srgb, var(--gpms-primary) 8%, #fff);
+    }
+
+    &--on {
+      background: color-mix(in srgb, var(--gpms-primary) 14%, #fff);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gpms-primary) 35%, transparent);
+    }
+  }
+
+  // Drag handle on a header's right edge (double-click fits the column to its text).
+  .col-resizer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 7px;
+    height: 100%;
+    cursor: col-resize;
+    z-index: 5;
+
+    &::after {
+      content: '';
+      position: absolute;
+      top: 15%;
+      bottom: 15%;
+      right: 2px;
+      width: 2px;
+      border-radius: 1px;
+      background: transparent;
+    }
+
+    &:hover::after {
+      background: var(--gpms-primary);
     }
   }
 

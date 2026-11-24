@@ -1,0 +1,235 @@
+<section class="ab-hero">
+  <div>
+    <h1 class="ab-hero__title">Projects by {{ basisLabel() }}</h1>
+    <p class="ab-hero__sub">How many projects fall in each cost range, and where they stand.</p>
+  </div>
+  <div class="ab-filters">
+    <div class="ab-filters__field">
+      Amount basis
+      <div class="ab-toggle" role="group" aria-label="Amount basis">
+        @for (b of data()?.bases ?? []; track b.key) {
+          <button type="button" [class.on]="b.key === basis()" [attr.aria-pressed]="b.key === basis()" (click)="setBasis(b.key)">
+            {{ b.label }}
+          </button>
+        }
+      </div>
+    </div>
+    <div class="ab-filters__field">
+      Show
+      <div class="ab-toggle" role="group" aria-label="Measure">
+        <button type="button" [class.on]="measure() === 'count'" [attr.aria-pressed]="measure() === 'count'" (click)="setMeasure('count')">
+          Project count
+        </button>
+        <button type="button" [class.on]="measure() === 'value'" [attr.aria-pressed]="measure() === 'value'" (click)="setMeasure('value')">
+          ₹ Value
+        </button>
+      </div>
+    </div>
+    <label class="ab-filters__field" for="ab-district">
+      District
+      <select id="ab-district" (change)="onDistrict($any($event.target).value)">
+        <option value="" [selected]="districtId() == null">All</option>
+        @for (district of data()?.districts ?? []; track district.id) {
+          <option [value]="district.id" [selected]="district.id === districtId()">{{ district.name }}</option>
+        }
+      </select>
+    </label>
+    <label class="ab-filters__field" for="ab-scheme">
+      Scheme / Fund
+      <select id="ab-scheme" (change)="onScheme($any($event.target).value)">
+        <option value="" [selected]="schemeId() == null">All</option>
+        @for (scheme of data()?.schemes ?? []; track scheme.id) {
+          <option [value]="scheme.id" [selected]="scheme.id === schemeId()">
+            {{ scheme.label }} ({{ fmt(scheme.count ?? 0) }})
+          </option>
+        }
+      </select>
+    </label>
+    <button
+      type="button"
+      class="ab-filters__clear"
+      [disabled]="districtId() == null && schemeId() == null"
+      (click)="clearFilters()"
+    >
+      Clear filters
+    </button>
+  </div>
+</section>
+
+@if (error()) {
+  <p class="rg-error">{{ error() }}</p>
+}
+
+@if (notes().length) {
+  <section class="ab-notes">
+    @for (note of notes(); track note) {
+      <p>ⓘ {{ note }}</p>
+    }
+  </section>
+}
+
+<section class="ab-row" [class.ab-loading]="loading()">
+  <article class="ab-panel gpms-card">
+    <header class="ab-panel__head">
+      <div>
+        <h2 class="ab-panel__title">
+          {{ measure() === 'value' ? 'Value' : 'Project count' }} per amount range (₹ Cr) · {{ schemeLabel() }}
+        </h2>
+        <p class="ab-panel__sub">Click a status in the legend to hide or show it. Click a bar segment to open those projects.</p>
+      </div>
+      @if (loading()) {
+        <app-spinner size="sm" />
+      }
+    </header>
+
+    <div class="ab-legend" role="group" aria-label="Statuses">
+      @for (s of legend(); track s.key) {
+        <button
+          type="button"
+          class="ab-legend__item ab-tone--{{ s.key }}"
+          [class.off]="!s.on"
+          [attr.aria-pressed]="s.on"
+          (click)="toggleStatus(s.key)"
+        >
+          <span class="ab-dot"></span>{{ s.label }}
+        </button>
+      }
+    </div>
+
+    <div class="ab-bars">
+      @for (bar of bars(); track bar.key) {
+        <div class="ab-bars__row" [class.ab-bars__row--missing]="bar.missing">
+          @if (bar.drill.link) {
+            <a class="ab-bars__label ab-link" [routerLink]="bar.drill.link" [queryParams]="bar.drill.query">{{ bar.label }}</a>
+          } @else {
+            <span class="ab-bars__label">{{ bar.label }}</span>
+          }
+          <div class="ab-bars__track">
+            @if (bar.missing && measure() === 'value') {
+              <span class="ab-bars__na">No amount to show</span>
+            } @else if (bar.segments.length) {
+              <span class="ab-bars__stack" [style.--fill]="bar.fill">
+                @for (seg of bar.segments; track seg.key) {
+                  <span
+                    class="ab-seg ab-tone--{{ seg.key }}"
+                    [class.ab-seg--link]="seg.link"
+                    [style.width.%]="seg.width"
+                    [attr.title]="seg.tip"
+                    [attr.role]="seg.link ? 'link' : null"
+                    [attr.tabindex]="seg.link ? 0 : null"
+                    [attr.aria-label]="seg.tip"
+                    (click)="openProjects(seg)"
+                    (keydown.enter)="openProjects(seg)"
+                  ></span>
+                }
+              </span>
+            }
+            <span class="ab-bars__value">
+              <b>{{ fmt(bar.count) }}</b>
+              @if (!bar.missing) {
+                <small>{{ fmtCr(bar.value) }}</small>
+              }
+            </span>
+          </div>
+        </div>
+      }
+    </div>
+  </article>
+
+  <div class="ab-side">
+    <article class="ab-panel gpms-card">
+      <h2 class="ab-panel__title">Summary</h2>
+      @if (summary(); as s) {
+        <dl class="ab-summary">
+          <div><dt>Total projects</dt><dd>{{ fmt(s.total) }}</dd></div>
+          <div><dt>Total value</dt><dd>{{ fmtCr(s.value_cr) }}</dd></div>
+          <div><dt>{{ basisLabel() }} entered</dt><dd>{{ fmt(s.with_amount) }} ({{ s.coverage_pct }}%)</dd></div>
+          <div>
+            <dt>Projects ≥ {{ s.large_threshold_cr }} Cr</dt>
+            <dd>{{ fmt(s.large_count) }} ({{ s.large_count_pct }}%)</dd>
+          </div>
+          <div>
+            <dt>Their share of value</dt>
+            <dd class="ab-summary__hot">{{ s.large_value_pct }}%</dd>
+          </div>
+        </dl>
+      }
+      <p class="ab-panel__sub">Amount ranges can be changed in Software configuration → Amount ranges.</p>
+    </article>
+
+    <article class="ab-panel gpms-card">
+      <h2 class="ab-panel__title">Share of total value</h2>
+      <div class="ab-donut">
+        <svg viewBox="0 0 200 200" role="img" aria-label="Share of total value by amount range">
+          <circle cx="100" cy="100" [attr.r]="donutR" class="ab-donut__track" />
+          @for (seg of donut(); track seg.key) {
+            <circle
+              cx="100"
+              cy="100"
+              [attr.r]="donutR"
+              class="ab-donut__seg"
+              [attr.stroke]="seg.color"
+              [attr.stroke-dasharray]="seg.dash"
+              [attr.stroke-dashoffset]="seg.offset"
+              transform="rotate(-90 100 100)"
+            />
+          }
+          <text x="100" y="96" text-anchor="middle" class="ab-donut__total">{{ fmtCr(summary()?.value_cr ?? 0) }}</text>
+          <text x="100" y="116" text-anchor="middle" class="ab-donut__caption">total value</text>
+        </svg>
+        <ul class="ab-donut__legend">
+          @for (seg of donut(); track seg.key) {
+            <li>
+              <span class="ab-dot" [style.background]="seg.color"></span>
+              <span>{{ seg.label }} Cr</span>
+              <b>{{ seg.pct }}%</b>
+            </li>
+          }
+        </ul>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section class="ab-panel gpms-card" [class.ab-loading]="loading()">
+  <h2 class="ab-panel__title">Scheme × amount range ({{ measure() === 'value' ? '₹ value' : 'project count' }})</h2>
+  <div class="ab-table-wrap">
+    <table class="ab-table">
+      <thead>
+        <tr>
+          <th scope="col">Scheme</th>
+          @for (col of matrixColumns(); track col.key) {
+            <th scope="col">{{ col.label }}</th>
+          }
+          <th scope="col">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of matrix().rows; track row.id) {
+          <tr>
+            <th scope="row">{{ row.label }}</th>
+            @for (cell of row.cells; track cell.key) {
+              <td [style.--heat]="cell.heat">
+                @if (cell.link) {
+                  <a class="ab-link" [routerLink]="cell.link" [queryParams]="cell.query">{{ cell.text }}</a>
+                } @else {
+                  {{ cell.text }}
+                }
+              </td>
+            }
+            <td class="ab-table__total">{{ measure() === 'value' ? fmtCr(row.value) : fmt(row.total) }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td [attr.colspan]="matrixColumns().length + 2" class="ab-table__empty">No projects match these filters.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  @if (matrix().hiddenCount) {
+    <button type="button" class="ab-more" (click)="showAllSchemes.set(true)">+ {{ matrix().hiddenCount }} more schemes</button>
+  } @else if (showAllSchemes()) {
+    <button type="button" class="ab-more" (click)="showAllSchemes.set(false)">Show fewer</button>
+  }
+</section>

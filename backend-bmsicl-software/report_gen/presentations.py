@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import re
 import uuid
 from collections import defaultdict
@@ -26,9 +27,10 @@ from .interactive import (FILTER_OPS, TEXT_MATCH_OPS, _apply_setup_filters,
                           build_interactive_preview, build_interactive_setup)
 from .master_grid import FUND_REQUIREMENT_MONTHS, STAGE_COLUMNS
 from .parser import parse_date, parse_number
+from .photo_stamp import remove_timestamp_stamp
 from .pptx_design import (HALF_PROFILE, MONEY_KEYS, PERCENT_KEYS,
                           REVIEW_TEMPLATE, TIMES_PROFILE, amount_display,
-                          fit_kpi, is_review, kpi_overflow_message,
+                          is_review, kpi_overflow_message, paginate_kpi,
                           render_deck, review_date, review_kpi, review_table,
                           stretch_rows, table_links)
 from .pptx_inauguration import INAUGURATION_KEY, INAUGURATION_TEMPLATE
@@ -36,6 +38,8 @@ from .pptx_inauguration import build_preview as inauguration_preview
 from .pptx_inauguration import is_inauguration
 from .pptx_inauguration import render_deck as render_inauguration
 from .pptx_table_layout import CALIBRI_PROFILE, plan_table
+
+logger = logging.getLogger(__name__)
 
 MAX_FLAGSHIP_PROJECTS = 80
 # ``source`` of a photo from PhysicalProgressImage; other photos are PhysicalProgressPhoto rows.
@@ -705,7 +709,7 @@ def _theme_for(design_key, overrides=None):
         data.get("title_font_size"), theme["title_font_size"], 14, 48
     )
     theme["body_font_size"] = _clamp_int(
-        data.get("body_font_size"), theme["body_font_size"], 8, 24
+        data.get("body_font_size"), theme["body_font_size"], 12, 24
     )
     theme["cover_title_size"] = _clamp_int(
         data.get("cover_title_size"), theme["cover_title_size"], 18, 54
@@ -1294,7 +1298,7 @@ def _full_table_slides(table, headers, keys, title, spec, options):
         headers,
         keys,
         rows,
-        int(options["theme"].get("body_font_size") or 11),
+        int(options["theme"].get("body_font_size") or 12),
         spec["rows_limit"],
         TIMES_PROFILE if review else CALIBRI_PROFILE,
         has_band,
@@ -1329,7 +1333,7 @@ def _review_side(table, spec, options):
     keys = table.get("keys") or []
     if len(keys) != len(headers):
         keys = []
-    size = max(int(options["theme"].get("body_font_size") or 12) - 1, 8)
+    size = max(int(options["theme"].get("body_font_size") or 12), 12)
     rows = table.get("rows") or []
     plan = _plan_for(table, headers, keys, rows, size, spec["rows_limit"], HALF_PROFILE)
     views = []
@@ -1633,8 +1637,9 @@ def build_presentation_preview(
                     **_slide_chrome(spec),
                 }
                 if review:
-                    slide["project_id"] = row.get("id")
-                    slide["fit"] = fit_kpi(
+                    # Text too long for one slide continues on following slides; only text
+                    # that cannot fit even then blocks the deck.
+                    pages = paginate_kpi(
                         name,
                         slide["left"],
                         slide["right"],
@@ -1642,8 +1647,22 @@ def build_presentation_preview(
                         title_size=options["theme"]["title_font_size"],
                         link_label=slide["link_label"] or "Back to top",
                     )
-                    if not slide["fit"]["fits"]:
-                        unfit_projects.append(name)
+                    for page_index, (page_title, page_left, page_right, _area, page_fit) in enumerate(pages):
+                        page = {
+                            **slide,
+                            "title": page_title,
+                            "left": page_left,
+                            "right": page_right,
+                            "fit": page_fit,
+                        }
+                        if page_index:
+                            page.update(variant="stack", photo=None, continued=True)
+                        else:
+                            page["project_id"] = row.get("id")
+                        if not page_fit["fits"]:
+                            unfit_projects.append(name)
+                        slides.append(page)
+                    continue
                 slides.append(slide)
             continue
 
@@ -1758,9 +1777,9 @@ def _estimate_wrapped_lines(text, width_in, size_pt):
     return lines
 
 
-def _fit_font_size(text, width_in, height_in, max_size, min_size=10):
+def _fit_font_size(text, width_in, height_in, max_size, min_size=12):
     size = int(max_size or 18)
-    floor = int(min_size or 10)
+    floor = int(min_size or 12)
     while size > floor:
         line_height = (size / 72.0) * 1.28
         lines_avail = max(1, int(height_in / max(line_height, 0.12)))
@@ -1779,7 +1798,7 @@ def _write_fitted_textbox(
     text,
     *,
     max_size,
-    min_size=10,
+    min_size=12,
     bold=False,
     color=None,
     align=None,
@@ -1952,7 +1971,8 @@ def _upright_photo(payload):
     """Return (image stream, has_gps) for image bytes; None when unreadable.
 
     The image is re-encoded upright (EXIF orientation applied) so phone photos are not rotated,
-    and scaled down to BLOCK_PHOTO_MAX_PX on its longer side.
+    scaled down to BLOCK_PHOTO_MAX_PX on its longer side, and cleaned of the date-time stamp and
+    dark strip a second app burned in (see photo_stamp.py).
     """
     try:
         with Image.open(BytesIO(payload)) as image:
@@ -1960,6 +1980,16 @@ def _upright_photo(payload):
             image = ImageOps.exif_transpose(image)
             image.thumbnail((BLOCK_PHOTO_MAX_PX, BLOCK_PHOTO_MAX_PX))
             keep_alpha = image.mode in ("RGBA", "LA", "P")
+            if not keep_alpha:
+                # Drop the second app's date-time stamp and its dark strip; the GPS Map Camera
+                # card is part of the picture and stays. None when no stamp is confidently found.
+                # Skipped for transparent/palette images: camera photos are never those, and the
+                # cleaner works in RGB, which would flatten the alpha channel.
+                try:
+                    image = remove_timestamp_stamp(image) or image
+                except Exception:
+                    # A cleaner failure must never drop the photo: keep it as uploaded.
+                    logger.exception("Timestamp cleanup failed; using the original photo")
             out = BytesIO()
             if keep_alpha:
                 image.convert("RGBA").save(out, format="PNG")
@@ -2056,35 +2086,76 @@ def _block_row_height(texts, widths, size):
     )
 
 
-BLOCK_MAX_FONT, BLOCK_MIN_FONT = 17, 8
+BLOCK_MAX_FONT, BLOCK_MIN_FONT = 17, 12
 
 
-def _fit_block_rows(rows, widths):
-    """Pick the largest body size (17pt down to 8pt) whose table fits the slide.
+BLOCK_REMARK_COLUMN = 2  # "Status" holds the free-text remark
 
-    If even 8pt overflows, the longest remarks are shortened with an ellipsis until it fits.
+
+def _split_remark(rows_row, widths, size, room):
+    """Pieces of one row's remark that each fit ``room`` inches; they join to the exact text.
+
+    The text is cut between words (a word longer than 80 characters is cut inside it), so
+    nothing is shortened or dropped. The first piece keeps the row's identity; later pieces
+    mark the scope as continued.
+    """
+    tokens = re.findall(r"\S{1,80}\s*|\s+", rows_row[BLOCK_REMARK_COLUMN])
+    pieces, start = [], 0
+    while start < len(tokens):
+        end = start + 1
+        while end < len(tokens):
+            trial = list(rows_row)
+            trial[BLOCK_REMARK_COLUMN] = "".join(tokens[start : end + 1]).strip()
+            if _block_row_height(trial, widths, size) > room:
+                break
+            end += 1
+        piece = list(rows_row)
+        piece[BLOCK_REMARK_COLUMN] = "".join(tokens[start:end]).strip()
+        if start:
+            piece[1] = f"{rows_row[1]} (contd.)"
+        pieces.append(piece)
+        start = end
+    return pieces
+
+
+def _block_pages(rows, widths):
+    """(font size, pages of rows). The font steps down from 17pt to 12pt to fit one slide.
+
+    If even 12pt does not fit, the rows continue on further slides and a remark taller than a
+    whole slide is split across slides. No text is shortened.
     """
     available = BLOCK_TABLE_BOTTOM - BLOCK_TABLE_TOP - BLOCK_HEADER_HEIGHT
     rows = [list(row) for row in rows]
 
-    def height(size):
-        return sum(_block_row_height(row, widths, size) for row in rows)
+    def height(size, items):
+        return sum(_block_row_height(row, widths, size) for row in items)
 
     for size in range(BLOCK_MAX_FONT, BLOCK_MIN_FONT - 1, -1):
-        if height(size) <= available:
-            return size, rows
-    while height(BLOCK_MIN_FONT) > available:
-        longest = max(rows, key=lambda row: len(row[2]))
-        if len(longest[2]) <= 20:
-            break
-        longest[2] = longest[2][: int(len(longest[2]) * 0.85)].rstrip() + "…"
-    return BLOCK_MIN_FONT, rows
+        if height(size, rows) <= available:
+            return size, [rows]
+    size = BLOCK_MIN_FONT
+    expanded = []
+    for row in rows:
+        if _block_row_height(row, widths, size) > available:
+            expanded.extend(_split_remark(row, widths, size, available))
+        else:
+            expanded.append(row)
+    pages, current, used = [], [], 0.0
+    for row in expanded:
+        row_height = _block_row_height(row, widths, size)
+        if current and used + row_height > available:
+            pages.append(current)
+            current, used = [], 0.0
+        current.append(row)
+        used += row_height
+    if current:
+        pages.append(current)
+    return size, pages or [[]]
 
 
-def _add_block_table(slide, rows):
+def _add_block_table(slide, rows, size):
     headers = ["Sl. No.", "Work Scope", "Status", "Percentage Completion"]
     widths = [BLOCK_TABLE_WIDTH * share for share in BLOCK_COLUMN_SHARES]
-    size, rows = _fit_block_rows(rows, widths)
     heights = [_block_row_height(row, widths, size) for row in rows]
     spare = BLOCK_TABLE_BOTTOM - BLOCK_TABLE_TOP - BLOCK_HEADER_HEIGHT - sum(heights)
     if spare > 0:  # rows share the spare height so the table ends level with the photos
@@ -2177,27 +2248,32 @@ def blocks_pptx_bytes(project_rows, as_on_date=None, settings=None):
     blank = prs.slide_layouts[6]
     multi_project = len({group[0] for group in groups}) > 1
 
+    widths = [BLOCK_TABLE_WIDTH * share for share in BLOCK_COLUMN_SHARES]
     for project_name, block, scopes, photos in groups:
-        slide = prs.slides.add_slide(blank)
-        title = f"{block} — {project_name}" if multi_project and project_name else block
-        box, _size = _write_fitted_textbox(
-            slide,
-            0.45,
-            0.1,
-            12.44,
-            0.62,
-            title,
-            max_size=30,
-            min_size=14,
-            bold=True,
-            color=_hex_to_rgb(BLOCK_TITLE_COLOR, BLOCK_TITLE_COLOR),
-            align=PP_ALIGN.CENTER,
-        )
-        box.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
-        for run in box.text_frame.paragraphs[0].runs:
-            run.font.name = BLOCK_FONT
-        _add_block_photos(slide, _pick_block_photos(photos))
-        _add_block_table(slide, _block_table_rows(scopes))
+        base_title = f"{block} — {project_name}" if multi_project and project_name else block
+        size, pages = _block_pages(_block_table_rows(scopes), widths)
+        block_photos = _pick_block_photos(photos)
+        for page_index, page_rows in enumerate(pages):
+            slide = prs.slides.add_slide(blank)
+            title = f"{base_title} (contd.)" if page_index else base_title
+            box, _size = _write_fitted_textbox(
+                slide,
+                0.45,
+                0.1,
+                12.44,
+                0.62,
+                title,
+                max_size=30,
+                min_size=14,
+                bold=True,
+                color=_hex_to_rgb(BLOCK_TITLE_COLOR, BLOCK_TITLE_COLOR),
+                align=PP_ALIGN.CENTER,
+            )
+            box.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+            for run in box.text_frame.paragraphs[0].runs:
+                run.font.name = BLOCK_FONT
+            _add_block_photos(slide, block_photos)
+            _add_block_table(slide, page_rows, size)
 
     payload = BytesIO()
     prs.save(payload)

@@ -55,6 +55,64 @@ export interface SchemeDashboardScheme {
   count?: number;
 }
 
+// TODO(extension-analytics): Under development. These types and extensionAnalytics()
+// match the deployed API; the page that uses them is hidden until it is enhanced.
+export interface ExtensionCount {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface ExtensionProject {
+  project_id: number;
+  project_code: string;
+  project_name: string;
+  district: string;
+  scheme: string;
+  status: string;
+  extensions: number;
+  extension_days: number;
+  band: string;
+  reasons: string[];
+  original_start: string | null;
+  original_end: string | null;
+  original_days: number | null;
+  latest_expected_completion: string | null;
+  past_due: boolean;
+  days_overdue: number;
+  repeat: boolean;
+}
+
+export interface ExtensionTimelineRow {
+  project_id: number;
+  project_name: string;
+  district: string;
+  original_days: number | null;
+  extension_days: number;
+  extensions: number;
+}
+
+export interface ExtensionAnalytics {
+  as_on: string;
+  district: number | null;
+  districts: { id: number; name: string }[];
+  cards: {
+    projects_extended: number;
+    extensions: number;
+    total_days: number;
+    average_days: number;
+    repeat_projects: number;
+    past_due_projects: number;
+  };
+  lengths: ExtensionCount[];
+  reasons: ExtensionCount[];
+  repeat: ExtensionCount[];
+  repeat_projects: ExtensionProject[];
+  past_due: ExtensionProject[];
+  timeline: ExtensionTimelineRow[];
+  projects: ExtensionProject[];
+}
+
 export interface SchemeDashboard {
   schemes: SchemeDashboardScheme[];
   districts: { id: number; name: string }[];
@@ -70,6 +128,59 @@ export interface SchemeDashboard {
     distribution: { key: string; label: string; count: number }[];
   } | null;
   trend: { month: string; counts: Record<SchemeStatusKey, number> }[];
+}
+
+export type AmountBasisKey = 'aa' | 'agreement';
+
+export interface AmountCell {
+  count: number;
+  value_cr: number;
+}
+
+export interface AmountBracket {
+  key: string;
+  label: string;
+  /** Crore, as text; null on the open end and on the "Amount not entered" bar. */
+  min_cr: string | null;
+  max_cr: string | null;
+  missing: boolean;
+  count: number;
+  value_cr: number;
+  count_pct: number;
+  value_pct: number;
+  status: Record<SchemeStatusKey, AmountCell>;
+}
+
+export interface AmountBracketDashboard {
+  schemes: SchemeDashboardScheme[];
+  districts: { id: number; name: string }[];
+  scheme: SchemeDashboardScheme | null;
+  district: number | null;
+  basis: AmountBasisKey;
+  bases: { key: AmountBasisKey; label: string }[];
+  include_dropped: boolean;
+  dropped_count: number;
+  edges_cr: string[];
+  statuses: { key: SchemeStatusKey; label: string }[];
+  brackets: AmountBracket[];
+  scheme_matrix: {
+    id: number | null;
+    label: string;
+    total: number;
+    value_cr: number;
+    cells: Record<string, AmountCell>;
+  }[];
+  summary: {
+    total: number;
+    value_cr: number;
+    with_amount: number;
+    coverage_pct: number;
+    large_threshold_cr: string;
+    large_count: number;
+    large_count_pct: number;
+    large_value_cr: number;
+    large_value_pct: number;
+  };
 }
 
 export interface ReportProject {
@@ -254,6 +365,84 @@ export interface ActivityEvent {
   can_undo: boolean;
 }
 
+export type TemplateScope = 'global' | 'all';
+export type TemplateKind = 'all' | 'excel' | 'ppt';
+
+export interface TemplateActivityParams {
+  fy?: number;
+  scope?: TemplateScope;
+  kind?: TemplateKind;
+}
+
+export interface TemplateTypeTotals {
+  total: number;
+  edits: number;
+  new: number;
+}
+
+export interface TemplateActivityMonth {
+  label: string;
+  year: number;
+  month: number;
+  excel: number;
+  ppt: number;
+  total: number;
+  no_history: boolean;
+  future: boolean;
+  to_date: boolean;
+}
+
+export interface TemplateActivityRow {
+  id: number;
+  entity_type: string;
+  type: 'Excel' | 'PPT';
+  name: string;
+  edits: number;
+  new: number;
+  created_on: string;
+  last_updated: string;
+  last_updated_by: string;
+  status: 'Global' | 'Personal' | 'Deleted';
+}
+
+export interface TemplateActivityMember {
+  id: number;
+  name: string;
+  excel_edits: number;
+  ppt_edits: number;
+  new: number;
+  total: number;
+  share_pct: number;
+  last_active: string;
+}
+
+export interface TemplateActivityReport {
+  fy: number;
+  fy_label: string;
+  fy_options: { value: number; label: string }[];
+  scope: TemplateScope;
+  kind: TemplateKind;
+  tracking_since: string;
+  totals: TemplateTypeTotals & { excel: TemplateTypeTotals; ppt: TemplateTypeTotals };
+  touched: number;
+  global_count: number;
+  stale_count: number;
+  months: TemplateActivityMonth[];
+  templates: TemplateActivityRow[];
+  members: TemplateActivityMember[];
+}
+
+export interface TemplateHistoryItem {
+  id: number;
+  action: string;
+  label: string;
+  detail: string;
+  when: string;
+  who: string;
+  counted: boolean;
+  same_session: boolean;
+}
+
 export interface ActivityFieldOption {
   key: string;
   label: string;
@@ -272,6 +461,95 @@ export interface ActivityListParams {
   from?: string;
   to?: string;
   project_id?: number;
+  limit?: number;
+  offset?: number;
+}
+
+export type ReportDownloadKind = 'excel' | 'ppt';
+
+/** Report Downloads scope: Global reports, Personal ones (private presets, unsaved views), or both. */
+export type DownloadScope = 'global' | 'personal' | 'all';
+
+export interface ReportDownloadCards {
+  total: number;
+  excel: number;
+  ppt: number;
+  previous_total: number;
+  /** Null when the previous period had no downloads. */
+  change_pct: number | null;
+  reports_downloaded: number;
+  reports_total: number;
+}
+
+/** One point on the chart: a week, a month or a financial-year quarter. */
+export interface ReportDownloadPeriod {
+  /** First day of the period, ISO date. */
+  start: string;
+  /** Axis label, e.g. "W46", "Nov 2026" or "Q3 FY26–27". */
+  label: string;
+  excel: number;
+  ppt: number;
+}
+
+export interface ReportDownloadWeek extends ReportDownloadPeriod {
+  week_start: string;
+  week: number;
+}
+
+export interface ReportDownloadReportRow {
+  key: string;
+  name: string;
+  kind: ReportDownloadKind;
+  downloads: number;
+  users: number;
+  last: string | null;
+}
+
+export interface ReportDownloadEntry {
+  id: number;
+  created_date: string;
+  user_id: number | null;
+  user_name: string;
+  kind: ReportDownloadKind;
+  report_key: string;
+  report_name: string;
+  file_name: string;
+  filters_text: string;
+  /** Global when the download happened; Personal otherwise. */
+  is_global: boolean;
+}
+
+export interface ReportDownloadUserRow {
+  user_id: number | null;
+  name: string;
+  downloads: number;
+  excel: number;
+  ppt: number;
+  /** Distinct reports / presets this user downloaded. */
+  reports: number;
+  last: string | null;
+}
+
+export interface ReportDownloadStats {
+  scope: DownloadScope;
+  range: { from: string; to: string };
+  cards: ReportDownloadCards;
+  weekly: ReportDownloadWeek[];
+  monthly: ReportDownloadPeriod[];
+  /** Financial-year quarters (April to March). */
+  quarterly: ReportDownloadPeriod[];
+  reports: ReportDownloadReportRow[];
+  users: ReportDownloadUserRow[];
+  recent: { count: number; limit: number; offset: number; items: ReportDownloadEntry[] };
+}
+
+export interface ReportDownloadParams {
+  from?: string;
+  to?: string;
+  /** 'global' (default), 'personal', or 'all' (both). */
+  scope?: DownloadScope;
+  report_key?: string;
+  user_id?: number;
   limit?: number;
   offset?: number;
 }
@@ -302,6 +580,8 @@ export interface ProjectListParams {
   status_key?: string;
   physical_band?: string;
   reported?: string;
+  amount_band?: string;
+  exclude_dropped?: string;
   facility_type?: string;
   block?: string;
   major?: string;
@@ -503,6 +783,8 @@ export interface InteractiveSetup {
 
 export interface InteractiveQuery {
   as_on_date?: string;
+  /** Saved report this view was opened from; only used to name the download in the statistics. */
+  preset_id?: number;
   sheet_by: string;
   columns: string[];
   sheet?: string;
@@ -512,6 +794,10 @@ export interface InteractiveQuery {
   sort?: string;
   dir?: string;
   include_district_summary?: boolean;
+  /** Download only: heading on every sheet / PDF page. */
+  title?: string;
+  /** Download only: PDF, grouped Excel (default) or every row on one Excel sheet. */
+  file?: 'xlsx' | 'xlsx_single' | 'pdf';
 }
 
 export interface InteractivePresetPayload {
@@ -777,6 +1063,8 @@ export interface PresentationPreview {
 
 export interface PresentationQuery {
   as_on_date?: string;
+  /** Saved report this deck was opened from; only used to name the download in the statistics. */
+  preset_id?: number;
   template: string;
   title?: string;
   setup_filters?: SetupFilters;
@@ -860,6 +1148,12 @@ export interface ProjectViewPrefs {
   sort: string;
   dir: 'asc' | 'desc';
   district: string;
+  /** Column widths in px, by column key. Absent when none were resized. */
+  widths?: Record<string, number>;
+  /** Wrap the text of every column. */
+  wrap_all?: boolean;
+  /** Columns whose text wraps (unused when `wrap_all` is on). */
+  wrap_cols?: string[];
 }
 
 /** A login and the personal layouts it has saved (Admin/Super User view). */
@@ -958,6 +1252,26 @@ export class ReportsApiService {
 
   schemeDashboard(query: { scheme?: number | null; district?: number | null }) {
     return this.http.get<SchemeDashboard>(`${this.apiUrl}/scheme-dashboard/`, {
+      params: this.params(query),
+      withCredentials: true,
+    });
+  }
+
+  amountBrackets(query: {
+    basis?: AmountBasisKey;
+    scheme?: number | null;
+    district?: number | null;
+    include_dropped?: boolean;
+  }) {
+    return this.http.get<AmountBracketDashboard>(`${this.apiUrl}/amount-brackets/`, {
+      params: this.params({ ...query, include_dropped: query.include_dropped ? 1 : null }),
+      withCredentials: true,
+    });
+  }
+
+  // TODO(extension-analytics): Not called while the Extension Analytics page is hidden.
+  extensionAnalytics(query: { district?: number | null }) {
+    return this.http.get<ExtensionAnalytics>(`${this.apiUrl}/extension-analytics/`, {
       params: this.params(query),
       withCredentials: true,
     });
@@ -1150,6 +1464,35 @@ export class ReportsApiService {
       actors: ActivityActorOption[];
     }>(`${this.apiUrl}/activity/`, {
       params: this.params(query),
+      withCredentials: true,
+    });
+  }
+
+  templateActivity(query: TemplateActivityParams = {}) {
+    return this.http.get<TemplateActivityReport>(`${this.apiUrl}/template-activity/`, {
+      params: this.params(query),
+      withCredentials: true,
+    });
+  }
+
+  reportDownloadStats(query: ReportDownloadParams = {}) {
+    return this.http.get<ReportDownloadStats>(`${this.apiUrl}/report-downloads/stats/`, {
+      params: this.params(query),
+      withCredentials: true,
+    });
+  }
+
+  templateActivityHistory(entityType: string, entityId: number, scope: TemplateScope) {
+    return this.http.get<{ items: TemplateHistoryItem[] }>(
+      `${this.apiUrl}/template-activity/${entityType}/${entityId}/history/`,
+      { params: { scope }, withCredentials: true },
+    );
+  }
+
+  exportReportDownloadStats(query: ReportDownloadParams = {}) {
+    return this.http.get(`${this.apiUrl}/report-downloads/export/`, {
+      params: this.params(query),
+      responseType: 'blob',
       withCredentials: true,
     });
   }
@@ -1436,6 +1779,7 @@ export class ReportsApiService {
     presentation_logo_data_url?: string;
     presentation_logo_name?: string;
     clear_presentation_logo?: boolean;
+    amount_bracket_edges?: string[];
   }) {
     return this.http.post<SoftwareSettings>(`${this.apiUrl}/software-settings/`, payload, {
       withCredentials: true,
@@ -1994,6 +2338,9 @@ export interface SoftwareSettings {
   presentation_logo_name?: string;
   presentation_logo_set?: boolean;
   presentation_logo_max_bytes?: number;
+  amount_bracket_edges?: string[];
+  default_amount_bracket_edges?: string[];
+  max_amount_bracket_edges?: number;
   can_edit: boolean;
 }
 

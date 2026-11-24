@@ -744,7 +744,7 @@
             </label>
             <label>
               Body size (pt)
-              <input type="number" [(ngModel)]="deckTheme.body_font_size" min="8" max="24" />
+              <input type="number" [(ngModel)]="deckTheme.body_font_size" min="12" max="24" />
             </label>
             <label>
               Cover title size (pt)
@@ -755,45 +755,6 @@
               <input type="number" [(ngModel)]="deckTheme.as_on_font_size" min="10" max="28" />
             </label>
           </div>
-        </section>
-
-        <section class="picker-group">
-          <header>
-            <h3>Default table columns</h3>
-            <p class="slide-card__note">Used when a slide source does not override columns.</p>
-          </header>
-          @for (group of glanceGroups(); track group.id) {
-            <section
-              class="picker-group picker-group--collapsible"
-              [class.picker-group--collapsed]="!openColumnGroups[group.id]"
-            >
-              <header>
-                <h3>
-                  <button
-                    type="button"
-                    class="picker-group__toggle"
-                    [attr.aria-expanded]="!!openColumnGroups[group.id]"
-                    (click)="toggleColumnGroup(group.id)"
-                  >
-                    <span class="picker-group__chevron" aria-hidden="true"></span>
-                    {{ group.label }}
-                  </button>
-                </h3>
-              </header>
-              <div class="picker-grid">
-                @for (col of group.columns; track col.key) {
-                  <label class="check-card">
-                    <input
-                      type="checkbox"
-                      [checked]="isDefaultColumnSelected(col.key)"
-                      (change)="toggleDefaultColumn(col.key)"
-                    />
-                    <span>{{ col.label }}</span>
-                  </label>
-                }
-              </div>
-            </section>
-          }
         </section>
 
         <section class="picker-group">
@@ -1018,21 +979,24 @@
                               />
                             </label>
                             @if (slide.layout === 'full_table' || slide.layout === 'two_column') {
-                              <details class="source-cols">
-                                <summary>Columns for this report</summary>
-                                <div class="picker-grid">
-                                  @for (col of glanceColumns(); track col.key) {
-                                    <label class="check-card">
-                                      <input
-                                        type="checkbox"
-                                        [checked]="isSourceColumnSelected(source, col.key)"
-                                        (change)="toggleSourceColumn(source, col.key)"
-                                      />
-                                      <span>{{ col.label }}</span>
-                                    </label>
-                                  }
-                                </div>
-                              </details>
+                              <h4>Columns for this slide</h4>
+                              @for (group of glanceGroups(); track group.id) {
+                                <details class="source-cols">
+                                  <summary>{{ group.label }}</summary>
+                                  <div class="picker-grid">
+                                    @for (col of group.columns; track col.key) {
+                                      <label class="check-card">
+                                        <input
+                                          type="checkbox"
+                                          [checked]="isSourceColumnSelected(source, col.key)"
+                                          (change)="toggleSourceColumn(source, col.key)"
+                                        />
+                                        <span>{{ col.label }}</span>
+                                      </label>
+                                    }
+                                  </div>
+                                </details>
+                              }
                             }
                           </fieldset>
                         }

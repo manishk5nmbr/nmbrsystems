@@ -22,6 +22,21 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
         module: 'dashboard',
       },
       {
+        label: 'Amount Wise Dashboard',
+        route: '/reports/amount-brackets',
+        icon: 'chart',
+        module: 'dashboard',
+      },
+      // TODO(extension-analytics): Under development, so hidden from the menu. The API
+      // (extension-analytics/) is already deployed. Enable this item together with the
+      // route in reports.routes.ts once the planned enhancements are done.
+      // {
+      //   label: 'Extension Analytics',
+      //   route: '/reports/extension-analytics',
+      //   icon: 'chart',
+      //   module: 'dashboard',
+      // },
+      {
         label: 'AA Variance Agreement',
         route: '/reports/aa-variance-agreement-dashboard',
         icon: 'chart',
@@ -87,7 +102,20 @@ export const REPORTS_NAV_ITEMS: NavItem[] = [
         icon: 'settings',
         module: 'configuration',
       },
+      // Admin + SU, like Access control ('access' = admin-level in hasModule).
+      {
+        label: 'Template Version Tracking',
+        route: '/reports/configuration/template-activity',
+        icon: 'chart',
+        module: 'access',
+      },
       { label: 'Access control', route: '/reports/configuration/access', icon: 'team', module: 'access' },
+      {
+        label: 'Report Downloads',
+        route: '/reports/configuration/report-downloads',
+        icon: 'chart',
+        module: 'configuration',
+      },
     ],
   },
   { label: 'Workspaces', route: '/', icon: 'play', group: 'Other systems' },

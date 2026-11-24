@@ -224,29 +224,31 @@ class KpiFitTests(SimpleTestCase):
     def test_normal_content_keeps_full_size(self):
         fit = self._fit()
         self.assertTrue(fit["fits"])
-        self.assertEqual((fit["title_size"], fit["left_size"], fit["right_size"]), (32, 12, 16))
+        self.assertEqual((fit["title_size"], fit["left_size"], fit["right_size"]), (32, 12, 12))
 
     def test_tables_and_photo_stay_on_the_slide(self):
         fit = self._fit()
         bottom = TIMES_PROFILE.table_bottom
         self.assertLessEqual(fit["table_top"] + sum(fit["left_heights"]), bottom + 1e-3)
         self.assertLessEqual(fit["table_top"] + sum(fit["right_heights"]), fit["photo_top"] + 1e-3)
+        table_bottom = fit["table_top"] + sum(fit["right_heights"])
+        self.assertGreaterEqual(fit["photo_top"] - table_bottom, 0.11)
         self.assertAlmostEqual(fit["photo_top"] + fit["photo_height"], bottom, places=3)
 
     def test_photo_shrinks_before_the_font(self):
         roomy = self._fit()
         remark = "Pending bill and revised estimate for the second phase. " * 8
         tighter = self._fit(right=self.RIGHT[:4] + [["Remarks", remark]])
-        self.assertEqual(tighter["right_size"], 16)
+        self.assertEqual(tighter["right_size"], 12)
         self.assertLess(tighter["photo_height"], roomy["photo_height"])
         self.assertGreaterEqual(tighter["photo_height"], design.KPI_MIN_PHOTO - 1e-6)
 
-    def test_font_steps_down_to_eight_and_keeps_the_minimum_photo(self):
-        remark = "Pending bill and revised estimate for the second phase. " * 40
+    def test_font_keeps_the_shared_minimum_and_minimum_photo(self):
+        # About 1,100 characters: the photo shrinks to its minimum, the font stays at 12.
+        remark = "Pending bill and revised estimate for the second phase. " * 20
         fit = self._fit(right=self.RIGHT[:4] + [["Remarks", remark]])
         self.assertTrue(fit["fits"])
-        self.assertLess(fit["right_size"], 16)
-        self.assertGreaterEqual(fit["right_size"], 8)
+        self.assertEqual((fit["left_size"], fit["right_size"]), (12, 12))
         self.assertGreaterEqual(fit["photo_height"], design.KPI_MIN_PHOTO - 1e-6)
 
     def test_content_that_cannot_fit_is_reported(self):
@@ -279,14 +281,29 @@ class KpiFitTests(SimpleTestCase):
         self.assertFalse(preview["too_many"])
         self.assertEqual(preview["slides"][0]["right"][-1][1], ("Remark " * 60).strip())
 
-    def test_overflow_blocks_the_deck_and_names_the_project(self):
-        huge = "Pending bill and revised estimate. " * 900
+    def test_a_huge_remark_continues_on_more_slides_and_does_not_block_the_deck(self):
+        huge = " ".join(f"word{n}" for n in range(1500))
         projects = [_project(0, project_name="Sadar Hospital", remarks=huge), _project(1)]
         preview = _preview(projects, _settings(_kpi_slide()))
+        self.assertFalse(preview["too_many"])
+        slides = preview["slides"]
+        first, *rest = [s for s in slides if s["title"].startswith("Sadar Hospital")]
+        self.assertTrue(rest and all(s["continued"] for s in rest))
+        self.assertTrue(all(s["fit"]["fits"] for s in slides))
+        text = " ".join(v for s in [first, *rest] for k, v in s["right"] if k.startswith("Remarks"))
+        self.assertEqual(text, huge)  # every word, in order
+        self.assertEqual(sum(1 for s in slides if s.get("project_id")), 2)  # one link target each
+        deck = _deck(preview)
+        self.assertEqual(len(deck.slides), len(slides))
+
+    def test_only_text_that_cannot_fit_even_after_continuing_blocks_and_names_the_project(self):
+        huge = "Pending bill and revised estimate. " * 900
+        projects = [_project(0, project_name="Sadar Hospital", remarks=huge), _project(1)]
+        with mock.patch.object(design, "MAX_KPI_CONTINUATIONS", 1):
+            preview = _preview(projects, _settings(_kpi_slide()))
         self.assertTrue(preview["too_many"])
         self.assertIn("Sadar Hospital", preview["message"])
         self.assertNotIn("Project 2", preview["message"])
-        self.assertEqual(preview["slides"][0]["right"][-1][1], huge.strip())  # nothing cut
         with self.assertRaises(ValueError):
             presentation_pptx_bytes(preview)
 
@@ -614,8 +631,8 @@ class DrawingTests(SimpleTestCase):
         def size(table, row, column):
             return table.cell(row, column).text_frame.paragraphs[0].runs[0].font.size.pt
 
-        self.assertEqual((size(left, 0, 0), size(left, 1, 0), size(left, 1, 1)), (14, 12, 14))
-        self.assertEqual((size(right, 0, 0), size(right, 1, 0), size(right, 1, 1)), (18, 16, 16))
+        self.assertEqual((size(left, 0, 0), size(left, 1, 0), size(left, 1, 1)), (14, 12, 12))
+        self.assertEqual((size(right, 0, 0), size(right, 1, 0), size(right, 1, 1)), (14, 12, 12))
         self.assertEqual(right.cell(5, 0).text, "Remarks")
         self.assertEqual(size(right, 5, 1), 12)
 

@@ -22,6 +22,28 @@ export const REPORTS_ROUTES: Routes = [
     data: { module: 'dashboard' },
   },
   {
+    path: 'amount-brackets',
+    loadComponent: () =>
+      import('./reports-pages/amount-brackets/amount-brackets.component').then(
+        (m) => m.AmountBracketsComponent,
+      ),
+    canActivate: [reportsModuleGuard],
+    data: { module: 'dashboard' },
+  },
+  // TODO(extension-analytics): Under development, so the route is disabled and the page
+  // cannot be opened. The API (extension-analytics/) is already deployed. Enable this
+  // route together with the menu item in navigation.config.ts once the planned
+  // enhancements are done.
+  // {
+  //   path: 'extension-analytics',
+  //   loadComponent: () =>
+  //     import('./reports-pages/extension-analytics/extension-analytics.component').then(
+  //       (m) => m.ExtensionAnalyticsComponent,
+  //     ),
+  //   canActivate: [reportsModuleGuard],
+  //   data: { module: 'dashboard' },
+  // },
+  {
     path: 'aa-variance-agreement-dashboard',
     loadComponent: () =>
       import(
@@ -113,6 +135,14 @@ export const REPORTS_ROUTES: Routes = [
       ),
   },
   {
+    path: 'configuration/report-downloads',
+    loadComponent: () =>
+      import('./reports-pages/configuration/reports-report-downloads.component').then(
+        (m) => m.ReportsReportDownloadsComponent,
+      ),
+    canActivate: [suGuard],
+  },
+  {
     path: 'configuration/software',
     loadComponent: () =>
       import('./reports-pages/configuration/reports-software-config.component').then(
@@ -193,6 +223,14 @@ export const REPORTS_ROUTES: Routes = [
     canActivate: [suGuard],
   },
   {
+    path: 'configuration/software/amount-brackets',
+    loadComponent: () =>
+      import('./reports-pages/configuration/reports-amount-brackets.component').then(
+        (m) => m.ReportsAmountBracketsComponent,
+      ),
+    canActivate: [suGuard],
+  },
+  {
     path: 'configuration/software/presentation-logo',
     loadComponent: () =>
       import('./reports-pages/configuration/reports-presentation-logo.component').then(
@@ -209,6 +247,14 @@ export const REPORTS_ROUTES: Routes = [
     path: 'configuration/agency-types',
     redirectTo: 'configuration/software/agency-types',
     pathMatch: 'full',
+  },
+  {
+    path: 'configuration/template-activity',
+    loadComponent: () =>
+      import('./reports-pages/configuration/reports-template-activity.component').then(
+        (m) => m.ReportsTemplateActivityComponent,
+      ),
+    canActivate: [adminGuard],
   },
   {
     path: 'configuration/access',

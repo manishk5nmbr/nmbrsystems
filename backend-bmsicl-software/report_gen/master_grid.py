@@ -38,6 +38,8 @@ REGISTER_VIEW_PARAMS = (
     "status_key",
     "physical_band",
     "reported",
+    "amount_band",
+    "exclude_dropped",
 )
 
 # Fund-requirement columns for the current reporting window (Sep'26–Dec'26).

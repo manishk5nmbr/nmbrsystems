@@ -802,7 +802,8 @@ export const GROUPS: LifecycleGroupDef[] = [
         gridColumns: [
           { key: 'report_date', label: 'Report date' },
           { key: 'physical_pct', label: 'Physical %' },
-          { key: 'remarks', label: 'Remarks' },
+          { key: 'remarks', label: 'Current Status' },
+          { key: 'update_remarks', label: 'Remarks' },
           { key: 'photos', label: 'Photos' },
           { key: 'address', label: 'Address' },
           { key: 'map_url', label: 'Google Map' },
@@ -818,7 +819,7 @@ export const GROUPS: LifecycleGroupDef[] = [
           { key: 'physical_pct', label: 'Physical progress %', type: 'decimal', group: 'report' },
           {
             key: 'remarks',
-            label: 'Progress remarks',
+            label: 'Current Status',
             type: 'textarea',
             group: 'report',
             wide: true,
@@ -837,7 +838,7 @@ export const GROUPS: LifecycleGroupDef[] = [
           { key: 'map_url', label: 'Google Map', type: 'map', group: 'site', wide: true },
           {
             key: 'update_remarks',
-            label: 'Update remarks',
+            label: 'Remarks',
             type: 'textarea',
             group: 'site',
             wide: true,

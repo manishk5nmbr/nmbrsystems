@@ -1,0 +1,65 @@
+<a class="back" routerLink="/reports/configuration/software">← Software configuration</a>
+<app-page-header title="Amount ranges" />
+
+@if (loading()) {
+  <div class="panel gpms-card">
+    <app-spinner />
+  </div>
+} @else {
+  <section class="panel gpms-card">
+    <header class="head">
+      <div>
+        <h2 class="panel__title">Range limits (₹ Cr)</h2>
+        <p class="panel__lead">
+          The Amount Wise Dashboard splits projects at these amounts. Each range includes its lower
+          limit, so with limits 5 and 10 a project of exactly 10 Cr is in "10 – …". Projects with no amount
+          are always shown in a separate "Amount not entered" bar.
+        </p>
+      </div>
+      <app-btn size="sm" [disabled]="saving() || invalid() || !settings()?.can_edit" (click)="save()">
+        Save settings
+      </app-btn>
+    </header>
+    @if (error()) {
+      <p class="rg-error">{{ error() }}</p>
+    }
+    @if (saved()) {
+      <p class="rg-ok">{{ saved() }}</p>
+    }
+    <form class="limits" (submit)="save(); $event.preventDefault()">
+      <fieldset class="limit-card">
+        <legend>Limits</legend>
+        <label>
+          Amounts in crore, separated by commas
+          <input
+            type="text"
+            name="edges"
+            class="edges"
+            [ngModel]="edgesText()"
+            (ngModelChange)="edgesText.set($event)"
+            [disabled]="saving() || !settings()?.can_edit"
+            placeholder="0.5, 1, 5, 10, 50, 500"
+          />
+        </label>
+        <small>
+          Up to {{ settings()?.max_amount_bracket_edges ?? 10 }} limits.
+          <button type="button" class="link" [disabled]="!settings()?.can_edit" (click)="resetToDefault()">
+            Use default ({{ (settings()?.default_amount_bracket_edges ?? []).join(', ') }})
+          </button>
+        </small>
+        @if (invalid()) {
+          <p class="rg-error">Enter numbers greater than 0, for example 0.5, 1, 5.</p>
+        }
+      </fieldset>
+      <fieldset class="limit-card">
+        <legend>Preview</legend>
+        <ul class="preview">
+          @for (label of preview(); track label) {
+            <li>{{ label }} Cr</li>
+          }
+          <li class="muted">Amount not entered</li>
+        </ul>
+      </fieldset>
+    </form>
+  </section>
+}

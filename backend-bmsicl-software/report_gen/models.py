@@ -911,10 +911,55 @@ class PresentationPreset(BaseModel):
         return self.title
 
 
+class ReportDownload(BaseModel):
+    """One row per Excel / PPT report file a user downloaded.
+
+    Written by report_gen.downloads.track_download; read by the Configuration ->
+    Report Downloads statistics page. Names are copied onto the row so history
+    survives a preset being renamed or deleted.
+    """
+
+    KIND_EXCEL = "excel"
+    KIND_PPT = "ppt"
+    KIND_CHOICES = [(KIND_EXCEL, "Excel"), (KIND_PPT, "PPT")]
+
+    user = models.ForeignKey(
+        "authentication.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="rg_report_downloads",
+    )
+    user_name = models.CharField(max_length=200, blank=True)
+    kind = models.CharField(max_length=8, choices=KIND_CHOICES)
+    # Stable id of the report: "report:R1", "ipreset:12", "ppreset:3", "ppt:<template>"...
+    report_key = models.CharField(max_length=80, db_index=True)
+    report_name = models.CharField(max_length=200)
+    file_name = models.CharField(max_length=255, blank=True)
+    filters_text = models.CharField(max_length=500, blank=True)
+    filters = models.JSONField(default=dict, blank=True)
+    # Global when the download happened (a shared preset or a built-in report);
+    # Personal for private presets and unsaved Interactive / PPT views.
+    is_global = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "rg_report_downloads"
+        ordering = ["-id"]
+        indexes = [
+            models.Index(fields=["-created_date"], name="rg_dl_created_idx"),
+            models.Index(fields=["kind", "-created_date"], name="rg_dl_kind_idx"),
+            models.Index(fields=["user", "-created_date"], name="rg_dl_user_idx"),
+            models.Index(
+                fields=["is_global", "-created_date"], name="rg_dl_scope_idx"
+            ),
+        ]
+
+
 class ActivitySource(models.TextChoices):
     CELL = "cell", "Cell"
     IMPORT = "import", "Import"
     UNDO = "undo", "Undo"
+    TEMPLATE = "template", "Template"
 
 
 class ActivityEvent(BaseModel):

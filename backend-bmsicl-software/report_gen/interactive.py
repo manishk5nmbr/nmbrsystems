@@ -6,11 +6,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.http import HttpResponse
 from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill
-from openpyxl.utils import get_column_letter
 
-from .generators import (CENTER_WRAP, COMPLETED_STATUSES, THIN, TITLE_FILL,
-                         _data_style, _header_style, excel_filename)
+from .generators import COMPLETED_STATUSES, _header_style, excel_filename
 from .master_grid import STAGE_COLUMNS
 from .parser import parse_date, parse_number, slug
 
@@ -996,6 +993,62 @@ def _summary_rows_for_district(summaries, district):
     return []
 
 
+def _copy_block(source, target, top):
+    """Copy ``source``'s cells, styles, merges and row heights into ``target`` from row
+    ``top``. Both sheets are in one workbook. Returns the next free row after a gap."""
+    from copy import copy
+
+    shift = top - 1
+    for row in source.iter_rows():
+        for cell in row:
+            out = target.cell(cell.row + shift, cell.column)
+            if cell.value is not None:
+                out.value = cell.value
+            if cell.has_style:
+                out._style = copy(cell._style)
+    for merged in source.merged_cells.ranges:
+        target.merge_cells(
+            start_row=merged.min_row + shift,
+            start_column=merged.min_col,
+            end_row=merged.max_row + shift,
+            end_column=merged.max_col,
+        )
+    for index, dimension in source.row_dimensions.items():
+        if dimension.height:
+            target.row_dimensions[index + shift].height = dimension.height
+    for letter, dimension in source.column_dimensions.items():
+        if dimension.width:
+            target.column_dimensions[letter].width = dimension.width
+    return top + source.max_row + 1
+
+
+def _write_combined_summary_sheet(workbook, used_titles, summaries, as_on_date):
+    """One "Summary" sheet holding each district's summary table, one below another."""
+    from .abstract import (COST_COLUMNS, NAME_LABELS, _date_suffix,
+                           _write_summary_sheet)
+
+    districts = [name for name in sorted(summaries) if summaries[name]]
+    if not districts:
+        return False
+    sheet = workbook.create_sheet(_safe_sheet_title("Summary", used_titles))
+    top = 1
+    for district in districts:
+        # The Abstract writer always starts at row 1, so write to a scratch sheet first.
+        scratch = _write_summary_sheet(
+            workbook,
+            set(),
+            "summary-scratch",
+            f"Summary of {district}{_date_suffix(as_on_date)}",
+            list(COST_COLUMNS),
+            NAME_LABELS["PROJECTS"],
+            summaries[district],
+        )
+        top = _copy_block(scratch, sheet, top)
+        workbook.remove(scratch)
+    sheet.sheet_view.showGridLines = False
+    return True
+
+
 def _write_district_summary_sheet(workbook, used_titles, district, summary_rows, as_on_date):
     from .abstract import (COST_COLUMNS, NAME_LABELS, _date_suffix,
                            _write_summary_sheet)
@@ -1016,42 +1069,38 @@ def _write_district_summary_sheet(workbook, used_titles, district, summary_rows,
     return True
 
 
-def _write_detail_sheet(workbook, used_titles, meta, sheet_rows, headers, last_col):
-    title = _safe_sheet_title(meta.get("name") or BLANK_SHEET, used_titles)
-    ws = workbook.create_sheet(title)
-    ws.merge_cells(f"A1:{last_col}1")
-    heading = ws["A1"]
-    heading.value = meta.get("name") or title
-    heading.font = Font(bold=True, size=12, color="1F4E79")
-    heading.fill = TITLE_FILL
-    heading.alignment = CENTER_WRAP
-    for col in range(1, len(headers) + 1):
-        cell = ws.cell(1, col)
-        cell.fill = TITLE_FILL
-        cell.alignment = CENTER_WRAP
-    ws.row_dimensions[1].height = 24
-    header_row = 3 if _write_category_band(ws, 2, headers) else 2
-    for col, (_key, label) in enumerate(headers, 1):
-        cell = ws.cell(header_row, col, label)
-        _header_style(cell)
-        ws.column_dimensions[get_column_letter(col)].width = 18
-    ws.row_dimensions[header_row].height = 30
-    for index, row in enumerate(sheet_rows, 1):
-        excel_row = header_row + index
-        for col, (key, _label) in enumerate(headers, 1):
-            value = row.get(key, "")
-            if key == "sl_no":
-                value = index
-            if value is None:
-                value = ""
-            cell = ws.cell(excel_row, col, value)
-            _data_style(cell)
-        ws.row_dimensions[excel_row].height = 22
-    ws.freeze_panes = f"A{header_row + 1}"
-    ws.auto_filter.ref = (
-        f"A{header_row}:{last_col}{max(header_row, header_row + len(sheet_rows))}"
+INTERACTIVE_TITLE = "Interactive Excel Report"
+
+
+def interactive_heading(title, sheet_name, count):
+    """Row-1 heading of a sheet, as in the Scheme Wise Project Report."""
+    parts = [title or INTERACTIVE_TITLE]
+    if sheet_name and sheet_name != "All projects":
+        parts.append(sheet_name)
+    return f"{' - '.join(parts)} - {count} project{'' if count == 1 else 's'}"
+
+
+def _write_detail_sheet(workbook, used_titles, meta, sheet_rows, headers, title=""):
+    """One sheet in the Scheme Wise Project Report format, with the chosen columns."""
+    from .register_export import scheme_columns, write_scheme_sheet
+
+    name = meta.get("name") or BLANK_SHEET
+    if meta.get("code") == "all":
+        # One sheet (no grouping): the saved report's name is the tab and the row-1 heading.
+        tab = title or name
+        heading = title or INTERACTIVE_TITLE
+    else:
+        # Grouped: tab and row 1 stay exactly as before.
+        tab = name
+        heading = interactive_heading(title, name, len(sheet_rows))
+    write_scheme_sheet(
+        workbook,
+        used_titles,
+        tab,
+        heading,
+        sheet_rows,
+        scheme_columns(headers),
     )
-    ws.sheet_view.showGridLines = False
     return True
 
 
@@ -1067,33 +1116,6 @@ def category_runs(keys):
         else:
             runs.append([index, index, category, label])
     return [tuple(run) for run in runs]
-
-
-def _write_category_band(ws, excel_row, headers):
-    """Merged, coloured category cells above the header row. False when no column has one."""
-    from .views import CATEGORY_COLORS, SHOW_CATEGORY_BAND
-
-    if not SHOW_CATEGORY_BAND:
-        return False
-    runs = category_runs([key for key, _label in headers])
-    if not any(category for _start, _end, category, _label in runs):
-        return False
-    for start, end, category, label in runs:
-        first, last = start + 1, end + 1
-        fill = PatternFill("solid", fgColor=CATEGORY_COLORS.get(category, "FFFFFF"))
-        for col in range(first, last + 1):
-            cell = ws.cell(excel_row, col)
-            cell.fill = fill
-            cell.border = THIN
-            cell.alignment = CENTER_WRAP
-        head = ws.cell(excel_row, first, label.upper() if label else "")
-        head.font = Font(bold=True, size=10, color="1F4E79")
-        if last > first:
-            ws.merge_cells(
-                start_row=excel_row, start_column=first, end_row=excel_row, end_column=last
-            )
-    ws.row_dimensions[excel_row].height = 22
-    return True
 
 
 def interactive_workbook_bytes(
@@ -1114,10 +1136,11 @@ def interactive_workbook_bytes(
     if not headers:
         raise ValueError("Select at least one column for the sheet.")
 
+    # Empty when the report is not saved: the single sheet then keeps its "All projects" tab.
+    title = preview.get("report_title") or ""
     workbook = Workbook()
     workbook.remove(workbook.active)
     used_titles = set()
-    last_col = get_column_letter(len(headers))
     sheets = preview.get("sheets") or []
     if current_sheet:
         sheets = [item for item in sheets if item.get("code") == current_sheet]
@@ -1160,7 +1183,7 @@ def interactive_workbook_bytes(
                 continue
             wrote = (
                 _write_detail_sheet(
-                    workbook, used_titles, meta, sheet_rows, headers, last_col
+                    workbook, used_titles, meta, sheet_rows, headers, title
                 )
                 or wrote
             )
@@ -1182,12 +1205,20 @@ def interactive_workbook_bytes(
             )
             wrote = (
                 _write_detail_sheet(
-                    workbook, used_titles, meta, sheet_rows, headers, last_col
+                    workbook, used_titles, meta, sheet_rows, headers, title
                 )
                 or wrote
             )
     else:
-        if include_district_summary:
+        if include_district_summary and preview.get("single_sheet"):
+            # Excel Single Sheet: every district's summary together on one sheet.
+            wrote = (
+                _write_combined_summary_sheet(
+                    workbook, used_titles, summaries, as_on_date
+                )
+                or wrote
+            )
+        elif include_district_summary:
             for district in sorted(summaries):
                 wrote = (
                     _write_district_summary_sheet(
@@ -1205,7 +1236,7 @@ def interactive_workbook_bytes(
                 continue
             wrote = (
                 _write_detail_sheet(
-                    workbook, used_titles, meta, sheet_rows, headers, last_col
+                    workbook, used_titles, meta, sheet_rows, headers, title
                 )
                 or wrote
             )
@@ -1218,6 +1249,53 @@ def interactive_workbook_bytes(
     buffer = BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
+
+
+def interactive_pdf_bytes(preview, rows, current_sheet=""):
+    """The Interactive sheets as a PDF in the Scheme Wise Project Report format.
+
+    Each sheet starts on a new page with its own heading; columns are the chosen ones.
+    """
+    from .register_export import scheme_columns, scheme_pdf_bytes
+
+    headers = [
+        (col["key"], col["label"])
+        for col in preview.get("columns") or []
+        if col.get("key") not in {"created_date", "updated_date"}
+    ]
+    if not headers:
+        raise ValueError("Select at least one column for the sheet.")
+    title = preview.get("report_title") or INTERACTIVE_TITLE
+    sheets = preview.get("sheets") or []
+    if current_sheet:
+        sheets = [item for item in sheets if item.get("code") == current_sheet]
+    by_code = {}
+    for row in rows:
+        by_code.setdefault(row.get("sheet_code") or "all", []).append(row)
+    sections = []
+    for meta in sheets or [{"code": "all", "name": "All projects"}]:
+        sheet_rows = by_code.get(meta.get("code") or "all") or []
+        if sheet_rows:
+            name = meta.get("name") or BLANK_SHEET
+            sections.append(
+                (name, interactive_heading(title, name, len(sheet_rows)), sheet_rows)
+            )
+    if not sections:
+        sections = [("All projects", interactive_heading(title, "", 0), [])]
+    return scheme_pdf_bytes(sections, scheme_columns(headers), title)
+
+
+def interactive_pdf_response(preview, rows, as_on_date, current_sheet=""):
+    label = preview.get("sheet_by_label") or "Interactive"
+    filename = interactive_filename(
+        as_on_date, label, title=preview.get("report_title") or ""
+    ).replace(".xlsx", ".pdf")
+    response = HttpResponse(
+        interactive_pdf_bytes(preview, rows, current_sheet),
+        content_type="application/pdf",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
 
 
 def interactive_xlsx_response(
@@ -1267,6 +1345,7 @@ def interactive_export_response(
 ):
     sheet_by = preview.get("sheet_by") or ""
     label = preview.get("sheet_by_label") or "Interactive"
+    report_title = preview.get("report_title") or ""
     districts = sorted(
         {
             (row.get("district") or "").strip()
@@ -1308,7 +1387,7 @@ def interactive_export_response(
             }
             files.append(
                 (
-                    interactive_filename(as_on_date, label, district),
+                    interactive_filename(as_on_date, label, district, report_title),
                     interactive_workbook_bytes(
                         part,
                         numbered,
@@ -1328,13 +1407,13 @@ def interactive_export_response(
             response["Content-Disposition"] = f'attachment; filename="{name}"'
             return response
         zip_name = excel_filename(
-            f"Interactive-{label}-by-district", as_on_date
+            f"{report_title or f'Interactive-{label}'}-by-district", as_on_date
         ).replace(".xlsx", ".zip")
         return interactive_zip_response(files, zip_name)
     district = (
         districts[0] if sheet_by in CHILD_SHEET_KEYS and len(districts) == 1 else ""
     )
-    filename = interactive_filename(as_on_date, label, district)
+    filename = interactive_filename(as_on_date, label, district, report_title)
     return interactive_xlsx_response(
         preview,
         rows,
@@ -1347,8 +1426,8 @@ def interactive_export_response(
     )
 
 
-def interactive_filename(as_on_date, sheet_by_label="", district=""):
-    parts = ["Interactive", sheet_by_label or "Custom"]
+def interactive_filename(as_on_date, sheet_by_label="", district="", title=""):
+    parts = [title] if title else ["Interactive", sheet_by_label or "Custom"]
     if district:
         parts.append(district)
     return excel_filename("-".join(parts), as_on_date)

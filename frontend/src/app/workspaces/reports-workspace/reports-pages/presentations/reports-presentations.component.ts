@@ -104,7 +104,7 @@ const DEFAULT_THEME: PresentationTheme = {
   table_header_color: '#1A365D',
   table_header_text_color: '#FFFFFF',
   title_font_size: 28,
-  body_font_size: 11,
+  body_font_size: 12,
   cover_title_size: 32,
   as_on_font_size: 16,
 };
@@ -154,8 +154,6 @@ export class ReportsPresentationsComponent {
   // Expanded filter sections: Text search starts open, the rest folded.
   // Folding only hides a section, its filter values stay applied.
   protected openGroups: Record<string, boolean> = { search: true };
-  // Expanded default-column sections: Project details starts open.
-  protected openColumnGroups: Record<string, boolean> = { details: true };
   protected textSearch = '';
   protected textSelected: Record<string, string[]> = {};
   protected numberRules: Record<string, RuleGroup<SetupRangeRule>> = {};
@@ -1114,17 +1112,6 @@ export class ReportsPresentationsComponent {
     }
   }
 
-  protected isDefaultColumnSelected(key: string): boolean {
-    return (this.settings.default_columns || []).includes(key);
-  }
-
-  protected toggleDefaultColumn(key: string): void {
-    const current = [...(this.settings.default_columns || [])];
-    this.settings.default_columns = current.includes(key)
-      ? current.filter((item) => item !== key)
-      : [...current, key];
-  }
-
   protected isSourceColumnSelected(source: PresentationSlideSource, key: string): boolean {
     const cols = source.columns?.length ? source.columns : this.settings.default_columns || [];
     return cols.includes(key);
@@ -1398,6 +1385,7 @@ export class ReportsPresentationsComponent {
       title: this.settings.title || '',
       setup_filters: this.buildSetupFilters(),
       settings: { ...this.settings },
+      preset_id: this.activePreset()?.id,
     };
   }
 
@@ -1539,11 +1527,6 @@ export class ReportsPresentationsComponent {
 
   protected toggleGroup(group: { id: string; facets: SetupFacet[] }): void {
     this.openGroups = { ...this.openGroups, [group.id]: !this.isGroupOpen(group) };
-  }
-
-  protected toggleColumnGroup(groupId: string): void {
-    const open = this.openColumnGroups;
-    this.openColumnGroups = { ...open, [groupId]: !open[groupId] };
   }
 
   private groupHasActiveFilter(facets: SetupFacet[]): boolean {

@@ -187,14 +187,14 @@ class LayoutFontAndColumnTests(SimpleTestCase):
         self.assertEqual(len(plan.parts), 1)
 
     def test_font_shrinks_before_columns_split(self):
-        # Fifteen money columns are too wide at 11pt but fit once the font is smaller.
-        headers = [f"Amount {n}" for n in range(15)]
-        rows = [["123,456.78"] * 15 for _ in range(4)]
-        at_selected = {c: layout._measure_column(headers[c], [r[c] for r in rows]).widths(11) for c in range(15)}
+        # Twelve money columns are too wide at 16pt but fit once the font is smaller.
+        headers = [f"Amount {n}" for n in range(12)]
+        rows = [["123,456.78"] * 12 for _ in range(4)]
+        at_selected = {c: layout._measure_column(headers[c], [r[c] for r in rows]).widths(16) for c in range(12)}
         self.assertIsNone(layout._fit(at_selected, layout.TABLE_WIDTH))
-        plan = layout.plan_table(headers, rows, font_size=11, max_rows=7)
+        plan = layout.plan_table(headers, rows, font_size=16, max_rows=7)
         self.assertEqual(len(plan.parts), 1)
-        self.assertLess(plan.font_size, 11)
+        self.assertLess(plan.font_size, 16)
         self.assertGreaterEqual(plan.font_size, layout.MIN_FONT_SIZE)
 
     def test_one_long_value_does_not_shrink_or_split_the_table(self):
@@ -227,7 +227,7 @@ class LayoutFontAndColumnTests(SimpleTestCase):
     def test_font_never_goes_below_minimum(self):
         headers = [f"Column {n}" for n in range(40)]
         rows = [["x" * 30] * 40 for _ in range(3)]
-        plan = layout.plan_table(headers, rows, font_size=9, max_rows=7)
+        plan = layout.plan_table(headers, rows, font_size=14, max_rows=7)
         self.assertGreaterEqual(plan.font_size, layout.MIN_FONT_SIZE)
         self.assertTrue(all(page.font_size >= layout.MIN_FONT_SIZE for page in plan.pages))
 
@@ -300,7 +300,7 @@ class LayoutContinuationTests(SimpleTestCase):
     HEADERS = ["Sl. No.", "Name of Project", "District", "Remarks"]
 
     def _plan(self, rows, **kwargs):
-        options = dict(font_size=11, max_rows=7, pinned=[0, 1], sl_col=0, name_col=1)
+        options = dict(font_size=12, max_rows=7, pinned=[0, 1], sl_col=0, name_col=1)
         options.update(kwargs)
         return layout.plan_table(self.HEADERS, rows, **options)
 
@@ -357,9 +357,9 @@ class LayoutContinuationTests(SimpleTestCase):
     def test_name_that_itself_continues_is_identified_in_the_caption(self):
         # Six detail columns keep Name of Project at its capped width, so the name continues.
         headers = ["Sl. No.", "Name of Project"] + [f"Detail {n}" for n in range(6)]
-        name = "Very long project name " * 220
+        name = "Very long project name " * 100
         row = ["1", name] + ["Detail text for this column, about sixty characters long."] * 6
-        plan = layout.plan_table(headers, [row], font_size=11, max_rows=7, pinned=[0, 1], sl_col=0, name_col=1)
+        plan = layout.plan_table(headers, [row], font_size=12, max_rows=7, pinned=[0, 1], sl_col=0, name_col=1)
         later = [page for page in plan.pages if page.rows[0].piece > 0]
         continuing = [page for page in later if page.rows[0].cells[1]]
         self.assertTrue(continuing)
@@ -372,6 +372,19 @@ class LayoutContinuationTests(SimpleTestCase):
             used = data["header_height"] + sum(data["row_heights"])
             self.assertLessEqual(used, layout.TABLE_BOTTOM - layout.TABLE_TOP - data["caption_height"] + EPS)
 
+
+    def test_name_too_long_for_a_caption_is_identified_by_the_marker_instead(self):
+        # At 12pt a caption holding this name would crowd out the content, so it is left off.
+        headers = ["Sl. No.", "Name of Project"] + [f"Detail {n}" for n in range(6)]
+        name = "Very long project name " * 200
+        row = ["1", name] + ["Detail text for this column, about sixty characters long."] * 6
+        plan = layout.plan_table(headers, [row], font_size=12, max_rows=7, pinned=[0, 1], sl_col=0, name_col=1)
+        later = [page for page in plan.pages if page.rows[0].piece > 0]
+        self.assertTrue(later)
+        for page in later:
+            self.assertEqual(page.caption, "")
+            self.assertEqual(page.rows[0].cells[0], "1 (contd.)")
+        self.assertEqual("".join(p.rows[0].cells[1] for p in plan.pages if 1 not in p.rows[0].identifiers), name)
 
     def test_name_longer_than_a_slide_still_finishes_with_exact_text(self):
         name = "Extremely long project name " * 900
@@ -392,13 +405,16 @@ class DeckTests(SimpleTestCase):
         projects = [_project(i) for i in range(7)]
         preview = _preview(projects, _settings(GLANCE_12))
         tables = [s for s in preview["slides"] if s["type"] == "table"]
-        self.assertEqual(len(tables), 1)
-        self.assertEqual(len(tables[0]["rows"]), 7)
-        self.assertEqual(len(tables[0]["headers"]), 12)
+        # At the 12pt minimum the 12 columns no longer fit one slide width, so they are split
+        # into column parts that share the same 7 rows, rather than shrinking the font.
+        self.assertEqual(len(tables), 2)
+        self.assertTrue(all(len(table["rows"]) == 7 for table in tables))
+        self.assertEqual(len({header for table in tables for header in table["headers"]}), 12)
         deck = Presentation(BytesIO(presentation_pptx_bytes(preview)))
-        shape = _table_shape(deck.slides[0])
-        bottom = Emu(shape.top + sum(row.height for row in shape.table.rows)).inches
-        self.assertLessEqual(bottom, TIMES_PROFILE.table_bottom + 0.001)
+        for index in range(len(tables)):
+            shape = _table_shape(deck.slides[index])
+            bottom = Emu(shape.top + sum(row.height for row in shape.table.rows)).inches
+            self.assertLessEqual(bottom, TIMES_PROFILE.table_bottom + 0.001)
 
     def test_pptx_applies_the_measured_layout(self):
         preview = _preview([_project(i) for i in range(7)], _settings(GLANCE_12))
