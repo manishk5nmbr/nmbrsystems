@@ -141,19 +141,12 @@ def latest_report_photos(project_ids, request=None):
     return dict(chosen)
 
 
-def fit_slide(title, row):
-    """Sizes for one project slide, or ``fits: False`` when its text can't fit.
+# Equal columns first; a long project name then gets most of the width before text is refused.
+COLUMN_SHARES = ((1 / 3, 1 / 3, 1 / 3), (0.7, 0.15, 0.15))
 
-    The title wraps and shrinks inside TITLE_MAX, the table font steps down to 12pt inside
-    TABLE_MAX, and the two photos take the height left between them. Text is never cut.
-    """
-    title_width = SLIDE_WIDTH - 2 * SIDE
-    result = {"fits": False, "title_width": round(title_width, 4)}
-    title_size = fit_size(title, title_width, TITLE_MAX, TITLE_SIZE, TITLE_MIN_SIZE, bold=True)
-    if title_size is None:
-        return result
-    title_height = max(_text_lines_height(title, title_width, title_size, bold=True), TITLE_MIN_HEIGHT)
-    widths = [round((SLIDE_WIDTH - 2 * SIDE) / len(HEADERS), 4)] * len(HEADERS)
+
+def _table_font(row, widths):
+    """(size, header size, [header, row] heights) of the largest font that fits, or None."""
     for size in range(TABLE_SIZE, MIN_FONT_SIZE - 1, -1):
         head = max(size - HEADER_DROP, MIN_FONT_SIZE)
         header_height = max(
@@ -173,10 +166,29 @@ def fit_slide(title, row):
         )
         heights = [header_height, row_height]
         if sum(heights) <= TABLE_MAX + 1e-9:
-            photo_top = TITLE_TOP + title_height + SPACING
-            table_top = TABLE_BOTTOM - sum(heights)
-            if table_top - SPACING - photo_top >= 1.2:
-                break
+            return size, head, heights
+    return None
+
+
+def fit_slide(title, row):
+    """Sizes for one project slide, or ``fits: False`` when its text can't fit.
+
+    The title wraps and shrinks inside TITLE_MAX, the table font steps down to 12pt inside
+    TABLE_MAX, and the two photos take the height left between them. Text is never cut.
+    """
+    title_width = SLIDE_WIDTH - 2 * SIDE
+    result = {"fits": False, "title_width": round(title_width, 4)}
+    title_size = fit_size(title, title_width, TITLE_MAX, TITLE_SIZE, TITLE_MIN_SIZE, bold=True)
+    if title_size is None:
+        return result
+    title_height = max(_text_lines_height(title, title_width, title_size, bold=True), TITLE_MIN_HEIGHT)
+    table_width = SLIDE_WIDTH - 2 * SIDE
+    for shares in COLUMN_SHARES:
+        widths = [round(table_width * share, 4) for share in shares]
+        found = _table_font(row, widths)
+        if found:
+            size, head, heights = found
+            break
     else:
         return result
     photo_top = TITLE_TOP + title_height + SPACING

@@ -78,9 +78,9 @@ KPI_GAP = 0.06
 KPI_LEFT = (0.12, (1.99, 2.09))
 KPI_RIGHT = (4.29, (2.92, 6.0))
 KPI_LEFT_HEADER = 0.73
-KPI_LEFT_SIZE, KPI_RIGHT_SIZE = 12, 12
+KPI_BODY_SIZE = 12  # one body size for both tables; the largest tried, and the floor
 KPI_HEADER_RISE = 2  # header font above the body font
-# (points above the label size, bold) of each table's value column.
+# (unused size offset, bold) of each table's value column; values share the body size.
 KPI_LEFT_VALUES, KPI_RIGHT_VALUES = (2, False), (0, True)
 KPI_MIN_PHOTO = 2.0
 KPI_PHOTO_GAP = 0.12
@@ -234,8 +234,6 @@ KPI_LABELS = {
     "expected_completion": "Expected Date of Completion",
     "remarks": "Remarks",
 }
-# Values set smaller than the rest of their table, as on the reference slides.
-KPI_VALUE_DROP = {KPI_LABELS["expected_completion"]: 2, KPI_LABELS["remarks"]: 4}
 CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0B-\x1F]")
 LINE_BREAKS_RE = re.compile(r"[\r\n\v]+")
 
@@ -366,14 +364,10 @@ def table_links(slide, page_keys, projects):
     return links
 
 
-def _value_size(label, size, rise):
-    return max(size + rise - KPI_VALUE_DROP.get(label, 0), MIN_FONT_SIZE)
-
-
 def _kpi_heights(pairs, widths, size, values):
     """[header, rows...] for one KPI table at ``size``."""
     profile = TIMES_PROFILE
-    rise, bold = values
+    bold = values[1]
     header_font = size + KPI_HEADER_RISE
     heights = [
         max(
@@ -391,18 +385,9 @@ def _kpi_heights(pairs, widths, size, values):
     return heights
 
 
-def _kpi_font(pairs, widths, start, room, values):
-    """(size, heights) of the largest font from ``start`` to 12pt that fits; None when none does."""
-    for size in range(start, MIN_FONT_SIZE - 1, -1):
-        heights = _kpi_heights(pairs, widths, size, values)
-        if sum(heights) <= room + 1e-9:
-            return size, heights
-    return None
-
-
 def _kpi_pair_font(left, right, *, left_room, right_room):
     """Choose one body size that fits both KPI tables and leaves the photo area intact."""
-    for size in range(KPI_RIGHT_SIZE, MIN_FONT_SIZE - 1, -1):
+    for size in range(KPI_BODY_SIZE, MIN_FONT_SIZE - 1, -1):
         left_heights = _kpi_heights(left, KPI_LEFT[1], size, KPI_LEFT_VALUES)
         right_heights = _kpi_heights(right, KPI_RIGHT[1], size, KPI_RIGHT_VALUES)
         if sum(left_heights) <= left_room + 1e-9 and sum(right_heights) <= right_room + 1e-9:
@@ -456,10 +441,9 @@ def fit_kpi(title, left, right, *, photo_area, title_size, link_label):
     spare = max(room - sum(left_heights), 0.0)
     left_heights[0] += min(max(KPI_LEFT_HEADER - left_heights[0], 0.0), spare)
     left_heights = _fill(left_heights, room)
+    # With a photo area the right table was fitted into ``room - KPI_MIN_PHOTO - photo_gap``, so
+    # the photo always gets at least KPI_MIN_PHOTO below it. Without one the photo has no height.
     photo_top = top + sum(right_heights) + photo_gap
-    photo_bottom = TIMES_PROFILE.table_bottom
-    photo_top = min(photo_top, photo_bottom - KPI_MIN_PHOTO)
-    photo_height = max(KPI_MIN_PHOTO, photo_bottom - photo_top)
     return {
         **result,
         "fits": True,
@@ -471,8 +455,74 @@ def fit_kpi(title, left, right, *, photo_area, title_size, link_label):
         "left_heights": [round(height, 4) for height in left_heights],
         "right_heights": [round(height, 4) for height in right_heights],
         "photo_top": round(photo_top, 4),
-        "photo_height": round(photo_height, 4),
+        "photo_height": round(TIMES_PROFILE.table_bottom - photo_top, 4),
     }
+
+
+KPI_CONTINUED = "(contd.)"
+MAX_KPI_CONTINUATIONS = 40
+
+
+def _text_pieces(text):
+    """Words with their trailing spaces (a word over 80 characters is cut), so pieces rejoin."""
+    return re.findall(r"\S{1,80}\s*|\s+", text)
+
+
+def paginate_kpi(title, left, right, *, photo_area, title_size, link_label, _depth=0):
+    """[(title, left, right, photo_area, fit)]: one entry per slide a project needs.
+
+    A project that fits on one slide returns one entry. Otherwise the longest values are cut
+    between words, keeping as much as fits on this slide, and the rest continues on a following
+    slide (right table only, no photo area). Text is never shortened. Only a project that cannot
+    fit even then comes back once with ``fit["fits"]`` False.
+    """
+
+    def fit(left_pairs, right_pairs, area, name):
+        return fit_kpi(
+            name, left_pairs, right_pairs, photo_area=area, title_size=title_size,
+            link_label=link_label,
+        )
+
+    left = [list(pair) for pair in left]
+    right = [list(pair) for pair in right]
+    first = fit(left, right, photo_area, title)
+    if first["fits"] or _depth >= MAX_KPI_CONTINUATIONS:
+        return [(title, left, right, photo_area, first)]
+    work_left = [list(pair) for pair in left]
+    work_right = [list(pair) for pair in right]
+    pairs = [pair for pair in work_left + work_right if isinstance(pair[1], str)]
+    tails, current = [], first
+    for pair in sorted(pairs, key=lambda item: len(item[1]), reverse=True):
+        pieces = _text_pieces(pair[1])
+        if len(pieces) < 2:
+            continue
+
+        def fits_with(count):
+            pair[1] = "".join(pieces[:count]).rstrip()
+            return fit(work_left, work_right, photo_area, title)
+
+        low, high = 1, len(pieces) - 1
+        keep = low
+        if fits_with(low)["fits"]:
+            while low < high:  # the largest head that still fits
+                middle = (low + high + 1) // 2
+                if fits_with(middle)["fits"]:
+                    low = middle
+                else:
+                    high = middle - 1
+            keep = low
+        current = fits_with(keep)
+        tails.append([f"{pair[0]} {KPI_CONTINUED}", "".join(pieces[keep:]).strip()])
+        if current["fits"]:
+            break
+    if not current["fits"]:
+        return [(title, left, right, photo_area, first)]
+    rest_title = title if title.endswith(KPI_CONTINUED) else f"{title} {KPI_CONTINUED}"
+    more = paginate_kpi(
+        rest_title, [], tails, photo_area=False, title_size=title_size,
+        link_label=link_label, _depth=_depth + 1,
+    )
+    return [(title, work_left, work_right, photo_area, current), *more]
 
 
 # ---- Drawing --------------------------------------------------------------------------------
@@ -603,7 +653,7 @@ def _draw_kpi_table(slide, pairs, left, top, widths, heights, size, values, them
     tbl = _new_table(slide, left, top, widths, heights)
     borders = _borders()
     margins = _margins()
-    rise, bold = values
+    bold = values[1]
     head_props = _props(size + KPI_HEADER_RISE, WHITE, bold=True)
     text_color = _theme_color(theme, "text_color", BLACK)
     label_props = _props(size, text_color)
@@ -843,10 +893,11 @@ def _draw_kpi(slide, data, theme, base):
         theme=theme,
     )
     top = fit["table_top"]
-    _draw_kpi_table(
-        slide, data.get("left") or [], KPI_LEFT[0], top, KPI_LEFT[1],
-        fit["left_heights"], fit["left_size"], KPI_LEFT_VALUES, theme,
-    )
+    if not data.get("continued"):  # a continuation slide carries only the rest of the text
+        _draw_kpi_table(
+            slide, data.get("left") or [], KPI_LEFT[0], top, KPI_LEFT[1],
+            fit["left_heights"], fit["left_size"], KPI_LEFT_VALUES, theme,
+        )
     _draw_kpi_table(
         slide, data.get("right") or [], KPI_RIGHT[0], top, KPI_RIGHT[1],
         fit["right_heights"], fit["right_size"], KPI_RIGHT_VALUES, theme,

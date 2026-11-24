@@ -622,10 +622,6 @@ def _paginate(plan, rows, max_rows, sl_col, name_col, labels):
 
     for index, row in enumerate(rows):
         height = _row_height(row, widths, size, plan.profile)
-        if height > room + 1e-9:
-            close()
-            pages.extend(_tall_row(plan, index, row, widths, sl_col, name_col, labels))
-            continue
         if height <= room + 1e-9:
             if current and (used + height > room + 1e-9 or len(current) >= max_rows):
                 close()
