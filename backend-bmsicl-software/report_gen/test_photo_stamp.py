@@ -132,6 +132,34 @@ class RemoveStampAndStripTests(SimpleTestCase):
         columns = np.abs(cleaned[lower] - truth[lower].astype(int)).mean(axis=(0, 2))
         self.assertLess(columns.max(), 25, "no column of the card is left striped")
 
+    def test_a_wide_card_that_ends_inside_the_strip_still_gets_the_strip_removed(self):
+        # A grey card covers most of the width and stops above the bottom edge, so under it the
+        # bottom of the photo is no darker than the card above (seen on real site photos).
+        scene = _scene()
+        truth = scene.copy()
+        truth[STRIP_TOP - 100 : STRIP_TOP + 40, 150:1100] = (110, 110, 110)
+        shown = truth.copy()
+        shown[STRIP_TOP:] = np.rint(truth[STRIP_TOP:] * STRIP_OPACITY).astype(np.uint8)
+        image = Image.fromarray(shown)
+        ImageDraw.Draw(image).text((28, HEIGHT - 60), DATE_TEXT, fill=(255, 255, 255), font=ImageFont.load_default(26))
+        cleaned = remove_timestamp_stamp(image)
+        self.assertIsNotNone(cleaned)
+        right = (slice(STRIP_TOP + 10, HEIGHT - 6), slice(1120, WIDTH - 4))
+        self.assertGreater(np.array(cleaned)[right].mean(), 150, "the strip is removed")
+
+    def test_a_narrow_dark_gap_in_the_scene_is_not_left_as_a_dark_block(self):
+        # A dark pole across the whole height: its columns look like "no scene" to the detector,
+        # but the strip over it is the same layer and must be undone there too.
+        scene = _scene()
+        scene[:, 600:640] = 30
+        shown = scene.copy()
+        shown[STRIP_TOP:] = np.rint(scene[STRIP_TOP:] * STRIP_OPACITY).astype(np.uint8)
+        image = Image.fromarray(shown)
+        ImageDraw.Draw(image).text((28, HEIGHT - 60), DATE_TEXT, fill=(255, 255, 255), font=ImageFont.load_default(26))
+        cleaned = np.array(remove_timestamp_stamp(image)).astype(int)
+        gap = (slice(STRIP_TOP + 8, HEIGHT - 8), slice(605, 635))
+        self.assertGreater(cleaned[gap].mean(), 25, "the pole is lightened like the rest of the strip")
+
     def test_the_input_image_is_not_changed(self):
         image, _ = _stamped()
         before = np.array(image)
@@ -175,6 +203,16 @@ class LeftAloneTests(SimpleTestCase):
 
     def test_white_text_on_bright_background_is_not_treated_as_stamp(self):
         image, _ = _stamped(strip=False, card=False)
+        self.assertIsNone(remove_timestamp_stamp(image))
+
+    def test_another_gps_apps_latitude_text_higher_up_is_left_alone(self):
+        # "Latitude 25.74901" printed in bold white on a dark overlay, well above the bottom edge,
+        # is evidence from another GPS app, not the date-time stamp.
+        scene = _scene(base=(120, 118, 112))
+        scene[HEIGHT - 260 :] = (scene[HEIGHT - 260 :] * 0.4).astype(np.uint8)
+        image = Image.fromarray(scene)
+        draw = ImageDraw.Draw(image)
+        draw.text((34, HEIGHT - 190), "25.74901 deg N", fill=(255, 255, 255), font=ImageFont.load_default(34))
         self.assertIsNone(remove_timestamp_stamp(image))
 
     def test_tiny_images_are_left_alone(self):

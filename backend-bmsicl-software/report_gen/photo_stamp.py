@@ -29,6 +29,8 @@ HALO_MARGIN = 30.0  # over a smooth background, pixels this much brighter than i
 FILL_ITERATIONS = 25  # relaxation passes that blend the fill into its surroundings
 MASK_MIN = 232
 
+STAMP_MAX_LEFT_FRAC = 0.05  # the stamp starts within this share of the width from the left edge
+STAMP_MIN_BOTTOM_FRAC = 0.88  # ...and ends below this share of the photo's height
 SEARCH_BOTTOM_FRAC = 0.30  # stamp lives in the bottom 30% of the photo
 SEARCH_LEFT_FRAC = 0.50  # ...and the left half
 MIN_WIDTH_PX = 240  # smaller images are too coarse to judge reliably
@@ -43,6 +45,8 @@ STRIP_MIN_DROP = 10  # ...and at least this much brighter in luminance
 STRIP_MIN_SCENE = 40  # a dark card (luminance ~20) is not a scene: its columns are left alone
 STRIP_MIN_COLUMNS = 0.20  # share of the width that must show the drop (the GPS card hides some)
 STRIP_STAMP_COLUMNS = 0.60  # share of the stamp's own columns that must show it
+STRIP_BOTTOM_COLUMNS = 0.30  # share of strip columns that must still be darker at the bottom
+STRIP_MAX_RECOVERED = 0.20  # ...and at most this share may be clearly brighter there than above
 STRIP_MAX_GAIN = 4.0  # never brighten by more than this (the strip is never darker than 75%)
 STRIP_CARD_ROWS = 40  # rows above the edge used to tell a dark card from open scene
 STRIP_MIN_SPREAD = 8  # brightness range (std) needed across columns to fit the strip layer
@@ -95,7 +99,11 @@ def _find_stamp(rgb):
         cols = np.nonzero(band.any(axis=0))[0]
         for c0, c1 in _runs(cols, max(2, int(0.018 * width))):
             span = c1 - c0 + 1
-            if c0 > 0.15 * width or not (0.10 * width <= span <= 0.45 * width):
+            if c0 > STAMP_MAX_LEFT_FRAC * width or not (0.10 * width <= span <= 0.45 * width):
+                continue
+            # The stamp sits in the very bottom-left corner. Other GPS apps print white text
+            # higher up (a "Latitude" value, an address); that is evidence and is left alone.
+            if row0 + band_bottom < STAMP_MIN_BOTTOM_FRAC * height:
                 continue
             box = band[:, c0 : c1 + 1]
             fill = float(box.mean())
@@ -242,11 +250,16 @@ def _find_strip(rgb, stamp):
         and top <= y0
     ):
         return None
-    # The strip must really run to the bottom edge, like the stamp's own darkening does.
+    # The strip must really run to the bottom edge: the picture must not recover its brightness
+    # below the edge (that would be a dark band in the middle, not a strip), and enough open
+    # scene must still be darker at the bottom. Columns under the GPS card may be no darker at
+    # the bottom than the card itself, so only a share of the columns has to show the drop.
     bottom = np.median(luminance[-max(2, int(height * 0.01)) :], axis=0)
     above = np.median(luminance[max(0, top - STRIP_EDGE_ROWS) : top], axis=0)
     _ratio, darker = _strip_columns(luminance, top)
-    if float(((above - bottom) >= STRIP_MIN_DROP)[darker].mean()) < STRIP_STAMP_COLUMNS:
+    if float(((above - bottom) >= STRIP_MIN_DROP)[darker].mean()) < STRIP_BOTTOM_COLUMNS:
+        return None
+    if float(((bottom - above) > 2 * STRIP_MIN_DROP)[darker].mean()) > STRIP_MAX_RECOVERED:
         return None
     return top
 
@@ -361,9 +374,9 @@ def _lighten_strip(rgb, top):
     ) / 9.0
     card = _find_card_span(luminance, top, ~lit)
     if card is None:
-        # No card box found: restore only the columns that clearly show the scene.
-        keep = ~lit
-        result = np.where(keep[None, :, None], strip, smoothed)
+        # No separate card box: the strip is one uniform layer, so restore every column (a narrow
+        # gap of columns that look dark must not be left behind as a dark block).
+        result = smoothed.copy()
     else:
         left, right = card
         result = smoothed.copy()
