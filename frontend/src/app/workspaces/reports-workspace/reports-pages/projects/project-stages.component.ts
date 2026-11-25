@@ -420,8 +420,33 @@ export class ProjectStagesComponent implements OnInit {
     );
   }
 
+  /** Physical Progress: last non-blank `key` text from an older record (rows are newest first). */
+  private previousText(row: LifecycleRecord, key: string): unknown {
+    const rows = this.rows();
+    const start = rows.findIndex((r) => r.id === row.id);
+    if (start < 0) {
+      return null;
+    }
+    for (const older of rows.slice(start + 1)) {
+      const text = older[key];
+      if (text != null && String(text).trim() !== '') {
+        return text;
+      }
+    }
+    return null;
+  }
+
   protected cell(row: LifecycleRecord, key: string): string {
-    const value = key === 'agency_name' ? row['agency_name'] : row[key];
+    let value = key === 'agency_name' ? row['agency_name'] : row[key];
+    // Physical Progress grid: a blank Current Status / Remarks shows the latest earlier
+    // non-blank value of the same field. A filled value always wins.
+    if (
+      (key === 'remarks' || key === 'update_remarks') &&
+      this.selected()?.key === 'physical-progress' &&
+      (value == null || String(value).trim() === '')
+    ) {
+      value = this.previousText(row, key);
+    }
     if (key === 'event_completed') {
       return value ? 'Yes' : 'No';
     }
