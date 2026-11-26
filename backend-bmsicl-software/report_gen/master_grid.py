@@ -207,6 +207,19 @@ def _latest(model, field, *order, as_on_date=None, date_field=None, **filters):
     return Subquery(qs.order_by(*_order(*order)).values(field)[:1])
 
 
+def _latest_nonblank(model, field, *order, as_on_date=None, date_field=None, **filters):
+    """Like _latest, but skips rows where `field` is NULL or blank.
+
+    Text-only: a newer record saved without this text (e.g. a photo-only update)
+    must not hide the last real value. Never use for numeric/date fields.
+    """
+    qs = model.objects.filter(project_id=OuterRef("pk"), **filters)
+    qs = qs.filter(**{f"{field}__isnull": False}).exclude(**{field: ""})
+    if as_on_date and date_field:
+        qs = qs.filter(**{f"{date_field}__lte": as_on_date})
+    return Subquery(qs.order_by(*_order(*order)).values(field)[:1])
+
+
 def _nth_latest(model, field, index, *order, as_on_date=None, date_field=None):
     """index=0 latest, index=1 previous, etc."""
     qs = model.objects.filter(project_id=OuterRef("pk"))
@@ -303,14 +316,14 @@ def _annotate_latest_subset(qs, as_on_date=None, only=None, stage_columns=True):
             as_on_date=as_on_date,
             date_field="report_date",
         ),
-        "latest_physical_remarks": _latest(
+        "latest_physical_remarks": _latest_nonblank(
             PhysicalProgress,
             "remarks",
             *phys,
             as_on_date=as_on_date,
             date_field="report_date",
         ),
-        "latest_physical_update": _latest(
+        "latest_physical_update": _latest_nonblank(
             PhysicalProgress,
             "update_remarks",
             *phys,
