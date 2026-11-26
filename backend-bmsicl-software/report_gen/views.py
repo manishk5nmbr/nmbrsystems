@@ -5414,10 +5414,13 @@ def _get_filters(request):
 def aa_variance_agreement_dashboard(request):
     
     try:
-        data = AAVarianceAgreementService.dashboard(
-            _get_filters(request)
+        filters = _get_filters(request)
+        dashboard = AAVarianceAgreementService.dashboard(
+            filters=filters,
+            user=request.user,
         )
-        return JsonResponse(data, safe=True)
+        
+        return JsonResponse(dashboard, safe=True)
 
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
@@ -5432,24 +5435,20 @@ def aa_variance_agreement_dashboard(request):
             status=500,
         )
 
-
 @login_required
 @require_GET
 def aa_variance_agreement_dashboard_export(request):
-    filters = _get_filters(request)
-
     try:
-        queryset = (
-            AAVarianceAgreementService.base_queryset(
-                scheme_id=filters["scheme"],
-                district_id=filters["district"],
-                financial_year=filters["financial_year"],
-            )
+        filters = _get_filters(request)
+
+        queryset = AAVarianceAgreementService.base_queryset(
+            user=request.user,
+            scheme_id=filters.get("scheme"),
+            district_id=filters.get("district"),
+            financial_year=filters.get("financial_year"),
         )
 
-        rows = AAVarianceAgreementService.project_rows(
-            queryset
-        )
+        rows = AAVarianceAgreementService.project_rows(queryset)
 
         wb = Workbook()
         ws = wb.active
@@ -5460,22 +5459,20 @@ def aa_variance_agreement_dashboard_export(request):
             "Project Name",
             "Scheme",
             "District",
-            "AA Amount (Cr)",
-            "Revised AA (Cr)",
-            "Agreement Amount (Cr)",
-            "Variance (Cr)",
+            "AA Amount (₹ Cr)",
+            "Revised AA (₹ Cr)",
+            "Agreement Amount (₹ Cr)",
+            "Variance (₹ Cr)",
             "Variance (%)",
             "Agreement Above AA",
-            "Agreement Available",
+            "Has Agreement",
         ]
 
         ws.append(headers)
 
         for cell in ws[1]:
             cell.font = Font(bold=True, color="FFFFFF")
-            cell.fill = PatternFill(
-                "solid", fgColor="214F78"
-            )
+            cell.fill = PatternFill("solid", fgColor="214F78")
             cell.alignment = Alignment(horizontal="center")
 
         for row in rows:
@@ -5484,10 +5481,16 @@ def aa_variance_agreement_dashboard_export(request):
                 row["project_name"],
                 row["scheme"],
                 row["district"],
-                row["aa_amount"],
-                row["revised_aa_amount"],
-                row["agreement_amount"],
-                row["variance_amount"],
+                to_crore(row["aa_amount"]),
+                (
+                    to_crore(row["revised_aa_amount"])
+                    if row["revised_aa_amount"] is not None else None
+                ),
+                (
+                    to_crore(row["agreement_amount"])
+                    if row["agreement_amount"] is not None else None
+                ),
+                to_crore(row["variance_amount"]),
                 row["variance_percent"],
                 "Yes" if row["agreement_above_aa"] else "No",
                 "Yes" if row["has_agreement"] else "No",
@@ -5526,3 +5529,16 @@ def aa_variance_agreement_dashboard_export(request):
 
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception(
+            "Administrative approval dashboard export failed"
+        )
+        return JsonResponse(
+            {"error": "Unable to export dashboard data"},
+            status=500,
+        )
+
+def to_crore(value):
+    return round(float(value) / 10000000, 4) if value is not None else None

@@ -5,12 +5,9 @@ from django.db.models import (
     OuterRef,
     Subquery,
     DecimalField,
-    Count,
-    Sum,
-    F,
     Q,
     Value,
-    ExpressionWrapper,
+
 )
 from django.db.models.functions import Coalesce, NullIf
 
@@ -21,12 +18,30 @@ from report_gen.models import (
     AdministrativeApproval,
     AdministrativeRevision,
     ProjectAgreement,
+    UserDistrictAccess,
 )
-
 
 MONEY_FIELD = DecimalField(max_digits=20, decimal_places=2)
 ZERO = Value(Decimal("0.00"), output_field=MONEY_FIELD)
 
+def get_authorized_district_ids(user):
+    if user.is_superuser or user.is_staff:
+        return District.objects.values_list(
+            "id", flat=True
+        )
+
+    return UserDistrictAccess.objects.filter(
+        user=user
+    ).values_list(
+        "district_id", flat=True
+    )
+
+def apply_user_project_scope(queryset, user):
+    authorized_district_ids = get_authorized_district_ids(user)
+
+    return queryset.filter(
+        district_id__in=authorized_district_ids
+    )
 
 class AAVarianceAgreementService:
 
@@ -43,7 +58,7 @@ class AAVarianceAgreementService:
             start_year = int(financial_year.split("-")[0])
         except (ValueError, IndexError):
             raise ValueError("Invalid financial year")
-
+        
         return (
             date(start_year, 4, 1),
             date(start_year + 1, 3, 31),
@@ -52,9 +67,11 @@ class AAVarianceAgreementService:
     @classmethod
     def base_queryset(
         cls,
+        user,
         scheme_id=None,
         district_id=None,
         financial_year=None,
+        include_no_aa_date=False,
     ):
         aa_date_start, aa_date_end = cls.financial_year_range(
             financial_year
@@ -73,13 +90,15 @@ class AAVarianceAgreementService:
         ).order_by("-agreement_date", "-id")
 
         qs = Project.objects.filter(count_in_rollups=True)
+        
+        qs = apply_user_project_scope(qs, user)
 
         if scheme_id:
             qs = qs.filter(scheme_id=scheme_id)
-
+        
         if district_id:
             qs = qs.filter(district_id=district_id)
-
+        
         qs = qs.annotate(
             dashboard_aa=Subquery(
                 aa.values("amount")[:1],
@@ -102,14 +121,20 @@ class AAVarianceAgreementService:
         )
 
         if aa_date_start and aa_date_end:
-            qs = qs.filter(
+
+            date_filter = Q(
                 dashboard_aa_date__gte=aa_date_start,
                 dashboard_aa_date__lte=aa_date_end,
             )
 
+            if include_no_aa_date:
+                date_filter |= Q(dashboard_aa_date__isnull=True)
+
+            qs = qs.filter(date_filter)
+        
         return qs.select_related(
-            "scheme",
             "district",
+            "scheme",
         )
 
     @staticmethod
@@ -174,7 +199,20 @@ class AAVarianceAgreementService:
     @classmethod
     def summary(cls, rows):
         total_aa = sum(
-            (Decimal(str(r["aa_amount"])) for r in rows),
+            (
+                Decimal(str(r["aa_amount"]))
+                for r in rows
+            ),
+            Decimal("0"),
+        )
+
+        # AA amount only for projects having agreements
+        savings_aa = sum(
+            (
+                Decimal(str(r["aa_amount"]))
+                for r in rows
+                if r["has_agreement"]
+            ),
             Decimal("0"),
         )
 
@@ -182,16 +220,17 @@ class AAVarianceAgreementService:
             (
                 Decimal(str(r["agreement_amount"]))
                 for r in rows
-                if r["agreement_amount"] is not None
+                if r["has_agreement"]
             ),
             Decimal("0"),
         )
 
-        savings = total_aa - total_agreement
+        # Savings only for projects having agreements
+        savings = savings_aa - total_agreement
 
         saving_percent = (
-            (savings / total_aa) * Decimal("100")
-            if total_aa else Decimal("0")
+            (savings / savings_aa) * Decimal("100")
+            if savings_aa else Decimal("0")
         )
 
         return {
@@ -271,22 +310,36 @@ class AAVarianceAgreementService:
         )
 
     @classmethod
-    def dashboard(cls, filters=None):
+    def dashboard(cls, filters=None, user=None):
         filters = filters or {}
 
+        # Main dashboard queryset
         queryset = cls.base_queryset(
+            user=user,
             scheme_id=filters.get("scheme"),
             district_id=filters.get("district"),
             financial_year=filters.get("financial_year"),
         )
 
         rows = cls.project_rows(queryset)
+        
+        # Separate count of projects without AA dates.
+        # Do not apply financial-year filtering here.
+        no_aa_date_queryset = cls.base_queryset(
+            user=user,
+            scheme_id=filters.get("scheme"),
+            district_id=filters.get("district"),
+        ).filter(dashboard_aa_date__isnull=True)
 
+        no_aa_date_count = no_aa_date_queryset.count()
+        
         return {
             "summary": cls.summary(rows),
+            "no_aa_date_count": no_aa_date_count,
             "scheme_wise": cls.group_by(rows, "scheme"),
             "district_wise": cls.group_by(rows, "district"),
             "project_wise": rows,
+
             "project_plot": [
                 {
                     "project_id": r["project_id"],
@@ -299,6 +352,7 @@ class AAVarianceAgreementService:
                 for r in rows
                 if r["has_agreement"]
             ],
+
             "filters": {
                 "schemes": list(
                     Scheme.objects.order_by("name_en").values(
@@ -306,7 +360,9 @@ class AAVarianceAgreementService:
                     )
                 ),
                 "districts": list(
-                    District.objects.order_by("name_en").values(
+                    District.objects.filter(
+                        id__in=get_authorized_district_ids(user)
+                    ).order_by("name_en").values(
                         "id", "name_en"
                     )
                 ),

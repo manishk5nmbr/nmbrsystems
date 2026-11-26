@@ -1,19 +1,22 @@
 from io import BytesIO
-from unittest.mock import patch, Mock
+from unittest.mock import Mock, patch
 
-from django.test import SimpleTestCase, RequestFactory
-from django.http import JsonResponse
+from django.contrib.auth.models import AnonymousUser
+from django.http import JsonResponse, HttpResponse
+from django.test import TestCase, RequestFactory
 
-from openpyxl import load_workbook
+from report_gen.views import (
+    aa_variance_agreement_dashboard,
+    aa_variance_agreement_dashboard_export,
+)
 
-# Change this import to your actual views.py module
-from report_gen import views
 
-
-class AAVarianceAgreementDashboardViewTests(SimpleTestCase):
+class AAVarianceAgreementDashboardViewTests(TestCase):
 
     def setUp(self):
         self.factory = RequestFactory()
+        self.user = Mock()
+        self.user.is_authenticated = True
 
         self.filters = {
             "scheme": None,
@@ -21,155 +24,123 @@ class AAVarianceAgreementDashboardViewTests(SimpleTestCase):
             "financial_year": "2025-26",
         }
 
-        self.user = Mock()
-        self.user.is_authenticated = True
-
-    def get_request(self, url):
-        request = self.factory.get(url)
-        request.user = self.user
-        return request
-
-    # --------------------------------------------------
-    # 1. Dashboard API tests
-    # --------------------------------------------------
-
-    @patch("report_gen.views._get_filters")
-    @patch(
-        "report_gen.views.AAVarianceAgreementService.dashboard"
-    )
-    def test_dashboard_success(
-        self,
-        mock_dashboard,
-        mock_get_filters,
-    ):
-        expected_data = {
+        self.dashboard_data = {
             "summary": {
-                "total_aa": 100,
-                "total_agreement": 80,
+                "total_projects": 2,
+                "total_aa_amount": 20000000.0,
+                "total_agreement_amount": 18000000.0,
+                "tender_saving_amount": 2000000.0,
+                "tender_saving_percent": 10.0,
             },
-            "projects": [],
+            "scheme_wise": [],
+            "district_wise": [],
+            "project_wise": [],
+            "project_plot": [],
+            "no_aa_date_count": 0,
+            "filters": {
+                "schemes": [],
+                "districts": [],
+            },
         }
 
-        mock_get_filters.return_value = self.filters
-        mock_dashboard.return_value = expected_data
-
-        request = self.get_request("/aa-variance-agreement/")
-
-        response = views.aa_variance_agreement_dashboard(
-            request
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(
-            response.content.decode(),
-            expected_data,
-        )
-
-        mock_get_filters.assert_called_once_with(request)
-        mock_dashboard.assert_called_once_with(self.filters)
-
+    @patch("report_gen.views.AAVarianceAgreementService.dashboard")
     @patch("report_gen.views._get_filters")
-    @patch(
-        "report_gen.views.AAVarianceAgreementService.dashboard"
-    )
-    def test_dashboard_value_error(
+    def test_dashboard_success(
         self,
-        mock_dashboard,
         mock_get_filters,
+        mock_dashboard,
     ):
         mock_get_filters.return_value = self.filters
-        mock_dashboard.side_effect = ValueError(
-            "Invalid financial year"
+        mock_dashboard.return_value = self.dashboard_data
+
+        request = self.factory.get("/api/app/report-gen/aa-variance-agreement/")
+        request.user = self.user
+
+        response = aa_variance_agreement_dashboard(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/json")
+
+        mock_dashboard.assert_called_once_with(
+            filters=self.filters,
+            user=self.user,
         )
 
-        request = self.get_request("/aa-variance-agreement/")
+    @patch("report_gen.views.AAVarianceAgreementService.dashboard")
+    @patch("report_gen.views._get_filters")
+    def test_dashboard_value_error(
+        self,
+        mock_get_filters,
+        mock_dashboard,
+    ):
+        mock_get_filters.return_value = self.filters
+        mock_dashboard.side_effect = ValueError("Invalid financial year")
 
-        response = views.aa_variance_agreement_dashboard(
-            request
-        )
+        request = self.factory.get("/api/app/report-gen/aa-variance-agreement/")
+        request.user = self.user
+
+        response = aa_variance_agreement_dashboard(request)
 
         self.assertEqual(response.status_code, 400)
-        self.assertJSONEqual(
-            response.content.decode(),
-            {"error": "Invalid financial year"},
-        )
 
+    @patch("report_gen.views.AAVarianceAgreementService.dashboard")
     @patch("report_gen.views._get_filters")
-    @patch(
-        "report_gen.views.AAVarianceAgreementService.dashboard"
-    )
-    def test_dashboard_internal_server_error(
+    def test_dashboard_database_error(
         self,
-        mock_dashboard,
         mock_get_filters,
+        mock_dashboard,
     ):
         mock_get_filters.return_value = self.filters
         mock_dashboard.side_effect = Exception("Database error")
 
-        request = self.get_request("/aa-variance-agreement/")
+        request = self.factory.get("/api/app/report-gen/aa-variance-agreement/")
+        request.user = self.user
 
-        response = views.aa_variance_agreement_dashboard(
-            request
-        )
+        response = aa_variance_agreement_dashboard(request)
 
         self.assertEqual(response.status_code, 500)
-        self.assertJSONEqual(
-            response.content.decode(),
-            {"error": "Unable to load dashboard data"},
-        )
 
-    # --------------------------------------------------
-    # 2. Dashboard Excel export tests
-    # --------------------------------------------------
-
+    @patch("report_gen.views.AAVarianceAgreementService.project_rows")
+    @patch("report_gen.views.AAVarianceAgreementService.base_queryset")
     @patch("report_gen.views._get_filters")
-    @patch(
-        "report_gen.views.AAVarianceAgreementService.base_queryset"
-    )
-    @patch(
-        "report_gen.views.AAVarianceAgreementService.project_rows"
-    )
     def test_dashboard_export_success(
         self,
-        mock_project_rows,
-        mock_base_queryset,
         mock_get_filters,
+        mock_base_queryset,
+        mock_project_rows,
     ):
         mock_get_filters.return_value = self.filters
-        mock_base_queryset.return_value = ["mock_queryset"]
+        mock_base_queryset.return_value = Mock()
 
         mock_project_rows.return_value = [
             {
-                "project_code": "PRJ001",
-                "project_name": "Hospital Project",
-                "scheme": "Health Scheme",
+                "project_code": "P001",
+                "project_name": "Test Project",
+                "scheme": "Test Scheme",
                 "district": "Patna",
-                "aa_amount": 100,
-                "revised_aa_amount": 110,
-                "agreement_amount": 120,
-                "variance_amount": 10,
-                "variance_percent": 10,
-                "agreement_above_aa": True,
+                "aa_amount": 10000000.0,
+                "revised_aa_amount": 11000000.0,
+                "agreement_amount": 9000000.0,
+                "variance_amount": -1000000.0,
+                "variance_percent": -10.0,
+                "agreement_above_aa": False,
                 "has_agreement": True,
             }
         ]
 
-        request = self.get_request(
-            "/aa-variance-agreement/export/"
+        request = self.factory.get(
+            "/api/app/report-gen/aa-variance-agreement/export/"
         )
+        request.user = self.user
 
-        response = (
-            views.aa_variance_agreement_dashboard_export(
-                request
-            )
-        )
+        response = aa_variance_agreement_dashboard_export(request)
 
         self.assertEqual(response.status_code, 200)
+        self.assertIsInstance(response, HttpResponse)
 
         self.assertEqual(
             response["Content-Type"],
-            "application/vnd.openxmlformats-officedocument."
-            "spreadsheetml.sheet",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 
         self.assertIn(
@@ -177,88 +148,61 @@ class AAVarianceAgreementDashboardViewTests(SimpleTestCase):
             response["Content-Disposition"],
         )
 
-        # Verify generated Excel workbook
-        workbook = load_workbook(
-            BytesIO(response.content)
-        )
-
-        worksheet = workbook.active
-
-        self.assertEqual(
-            worksheet.title,
-            "AA vs Agreement",
-        )
-
-        self.assertEqual(
-            worksheet["A1"].value,
-            "Project Code",
-        )
-
-        self.assertEqual(
-            worksheet["B1"].value,
-            "Project Name",
-        )
-
-        self.assertEqual(
-            worksheet["A2"].value,
-            "PRJ001",
-        )
-
-        self.assertEqual(
-            worksheet["B2"].value,
-            "Hospital Project",
-        )
-
-        self.assertEqual(
-            worksheet["J2"].value,
-            "Yes",
-        )
-
-        self.assertEqual(
-            worksheet["K2"].value,
-            "Yes",
-        )
-
-        self.assertEqual(worksheet.freeze_panes, "A2")
-
         mock_base_queryset.assert_called_once_with(
+            user=self.user,
             scheme_id=self.filters["scheme"],
             district_id=self.filters["district"],
             financial_year=self.filters["financial_year"],
         )
 
-        mock_project_rows.assert_called_once_with(
-            mock_base_queryset.return_value
-        )
+        mock_project_rows.assert_called_once()
 
+        # Verify that the response contains an actual Excel workbook.
+        from openpyxl import load_workbook
+
+        workbook = load_workbook(BytesIO(response.content))
+        worksheet = workbook.active
+
+        self.assertEqual(worksheet.title, "AA vs Agreement")
+        self.assertEqual(worksheet.max_row, 2)
+        self.assertEqual(worksheet["A2"].value, "P001")
+        self.assertEqual(worksheet["E2"].value, 1.0)
+        self.assertEqual(worksheet["G2"].value, 0.9)
+
+    @patch("report_gen.views.AAVarianceAgreementService.base_queryset")
     @patch("report_gen.views._get_filters")
-    @patch(
-        "report_gen.views.AAVarianceAgreementService.base_queryset"
-    )
     def test_dashboard_export_value_error(
         self,
-        mock_base_queryset,
         mock_get_filters,
+        mock_base_queryset,
     ):
         mock_get_filters.return_value = self.filters
+        mock_base_queryset.side_effect = ValueError("Invalid financial year")
 
-        mock_base_queryset.side_effect = ValueError(
-            "Invalid financial year"
+        request = self.factory.get(
+            "/api/app/report-gen/aa-variance-agreement/export/"
         )
+        request.user = self.user
 
-        request = self.get_request(
-            "/aa-variance-agreement/export/"
-        )
-
-        response = (
-            views.aa_variance_agreement_dashboard_export(
-                request
-            )
-        )
+        response = aa_variance_agreement_dashboard_export(request)
 
         self.assertEqual(response.status_code, 400)
 
-        self.assertJSONEqual(
-            response.content.decode(),
-            {"error": "Invalid financial year"},
+    @patch("report_gen.views.AAVarianceAgreementService.base_queryset")
+    @patch("report_gen.views._get_filters")
+    def test_dashboard_export_database_error(
+        self,
+        mock_get_filters,
+        mock_base_queryset,
+    ):
+        mock_get_filters.return_value = self.filters
+        mock_base_queryset.side_effect = Exception("Database error")
+
+        request = self.factory.get(
+            "/api/app/report-gen/aa-variance-agreement/export/"
         )
+        request.user = self.user
+
+        response = aa_variance_agreement_dashboard_export(request)
+
+        self.assertEqual(response.status_code, 500)

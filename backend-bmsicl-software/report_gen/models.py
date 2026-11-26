@@ -1064,3 +1064,26 @@ class SoftwareSetting(BaseModel):
 
     def __str__(self):
         return self.key
+
+class UserDistrictAccess(models.Model):
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="district_access"
+    )
+
+    district = models.ForeignKey(
+        District,
+        on_delete=models.CASCADE,
+        related_name="user_access"
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "user_district_access"
+        unique_together = ("user", "district")
+
+    def __str__(self):
+        return f"{self.user} - {self.district}"

@@ -219,7 +219,7 @@ export class AAVarianceAgreementComponent
         .subscribe({
 
           next: data => {
-
+            
             this.dashboard.set(data);
 
             // District-wise mapping
@@ -298,21 +298,39 @@ export class AAVarianceAgreementComponent
   private mapDistrictRows(rows: DashboardGroup[]): void {
 
     this.districtVarianceRows = rows.map(item => {
+
       const raw = item as DashboardGroup & {
         revised_aa_amount?: number | null;
+        variance?: number | null;
+        variance_percent?: number | null;
+        agreement_above_aa?: number | null;
+        no_agreement?: number | null;
         agreement_above_aa_count?: number | null;
         no_agreement_count?: number | null;
-        variance?: number | null;
       };
 
       return {
         district: String(item.name ?? ''),
+
         aaAmount: this.toNumber(item.aa_amount),
+
         revisedAaAmount: this.toNumber(raw.revised_aa_amount),
+
         agreementAmount: this.toNumber(item.agreement_amount),
-        variance: raw.variance ?? null,
-        agreementAboveAaCount: this.toNumber(raw.agreement_above_aa_count),
-        noAgreementCount: this.toNumber(raw.no_agreement_count)
+
+        variance: raw.variance_percent != null
+          ? this.toNumber(raw.variance_percent)
+          : raw.variance != null
+            ? this.toNumber(raw.variance)
+            : null,
+
+        agreementAboveAaCount: this.toNumber(
+          raw.agreement_above_aa_count ?? raw.agreement_above_aa
+        ),
+
+        noAgreementCount: this.toNumber(
+          raw.no_agreement_count ?? raw.no_agreement
+        )
       };
     });
 
