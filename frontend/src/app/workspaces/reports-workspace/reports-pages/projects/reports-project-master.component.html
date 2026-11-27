@@ -212,6 +212,7 @@
                   }
                 </button>
                 @if (col.key !== 'sl_no') {
+                  <span class="sheet-head__tools">
                   <button
                     type="button"
                     class="sheet-filter sheet-wrap"
@@ -226,6 +227,7 @@
                   <button type="button" class="sheet-filter" [class.sheet-filter--on]="isFiltered(col.key)" [attr.aria-label]="'Filter ' + col.label" (click)="toggleFilter(col.key, $event)">
                     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M2 3h12L9.5 8.2V13l-3 1.5V8.2L2 3Z" /></svg>
                   </button>
+                  </span>
                   <span
                     class="col-resizer"
                     role="separator"
